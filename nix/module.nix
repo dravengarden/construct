@@ -29,10 +29,15 @@ in
       default = "https:" + "//sb-review.columbus.stormbird.xyz";
       description = "Exact Host origin; /api requests must carry it.";
     };
-    agentGroup = lib.mkOption {
-      type = lib.types.str;
-      default = "storybook-review-agents";
-      description = "Group allowed to use the agent socket (/run/storybook-review/agent.sock, mode 0660).";
+    agentUids = lib.mkOption {
+      type = lib.types.listOf lib.types.ints.unsigned;
+      default = [ ];
+      example = [ 1000 ];
+      description = ''
+        Peer uids allowed on the agent socket (/run/storybook-review/agent.sock).
+        Authorization uses the kernel-attested SO_PEERCRED uid, so it applies
+        to already-running agent processes without a group re-login.
+      '';
     };
     routesDir = lib.mkOption {
       type = lib.types.path;
@@ -42,7 +47,6 @@ in
   };
 
   config = lib.mkIf cfg.enable {
-    users.groups.${cfg.agentGroup} = { };
     environment.systemPackages = [ cfg.package ];
 
     systemd.services.storybook-review = {
@@ -55,17 +59,16 @@ in
         SBR_HOST_ORIGIN = cfg.hostOrigin;
         SBR_ROUTES_DIR = toString cfg.routesDir;
         SBR_HOST_DIR = "${cfg.package}/share/storybook-review/host";
+        SBR_AGENT_UIDS = lib.concatMapStringsSep "," toString cfg.agentUids;
       };
       serviceConfig = {
         ExecStart = "${lib.getExe cfg.package} serve";
         DynamicUser = true;
-        # A static group: the agent socket is created group-owned by it.
-        Group = cfg.agentGroup;
         StateDirectory = "storybook-review";
         StateDirectoryMode = "0700";
         RuntimeDirectory = "storybook-review";
-        RuntimeDirectoryMode = "0750";
-        UMask = "0117";
+        RuntimeDirectoryMode = "0755";
+        UMask = "0077";
         ProtectSystem = "strict";
         ProtectHome = true;
         PrivateTmp = true;

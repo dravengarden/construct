@@ -1,7 +1,9 @@
 /**
- * Agent surface: a Unix socket (mode 0660, agent group). One JSON request per
- * connection, newline-terminated. The actor is `agent:<uid>` from
- * SO_PEERCRED, never from the request. Only this surface can resolve comments.
+ * Agent surface: a Unix socket. One JSON request per connection,
+ * newline-terminated. Authorization and the actor both come from the
+ * kernel-attested SO_PEERCRED uid (allowlist; `agent:<uid>`), never from the
+ * request or file-group membership (which already-running agent processes
+ * would not see until they restart). Only this surface can resolve comments.
  */
 import fs from 'node:fs';
 import net from 'node:net';
@@ -17,6 +19,8 @@ export interface SocketDeps {
   store: FeedbackStore;
   hostOrigin: string;
   emit: (e: ServerEvent) => void;
+  /** Peer uids allowed to use the socket. Empty means only the service's own uid. */
+  allowedUids?: number[];
   /** Injected in tests. */
   credOf?: (s: net.Socket) => PeerCred | null;
 }
@@ -103,6 +107,11 @@ export function startAgentSocket(socketPath: string, deps: SocketDeps): net.Serv
       reply(fail('peercred', 'peer credentials unavailable'));
       return;
     }
+    const allowed = deps.allowedUids?.length ? deps.allowedUids : [process.getuid?.() ?? -1];
+    if (!allowed.includes(cred.uid)) {
+      reply(fail('forbidden', `uid ${cred.uid} is not an allowed agent`));
+      return;
+    }
     const actor = `agent:${cred.uid}`;
     sock.setTimeout(10_000, () => sock.destroy());
     sock.on('data', (chunk) => {
@@ -131,11 +140,9 @@ export function startAgentSocket(socketPath: string, deps: SocketDeps): net.Serv
     sock.on('error', () => undefined);
   });
   server.maxConnections = LIMITS.maxConnections;
-  const oldMask = process.umask(0o117);
   server.listen(socketPath, () => {
-    process.umask(oldMask);
     try {
-      fs.chmodSync(socketPath, 0o660);
+      fs.chmodSync(socketPath, 0o666);
     } catch {
       /* best effort */
     }

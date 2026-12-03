@@ -16,6 +16,8 @@ export interface ServeOptions {
   runtimeDir: string;
   routesDir: string;
   hostDir: string | null;
+  /** Agent socket peer uid allowlist (SO_PEERCRED). */
+  agentUids: number[];
 }
 
 /** Stable CSRF token derived from a persisted secret (survives restarts). */
@@ -71,7 +73,13 @@ export function serve(opts: ServeOptions): { stop(): void } {
     fetch: createFetchHandler({ index, store, hostDir: opts.hostDir, hostOrigin: opts.hostOrigin, csrfToken, events }),
   });
   const sockPath = path.join(opts.runtimeDir, 'agent.sock');
-  const sock = startAgentSocket(sockPath, { index, store, hostOrigin: opts.hostOrigin, emit: (e) => events.emit(e) });
+  const sock = startAgentSocket(sockPath, {
+    index,
+    store,
+    hostOrigin: opts.hostOrigin,
+    emit: (e) => events.emit(e),
+    allowedUids: opts.agentUids,
+  });
   console.log(`storybook-review serving ${opts.hostOrigin} on ${opts.listen}:${server.port}; agent socket ${sockPath}`);
 
   return {

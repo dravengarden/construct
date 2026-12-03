@@ -38,10 +38,9 @@
               {
                 boot.isContainer = true;
                 system.stateVersion = "26.05";
-                services.storybook-review.enable = true;
-                users.users.draven = {
-                  isNormalUser = true;
-                  extraGroups = [ "storybook-review-agents" ];
+                services.storybook-review = {
+                  enable = true;
+                  agentUids = [ 1000 ];
                 };
               }
             ];

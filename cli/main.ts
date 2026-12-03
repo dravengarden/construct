@@ -27,6 +27,7 @@ const USAGE = `Usage:
   storybook-review resolve <comment-id> --note TEXT
   storybook-review serve [--port N] [--listen ADDR] [--host-origin URL] [--state-dir DIR]
                          [--runtime-dir DIR] [--routes-dir DIR] [--host-dir DIR]
+                         [--agent-uids UID,...]
 
 Agent commands use the agent socket (${DEFAULT_SOCKET}; override with
 STORYBOOK_REVIEW_SOCKET). Without --pub, the publication is inferred from the
@@ -167,6 +168,10 @@ export async function runCli(argv: string[], io = { out: console.log, cwd: proce
         runtimeDir: flag(flags, 'runtime-dir') ?? env.RUNTIME_DIRECTORY ?? '/run/storybook-review',
         routesDir: flag(flags, 'routes-dir') ?? env.SBR_ROUTES_DIR ?? '/var/lib/hawk-routes',
         hostDir: flag(flags, 'host-dir') ?? env.SBR_HOST_DIR ?? null,
+        agentUids: (flag(flags, 'agent-uids') ?? env.SBR_AGENT_UIDS ?? '')
+          .split(',')
+          .map((x) => Number(x.trim()))
+          .filter((n) => Number.isInteger(n) && n >= 0),
       });
       await new Promise(() => undefined);
       return 0;

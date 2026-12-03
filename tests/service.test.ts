@@ -175,7 +175,7 @@ describe('agent socket', () => {
     const server = startAgentSocket(sockPath, { index, store, hostOrigin: ORIGIN, emit: (e) => events.emit(e) });
     servers.push(server);
     await new Promise((r) => setTimeout(r, 50));
-    expect((fs.statSync(sockPath).mode & 0o777).toString(8)).toBe('660');
+    expect((fs.statSync(sockPath).mode & 0o777).toString(8)).toBe('666');
     const info = (await agentRequest(sockPath, { op: 'info' })) as { actor: string };
     expect(info.actor).toBe(`agent:${process.getuid!()}`);
     // A client-supplied actor is ignored.
@@ -204,6 +204,23 @@ describe('agent socket', () => {
     out.length = 0;
     await expect(runCli(['open'], { out: (s) => out.push(s), cwd: dir })).rejects.toThrow(/storybook-preview publish/);
     delete process.env.STORYBOOK_REVIEW_SOCKET;
+  });
+});
+
+describe('agent socket authorization', () => {
+  test('rejects peers outside the uid allowlist', async () => {
+    const { store, index, dir, events } = setup();
+    const sockPath = path.join(dir, 'deny.sock');
+    const server = startAgentSocket(sockPath, {
+      index,
+      store,
+      hostOrigin: ORIGIN,
+      emit: (e) => events.emit(e),
+      allowedUids: [process.getuid!() + 4242],
+    });
+    servers.push(server);
+    await new Promise((r) => setTimeout(r, 50));
+    await expect(agentRequest(sockPath, { op: 'info' })).rejects.toThrow(/forbidden/);
   });
 });
 

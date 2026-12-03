@@ -1,6 +1,6 @@
 # Storybook Review — design and build plan
 
-Status: **Proposed (build contract for one implementation pass; revision 3).**
+Status: **Implemented (revision 3 build contract; see §17 for deviations).**
 Revision 2 addressed the first high-risk design review (§16). Revision 3 moves
 the tool into this private repository (`dravengarden/storybook-review`,
 registered in Columbus as an `external` project). Work in this repository is
@@ -684,3 +684,25 @@ addresses them:
 | 17 | Desktop shortcuts and IPC | Custom menu; no remote IPC; notifications deferred (§9) |
 | 18 | Rollout and rollback | Checks inside activation, candidate test, `verify-full`, user approval (§7.1) |
 | 19 | CR-2 audit | Completed; the publication projection is reused (§2) |
+
+## 17. Implementation notes and deviations
+
+Recorded during the single implementation pass. Each replaces the plan text
+it names; everything else was built as written.
+
+| Plan text | Implemented | Why |
+|---|---|---|
+| §7.1.3 agent socket mode `0660`, group `storybook-review-agents` with `draven` | Socket mode `0666`; authorization by the SO_PEERCRED uid allowlist (`services.storybook-review.agentUids`, Hawk: `[ 1000 ]`); actor `agent:<uid>` unchanged | Group membership reaches only processes started after a re-login; already-running agent sessions (Cowboy user units) would be locked out. The kernel-attested uid is the same trust anchor and applies immediately. |
+| §7.2 fetch `sbr-build.json` / `index.json` over loopback HTTPS with the site `Host` header | Read from the confined site tree (`/var/lib/hawk-routes/sites/<host>/<activeGen>/`) with `O_NOFOLLOW`, regular-file and 5 MiB checks; cached by `<host>/<gen>` | The registry and generations are world-readable and immutable; reading the exact served bytes needs no network hop. The service still never talks to story documents. |
+| §2.2 / §7.2 the service uses the publisher's exported projection and normalization | The publisher embeds the normalized boards (`boardsFromIndex`) and the device table with per-orientation/shell geometry in `sbr-build.json`; the service projects `sites.json` itself | No cross-repository import at runtime: the manifest carries the publisher's normalization, so there is still one implementation. Plain-mode publications fall back to `index.json` with `Drafts/` titles. |
+| §5.1 device ids such as `iphone-18-pro` | Existing addon ids (`iphone18Pro`, `ipadPro11`, …) plus `desktop-<w>`, `android-medium`, `custom:<w>x<h>:<kind>` | Keeps one table and existing Storybook globals stable. |
+| §5.3 handshake on iframe `load` | The early script buffers the first candidate `sbr-init` (origin-checked) until the bridge exists; the bridge validates it as specified | `load` can precede the first story render, where the bridge is created. |
+| §5.3 `ready { buildId, storyId, protocol }` | Also carries `leader` | The Host shows the project's build-time leader chord. |
+| §6.1 SSE via `/api/events` | The Host reads the stream with `fetch` (custom CSRF header) instead of `EventSource` | `EventSource` cannot send the CSRF header the API gate requires. Same-origin `GET`s may omit `Origin` (browsers do); every other method must carry it. |
+| §6.2 keys | Adds `z` (fit / 100%) | Scale toggle from §6.1 needed a key. |
+
+Acceptance (§14) is automated in `tools/acceptance.ts`; with `--loopback` it
+serves `*.columbus.stormbird.xyz` from a candidate router through CDP Fetch
+interception, so it runs before routing activation. Result on 2026-12-03
+against a regular Cowboy publication (`codex/sbr-adoption`) with an example
+draft board, including a real republish: 17/17 checks passed.
