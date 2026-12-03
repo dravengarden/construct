@@ -1,0 +1,32 @@
+# Storybook Review recipes. Run inside `nix develop`.
+default:
+    @just --list
+
+typecheck:
+    npx tsc --noEmit -p tsconfig.json
+
+lint:
+    npx biome check .
+
+test:
+    bun test
+
+build-host:
+    npx vite build --config host/vite.config.ts
+
+build-cli:
+    bun build --compile --target=bun-linux-x64 cli/main.ts --outfile dist/storybook-review
+
+build: build-host build-cli
+
+# Local service against the live (read-only) route registry, for development.
+dev-serve port="47622":
+    bun cli/main.ts serve --port {{port}} --state-dir "${TMPDIR:?}/sbr-dev/state" --runtime-dir "${TMPDIR:?}/sbr-dev/run" --host-dir host/dist
+
+# Gate: required before every commit.
+verify: typecheck lint test build
+    nix build .#default --no-link
+    nix flake check
+
+acceptance *args:
+    bun tools/acceptance.ts {{args}}

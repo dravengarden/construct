@@ -1,7 +1,7 @@
 node_modules/
 dist/
+host/dist/
 result
 result-*
-.direnv/
 desktop/src-tauri/target/
-*.sqlite*
+desktop/src-tauri/gen/
