@@ -59,7 +59,7 @@ export const api = {
  * Server events. EventSource cannot send custom headers, so the stream is
  * read with fetch (same Origin/CSRF gate as every API call) and reconnects.
  */
-export function subscribeEvents(onEvent: (e: ServerEvent) => void): () => void {
+export function subscribeEvents(onEvent: (e: ServerEvent) => void, onConnect?: () => void): () => void {
   let stopped = false;
   let ctrl: AbortController | null = null;
   const loop = async () => {
@@ -72,6 +72,8 @@ export function subscribeEvents(onEvent: (e: ServerEvent) => void): () => void {
           credentials: 'same-origin',
         });
         if (!res.ok || !res.body) throw new Error(String(res.status));
+        // Events may have been missed while disconnected: let the caller resync.
+        onConnect?.();
         const reader = res.body.getReader();
         const dec = new TextDecoder();
         let buf = '';

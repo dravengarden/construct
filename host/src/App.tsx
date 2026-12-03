@@ -239,28 +239,38 @@ export function App() {
   viewRef.current = view;
   const pubRef = useRef(pub);
   pubRef.current = pub;
-  useEffect(
-    () =>
-      subscribeEvents((e) => {
+  useEffect(() => {
+    const reloadInPlace = (label: string, onlyIfChanged: boolean) => {
+      const before = pubRef.current?.buildId ?? null;
+      void loadPub(label).then((d) => {
+        if (!d || (onlyIfChanged && d.buildId === before)) return;
+        setFrameNonce((n) => n + 1);
+        notify('Publication updated — reloaded in place');
+      });
+    };
+    return subscribeEvents(
+      (e) => {
         if (e.type === 'publication-changed') {
           refreshPubs();
           const label = viewRef.current.pub;
-          if (label && e.labels.includes(label)) {
-            void loadPub(label).then((d) => {
-              if (d) {
-                setFrameNonce((n) => n + 1);
-                notify('Publication updated — reloaded in place');
-              }
-            });
-          }
+          if (label && e.labels.includes(label)) reloadInPlace(label, false);
         } else if (e.type === 'feedback-changed') {
           const p = pubRef.current;
           if (p && p.project === e.project && p.worktreeKey === e.worktreeKey) loadFeedback(p.label);
           refreshPubs();
         }
-      }),
-    [refreshPubs, loadPub, loadFeedback, notify],
-  );
+      },
+      () => {
+        // (Re)connected: resync anything an outage may have hidden.
+        const label = viewRef.current.pub;
+        const p = pubRef.current;
+        if (!label || !p || p.label !== label) return;
+        refreshPubs();
+        loadFeedback(label);
+        reloadInPlace(label, true);
+      },
+    );
+  }, [refreshPubs, loadPub, loadFeedback, notify]);
 
   // ---- Bridge -------------------------------------------------------------
   const sendKeyboard = useCallback(
