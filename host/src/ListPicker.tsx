@@ -54,8 +54,18 @@ export function ListPicker({
     setFiltering(false);
     const at = itemsRef.current.findIndex((i) => i.id === selectedRef.current);
     setIndex(Math.max(0, at));
-    const t = setTimeout(() => listRef.current?.focus(), 0);
-    return () => clearTimeout(t);
+    // Focus the list now and once more shortly after, in case the embedded
+    // app pulled focus back while the dialog mounted.
+    const focusList = () => {
+      const list = listRef.current;
+      if (list && !list.closest('[role="dialog"]')?.contains(document.activeElement)) list.focus();
+    };
+    const t1 = setTimeout(focusList, 0);
+    const t2 = setTimeout(focusList, 150);
+    return () => {
+      clearTimeout(t1);
+      clearTimeout(t2);
+    };
   }, [open]);
 
   useEffect(() => {

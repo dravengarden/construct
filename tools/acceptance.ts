@@ -380,7 +380,7 @@ try {
     console.log(
       'picker:',
       await evalIn<string>(
-        `JSON.stringify({ dialog: !!document.querySelector('[role=dialog]'), filter: document.querySelector('[role=dialog] input')?.value, active: document.activeElement?.tagName, first: document.querySelector('[role=dialog] [data-idx]')?.textContent })`,
+        `JSON.stringify({ dialog: !!document.querySelector('[role=dialog]'), filter: document.querySelector('[role=dialog] input')?.value, active: document.activeElement?.tagName, first: document.querySelector('[role=dialog] [data-idx]')?.textContent, inert: document.querySelector('iframe[title=Story]')?.hasAttribute('inert'), hostHasFocus: document.hasFocus() })`,
       ),
     );
   }

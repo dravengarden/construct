@@ -671,6 +671,29 @@ export function App() {
     ) : null;
 
   const [customOpen, setCustomOpen] = useState(false);
+
+  // While Host UI owns the keyboard the frame is inert, and focus that is
+  // still inside it is pulled back so the app cannot keep receiving keys.
+  const frameInert = picker !== null || customOpen || leaderPending || (composerOpen && !draft?.pickId);
+  useEffect(() => {
+    if (!frameInert) return;
+    // Chrome lets a child document re-focus an inert frame (apps that keep a
+    // mobile editor focused do this on blur), so pull focus back each time.
+    const refocusHost = () => {
+      if (document.activeElement !== iframeRef.current) return;
+      const target =
+        document.querySelector<HTMLElement>(
+          '[role="dialog"] input:focus-within, [role="dialog"] [tabindex="0"], [role="dialog"] input',
+        ) ??
+        (composerOpen ? document.querySelector<HTMLElement>('textarea') : null) ??
+        rootRef.current;
+      target?.focus();
+    };
+    refocusHost();
+    const onBlur = () => setTimeout(refocusHost, 0);
+    window.addEventListener('blur', onBlur);
+    return () => window.removeEventListener('blur', onBlur);
+  }, [frameInert, composerOpen]);
   const [custom, setCustom] = useState('custom:1024x768:tablet');
 
   return (
@@ -772,7 +795,7 @@ export function App() {
           iframeRef={iframeRef}
           onFrameLoad={onFrameLoad}
           banner={banner}
-          inert={picker !== null || customOpen || leaderPending || (composerOpen && !draft?.pickId)}
+          inert={frameInert}
         />
         <CommentsPanel
           board={board}
