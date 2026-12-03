@@ -42,15 +42,21 @@ export function ListPicker({
     return f ? items.filter((i) => `${i.label} ${i.detail ?? ''} ${i.group ?? ''}`.toLowerCase().includes(f)) : items;
   }, [items, filter]);
 
+  // Initialize only when the picker opens; later item refreshes (e.g. a
+  // publication refetch) must not reset the filter or selection mid-typing.
+  const itemsRef = useRef(items);
+  itemsRef.current = items;
+  const selectedRef = useRef(selectedId);
+  selectedRef.current = selectedId;
   useEffect(() => {
     if (!open) return;
     setFilter('');
     setFiltering(false);
-    const at = items.findIndex((i) => i.id === selectedId);
+    const at = itemsRef.current.findIndex((i) => i.id === selectedRef.current);
     setIndex(Math.max(0, at));
     const t = setTimeout(() => listRef.current?.focus(), 0);
     return () => clearTimeout(t);
-  }, [open, items, selectedId]);
+  }, [open]);
 
   useEffect(() => {
     listRef.current?.querySelector<HTMLElement>(`[data-idx="${index}"]`)?.scrollIntoView({ block: 'nearest' });

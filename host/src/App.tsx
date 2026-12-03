@@ -195,7 +195,8 @@ export function App() {
     async (label: string) => {
       try {
         const detail = await api.publication(label);
-        setPub(detail);
+        // Keep the same object when nothing changed so dependents stay stable.
+        setPub((prev) => (prev && JSON.stringify(prev) === JSON.stringify(detail) ? prev : detail));
         return detail;
       } catch (e) {
         notify(`Publication ${label}: ${(e as Error).message}`, 'error');
