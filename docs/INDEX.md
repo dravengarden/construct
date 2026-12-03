@@ -1,0 +1,17 @@
+---
+type: docs_index
+description: Storybook Review design and build documentation.
+---
+
+# Documentation index
+
+## Scope
+
+Design contract for the Storybook Review tool and its integration points in
+Columbus and Cowboy.
+
+## Reading order
+
+- [`plan.md`](plan.md) — build contract for the single implementation pass:
+  architecture, addon review mode, Host, service, CLI, desktop shell, Hawk
+  integration, Cowboy adoption, acceptance, and review record

@@ -1,0 +1,686 @@
+# Storybook Review — design and build plan
+
+Status: **Proposed (build contract for one implementation pass; revision 3).**
+Revision 2 addressed the first high-risk design review (§16). Revision 3 moves
+the tool into this private repository (`dravengarden/storybook-review`,
+registered in Columbus as an `external` project). Work in this repository is
+the tool itself. Changes in Columbus (publisher, addon, `hawk-routes`, Hawk
+service enablement, skill) and in Cowboy (§11) are made in those repositories'
+own task worktrees, following their own `AGENTS.md`.
+
+Storybook Review is a desktop-first review tool for a worktree's published
+Storybook.
+
+- A person picks a publication and steps through design variants on real
+  device sizes. They drive app state and story args from a floating widget,
+  emulate the mobile keyboard, and leave comments.
+- An agent reads the comments through a CLI and iterates.
+- Design decisions happen in chat. The tool renders what the worktree
+  published and collects feedback.
+
+Storybook Review builds on the per-worktree Storybook pipeline in
+[`storybook-worktree-previews.md`](storybook-worktree-previews.md):
+`project-defs/<id>/storybook.json`, `storybook-preview publish` with its
+isolated CDP QA, `hawk route` static sites, and the `storybook-ui-review`
+skill. It adds the review surface and a feedback store, and nothing else.
+
+## 1. Goals and non-goals
+
+Goals:
+
+1. Select a publication and render exactly what it contains: design-variant
+   stories in `draftRoots`, and every other story, including full-app
+   stories.
+2. Review on Desktop, iPhone, iPad, Android, and custom sizes, with
+   orientation, safe areas, shell mode, and a virtual keyboard.
+3. Drive runtime state and story args from a floating widget.
+4. Record comments (optionally pinned to an element) and verdicts that agents
+   read through a CLI.
+5. Keep the tool keyboard-first: the app keeps its shortcuts, and only one
+   leader chord is reserved.
+6. Ship a CLI, a Web Host, a macOS desktop shell, and an updated skill.
+
+Non-goals:
+
+- No take/snapshot store. A publication generation is the only rendered
+  state.
+- No live dev servers or HMR, no process spawning, and no WebSocket relay.
+  Iteration means republishing (Cowboy builds in about 14 s).
+- One variant at a time; no comparison grid.
+- No Review-owned theme or font switches. App Settings own them.
+- No physical-device remote control. A phone opens the publication URL
+  standalone.
+- No native notifications or remote IPC in the desktop shell.
+- Only projects whose Storybook uses `@columbus/storybook-addon-apple-device`.
+
+## 2. Ownership boundary (CR-2)
+
+1. **Existing owners.**
+
+   | Owner | What it covers | Gap for this tool |
+   |---|---|---|
+   | Codex, Claude Code, Antigravity, Grok | Agent sessions, worktrees, chat | No device review surface or reviewer feedback store |
+   | Cowboy | Sessions, managed calls, and widgets for in-chat review | Widgets do not host a worktree's real app on emulated devices with keyboard geometry |
+   | Matrix | Memory | — |
+   | Storybook | Story rendering and args | Its manager captures keys and has no persistent, agent-readable feedback |
+   | Apple-device addon | Device presets and a standalone device panel inside the Storybook manager | Same manager limits; no cross-publication navigation |
+   | `storybook-preview` + `artifacts.stormbird.xyz` | Publications, the publication catalog, and QA | Link-out only; no review interaction |
+
+2. **Narrowest surfaces.**
+   - The existing addon gains a review mode: early shims plus a
+     `MessageChannel` bridge.
+   - `scripts/storybook-preview.ts` exports its publication projection and
+     story normalization so Review reuses them instead of rediscovering
+     publications.
+   - The publisher adds a build manifest (§5.4).
+   - `hawk-routes` gets one narrowly scoped header exception and one reserved
+     host.
+   - This repository holds the Host, the feedback service, the CLI, and the
+     desktop shell. Hawk consumes it as a flake input, like Argus.
+   - The existing skill is extended.
+3. **Residual gap.**
+   - Embedding a publication in a keyboard-first, device-accurate Host with
+     app-state controls.
+   - Feedback scoped to a publication that an agent can read.
+   - Task decisions and conversation stay in Cowboy and chat.
+4. **Deletion trigger.** If Storybook, Cowboy, or the addon's standalone mode
+   gains an embedded multi-publication review surface with persistent,
+   agent-readable comments, retire the Host and service. Keep the addon review
+   mode only while used.
+5. **Claude follower.** Shared: the plugin skill and CLI are runtime-neutral.
+
+## 3. Concepts and identifiers
+
+| Term | Identifier |
+|---|---|
+| Publication | The site host label, e.g. `storybook-cowboy-12-ab12cd34ef` (opaque, unique; from the publisher projection). Links and CLI arguments use it. |
+| Build | `buildId` from the build manifest (§5.4). Every rendered document reports its own `buildId`. |
+| Board | One CSF file: `boardKey = <project>:<normalized importPath>` (the publisher's normalization). A draft board is one whose file is under `draftRoots`. Every file, draft or not, is a board for feedback. |
+| Variant | One story ID within a board. |
+| Feedback | Comments and verdicts keyed by `(project, worktreeKey, boardKey)`, so they survive republishing and preview expiry. |
+
+### 3.1 Board authoring convention (CSF 4, in `draftRoots`)
+
+```tsx
+const meta = preview.meta({
+  title: "Drafts/Prompt Composer",
+  parameters: { review: { question: "How should Plan, Draft and Queue relate?", devices: ["desktop-1512", "iphone-18-pro"] } },
+  argTypes: { density: { control: "select", options: ["compact", "cozy"] } },
+  args: { density: "compact" },
+});
+export const AUnified = meta.story({ name: "A · Unified canvas", parameters: { review: { summary: "One frameless editor; tabs above." } } });
+export const Live = meta.story({ name: "Live · production", render: () => <CowboyLiveApp /> });
+```
+
+- One file per board; the order of stories is the order of variants.
+- `parameters.review` is optional. The bridge reports it after render; the
+  Host shows summaries only when reported.
+- Variant tweaks are args. Never add switches the real app lacks.
+
+## 4. Architecture
+
+```text
+MacBook: Storybook Review desktop shell (Tauri) or overlay browser
+  Host  https://sb-review.columbus.stormbird.xyz
+   └─ <iframe sandbox="allow-scripts allow-same-origin allow-forms allow-modals allow-pointer-lock">
+        https://storybook-<…>.columbus.stormbird.xyz/iframe.html?id=<story>&viewMode=story&sbr=<view-params>
+        ↕ MessageChannel (fresh per load; origin-checked handshake)
+
+Review service (Bun; Hawk NixOS service, DynamicUser)
+  · serves Host + read API over HTTPS route; CLI over a Unix socket
+  · publications: publisher projection + build manifest + index.json (bounded)
+  · feedback: SQLite in StateDirectory
+  · SSE /api/events: publication-changed
+```
+
+- No relay. The service never talks to story documents. All Host↔story
+  traffic stays in the browser on a per-load `MessageChannel`.
+- The service spawns only `hawk route sites --json`, or reads the site
+  registry through the projection.
+
+## 5. Addon review mode (`@columbus/storybook-addon-apple-device`)
+
+### 5.1 Activation and early shims
+
+- **Injection.** The addon preset adds a synchronous inline `previewHead`
+  script, generated at build from `src/review/early.ts`. It runs before any
+  preview module evaluates.
+- **Activation.** The script reads `sbr` from the URL (a compact encoded
+  device, orientation, shell, and keyboard spec). Without it, nothing is
+  installed, so normal Storybook use and `storybook-preview` QA are
+  unchanged.
+- **Installed synchronously:**
+  - A `matchMedia` wrapper. `pointer`, `any-pointer`, `hover`, `any-hover`,
+    and `display-mode` clauses evaluate against the device; other features
+    stay native.
+  - Overrides for `navigator.maxTouchPoints`, `navigator.platform`, and
+    `navigator.standalone`.
+  - The native-shell flag, whose name is a build-time preset option, e.g.
+    `nativeShellFlag: "__cowboyNativeShell"` in Cowboy's `main.ts`.
+  - `:root` attributes `data-sbr-surface`, `data-sbr-display-mode`, and
+    `data-sbr-shell`. Projects can match CSS-only rules with them (§11).
+  - `--sbr-safe-{top,right,bottom,left}` and the existing
+    `--apple-safe-area-*` variables.
+  - A `VisualViewport` wrapper that preserves every native field and reduces
+    `height` by the applied overlap. It fires `resize` each frame while the
+    keyboard animates.
+- **Device table.** `src/devices.ts` adds desktop presets (`desktop-1280`,
+  `desktop-1470`, `desktop-1512`, `desktop-1728`, `desktop-1920`,
+  `desktop-2560`), `android-medium` (412×915), and `custom:<w>x<h>:<kind>`.
+  It stays the single table. The Host does not import it across
+  repositories: the publisher embeds the table in each build manifest
+  (§5.4), so the Host always uses exactly the table that the publication's
+  bridge was built with.
+- **Safe-area transform.** The preset's Vite plugin rewrites
+  `env(safe-area-inset-X[, fallback])` (fallback without parentheses) to
+  `var(--sbr-safe-X, env(…))`. With the variable unset, the output is
+  identical. Unmatched occurrences are logged.
+- **Cold-render test.** A Cowboy story's first render under `sbr` reads the
+  emulated pointer, platform, and touch values, including module-level caches
+  such as `web/src/theme.ts` `osBaseFontSize`.
+
+### 5.2 Review mode yields to the Host
+
+When review mode is active:
+
+- The addon decorator writes no safe-area, color-scheme, font, or frame-size
+  values, and does not shrink the story. The Host owns geometry.
+- The addon preview disables its console-evaluation (`onEval`) handler and its
+  style or DOM mutation handlers, and ignores every manager channel event.
+  Review mode has no manager.
+- **Keyboard overlap.** The Host requests a keyboard height. The bridge
+  computes the applied overlap: in `safari`/`pwa`, below the project's
+  detection ratio (build-time option `keyboardDetectRatio`; Cowboy `0.55`,
+  pinned by a test to `web/src/keyboardGeometry.ts`); in `native`, 0 with
+  the iframe resized. The bridge returns the applied overlap, and the Host
+  draws exactly that. App-side caps, such as Cowboy's `0.52` inset clamp,
+  remain app behavior and are visible as such.
+
+### 5.3 Bridge (`MessageChannel`, `protocol: 1`)
+
+**Handshake** (fresh for every iframe load):
+
+1. On the iframe `load` event, the Host creates a `MessageChannel`. It posts
+   `{type:"sbr-init", protocol, nonce}` with `port2` to
+   `iframe.contentWindow` with `targetOrigin` set to the exact publication
+   origin.
+2. The bridge accepts `sbr-init` only when `event.source === window.parent`
+   and `event.origin` equals the Host origin. The Host origin is a build-time
+   preset option, default `https://sb-review.columbus.stormbird.xyz`.
+3. The bridge accepts only the first init. After that it uses only the port.
+4. Reloading or navigating the iframe creates a new channel. The Host closes
+   the old port and ignores anything from it.
+
+**Messages.** Every message is schema-checked: known type, size ≤ 64 KiB, and
+string limits. Unknown messages are dropped.
+
+- Story → Host:
+  - `ready { buildId, storyId, protocol }`, sent after the story's first
+    render
+  - `story { review params, argTypes, appliedArgs }`
+  - `runtime { schema, appliedSettings }`
+  - `focus { editable }`
+  - `scheme`
+  - `keyboard-applied { overlap }`
+  - `error { kind, message }`
+  - `pick-result { pickId, selector, component, text, rect }`
+  - `leader`
+- Host → Story:
+  - `args { patch }`. A review decorator applies it through `useArgs()`
+    after `ready` and answers with `story { appliedArgs }`. Before `ready`,
+    patches are queued in the Host, not sent.
+  - `runtime-settings { patch }` → `runtime { appliedSettings }`
+  - `runtime-action { action }`
+  - `keyboard { height, accessory, animating }`
+  - `pick-start { pickId }`, `pick-cancel`
+  - `flash { selector }`
+
+The widget shows only applied values reported by the story. The leader chord
+is captured in the capture phase and forwarded as `leader`. The picker reuses
+the addon inspector: outline, click, and the React fiber component stack.
+
+### 5.4 Runtime registration and build manifest
+
+- **Runtime registration.** `registerReviewRuntime({ describe, applySettings,
+  runAction })` is exported for project preview code.
+  - **Settings** are replayable; the Host re-sends them after each `ready`.
+  - **Actions** are one-shot and never replayed.
+- **Build manifest.** `storybook-preview publish` writes
+  `sbr-build.json { buildId, project, worktreeKey, branch, head, dirty,
+  publishedAt, addonVersion, bridgeProtocol, devices }` into the build output
+  before
+  staging. It also injects `<meta name="sbr-build" content="<buildId>">` into
+  `iframe.html`.
+  - The bridge reports the `buildId` of its own document, so a comment's
+    revision label comes from the bytes that were actually rendered. Live
+    `git` reads are never used.
+  - If the Host's cached manifest has a different `buildId`, it refetches the
+    publication and index and re-labels the view.
+  - The publisher builds the addon from the current Columbus commit
+    (`npm run build` in the addon project) and records `addonVersion`, so
+    the bridge in the served bytes is reproducible.
+  - A publication without the bridge renders in plain mode: no shims,
+    widget, or pins. The Host shows a banner instead of failing.
+
+## 6. Host UI (`host/`)
+
+Same stack as Cowboy web: Vite, React, and MUI. Dark desktop tokens are copied
+into `host/src/tokens.ts` with a source comment.
+
+### 6.1 Layout and behavior
+
+```text
+┌ publication ▾ (project · branch · head · built 2m ago) │ board ▾ │ ◀ 2/4 A · Unified ▶ │ device ▾ ⟲ │ shell │ ⌨ │ ● ┐
+├ Boards (drafts first, then all files) ├──── device frame (fit / 100%) ────┤ Comments ┤
+└ always-visible key hints ───────────────────────────────────────────────────────────────────────────┘
+  floating widget: runtime settings · actions · args · reload (draggable, edge-snap, opacity 30–100%, collapsible)
+```
+
+- **Publication picker.**
+  - Shows active publications from the shared projection, grouped by project
+    and worktree, newest first. `/` filters.
+  - Shows open-comment counts, including feedback from expired publications
+    of the same worktree.
+- **Publication updates.** On `publication-changed` (SSE), the Host reloads
+  the iframe and keeps the board, variant, device, and settings. Args and
+  settings are replayed after `ready`.
+- **Device frame.**
+  - The frame draws the bezel, status bar, cutout, and home indicator for
+    mobile devices, or a thin border for desktop.
+  - The keyboard overlay draws the applied overlap. Layouts are `ios-en`,
+    `ios-zh`, `ipad-docked`, `ipad-floating`, `hardware`, and `none`, with an
+    accessory bar and a height override.
+  - Keyboard modes are `auto` (on editable focus), `pinned`, and `off`.
+    Animation takes 250 ms.
+- **Known limits** are listed in the device menu:
+  - stylesheet `@media (hover)` follows the desktop browser unless the
+    project matches `data-sbr-*` attributes;
+  - touch gestures arrive as mouse events.
+- **URL.** Encodes publication, board, variant, device, orientation, shell,
+  and keyboard.
+
+### 6.2 Keyboard
+
+The leader is `Ctrl+\`` by default. Audit each adopting project's bindings
+(Cowboy: `web/src/desktop/commands/workspaceShortcuts.ts`, the composer, and
+Vim) and choose a non-colliding chord. It is a build-time preset option, so
+the story side and the Host agree.
+
+| Key | Action |
+|---|---|
+| `]` / `[` | next / previous variant |
+| `}` / `{` | next / previous board |
+| `w` | publication picker (`j/k`, `l`/Enter, Esc, `/`) |
+| `d` · `r` · `1`–`9` | device picker · rotate · board devices |
+| `e` | shell picker |
+| `v` / `V` | keyboard toggle / settings |
+| `s` / `S` | toggle widget / focus widget (`j/k`, `h/l`) |
+| `c` / `C` | comment / pin mode |
+| `y` / `n` | verdict up / down (repeat clears) |
+| `x` | copy open feedback as Markdown |
+| `u` | copy standalone URL |
+| `R` · `i` · `?` | reload · focus app · help |
+
+### 6.3 Comments
+
+- **Context is captured when commenting starts** (`c` or an accepted pin):
+  - publication, `buildId`, board, variant;
+  - device, orientation, shell, keyboard;
+  - applied args and runtime settings;
+  - and, for a pin, the target.
+- **Draft persistence.** The draft and its captured context persist in Host
+  storage across iframe reloads and variant switches, and are saved against
+  that captured context.
+- **Stale picks.** A pin is accepted only for the outstanding `pickId` on the
+  current channel. A late pick is discarded.
+- **`x` export.** Produces Markdown: the question, then for each variant its
+  verdict and its open comments with context.
+
+## 7. Hawk integration and service
+
+### 7.1 Hawk changes
+
+Follow `machines/hawk/nixos/AGENTS.md` and
+`machines/docs/nixos-deployment.md`.
+
+1. **Framing.**
+   - A `hawk-routes` config option `previewFrameAncestors` (an exact-origin
+     list, here `https://sb-review.columbus.stormbird.xyz`).
+   - It applies only to `GET`/`HEAD` of `/iframe.html` on `storybook-*`
+     preview sites, sending
+     `Content-Security-Policy: frame-ancestors 'self' <origins>`.
+   - Every other path, including the manager `index.html`, keeps
+     `frame-ancestors 'self'`.
+   - The same-site cookie and CSRF gate from
+     `storybook-worktree-previews.md` §2.1 still applies: no `Cookie`,
+     `Authorization`, or `Set-Cookie` on preview responses.
+   - Tests cover path scoping and header values.
+2. **Reserved host.**
+   - `sb-review.columbus.stormbird.xyz` is outside the `storybook-*`
+     namespace. Declare it in the routes config as a reserved port route to
+     the service's loopback port.
+   - The CLI rejects `add`/`publish`/`rm` for this host, and DNS and HTTP
+     always serve it.
+   - Tests cover reservation.
+3. **Service.** This repository's flake exports
+   `nixosModules.default` (options: `enable`, `port`, `hostOrigin`,
+   `agentGroup`) and `packages.<system>.default`, which contains the service,
+   the CLI, and the built Host. Hawk adds the flake input
+   `git+ssh://git@github.com/dravengarden/storybook-review.git?ref=refs/heads/main`
+   (same pattern as `argus` in `machines/hawk/nixos/flake.nix`) and enables
+   it in `services/storybook-review`. The module provides:
+   - `DynamicUser=yes`, `StateDirectory=storybook-review`,
+     `RuntimeDirectory=storybook-review`, `ProtectSystem=strict`,
+     `ProtectHome=yes`.
+   - Read access to the site registry through a `hawk-routes`-provided reader
+     group. Verify the registry permissions and add the group in the
+     `hawk-routes` module if needed.
+   - The agent socket `/run/storybook-review/agent.sock` is mode `0660`,
+     owned by group `storybook-review-agents`, which includes `draven`.
+4. **Rollout.**
+   - Build the exact commit and run `just verify-full`.
+   - Before activation, test the candidate in a disposable VM or loopback
+     instance. The Host must embed a test publication's `iframe.html`, and the
+     manager page must refuse to embed.
+   - Add Review route and framing checks to the activation health checks, so
+     a broken route fails the transaction and rolls back.
+   - **Ask the user for explicit approval** of the routing change before
+     activating, then activate through the host-owned transactional
+     activator.
+
+### 7.2 Service (`service/`, Bun standard library + `bun:sqlite`)
+
+- **Publications.**
+  - Use the exported publisher projection: host label, project, worktree
+    key, expiry, and the active generation from the registry.
+  - Fetch `sbr-build.json` and `index.json` over loopback HTTPS with the
+    site `Host` header:
+    - ≤ 5 MiB each, 5 s timeout;
+    - retry once if the manifest `buildId` changed between the two reads;
+    - cache by `buildId`.
+  - Boards come from the exported story normalization (`importPath` relative
+    to the Storybook dir, mapped against `draftRoots`).
+  - The service polls the registry every 5 s and emits `publication-changed`
+    on SSE.
+- **Feedback store** (SQLite, WAL, `synchronous=FULL`; a write is
+  acknowledged only after its transaction commits).
+  - **Tables.**
+    - `comments(id, project, worktree_key, board_key, story_id, build_id,
+      body, context_json, target_json, created_at, author)`: immutable after
+      insert.
+    - `comment_status(comment_id, status open|resolved, note, actor,
+      updated_at)`: status history; the latest row wins.
+    - `verdicts(project, worktree_key, board_key, story_id, value, actor,
+      updated_at)`.
+  - **Identifiers.** All IDs are server-resolved from the publication
+    projection. Clients send a publication label, a story ID, and text; they
+    never send paths.
+  - **Limits.**
+    - body ≤ 8 KiB; context and target ≤ 16 KiB each;
+    - ≤ 5000 comments per worktree;
+    - request bodies ≤ 64 KiB;
+    - ≤ 64 concurrent connections and ≤ 8 SSE clients.
+  - **Retention.** Open comments never expire. Resolved comments and verdicts
+    are deleted 180 days after the last publication of their worktree
+    disappears.
+- **Access.**
+  - **Reviewer (HTTPS).** The route is reachable only on the Stormbird overlay
+    (Caddy's overlay gate), whose members are the owner's devices. That
+    membership is the reviewer trust boundary, the same as
+    `artifacts.stormbird.xyz`. In addition:
+    - every `/api/*` request must carry the exact Host `Origin`
+      (`Sec-Fetch-Site: same-origin`) and the CSRF token embedded in the Host
+      HTML;
+    - recorded actor: `reviewer`.
+  - **Agent (Unix socket only).** Agents read feedback and append `resolve`
+    with a note. HTTPS cannot resolve comments. Recorded actor:
+    `agent:<uid>` from `SO_PEERCRED`.
+
+## 8. CLI (`storybook-review`)
+
+The CLI is the same Bun program as the service, compiled with
+`bun build --compile` for linux-x64. The NixOS module installs it on the
+system `PATH` as `storybook-review`. It talks to the agent socket.
+
+| Command | Effect |
+|---|---|
+| `open [--pub LABEL] [--board FILE\|KEY] [--variant STORY] [--device D]` | Print the Host URL. Without `--pub`, infer the publication from `cwd`, only when exactly one active publication matches (project and realpath, as the publisher keys them). Otherwise list candidates and exit 2. Without any publication, print the exact `storybook-preview publish` command. |
+| `boards [--pub LABEL] [--json]` | Boards and variants. |
+| `feedback [--pub LABEL\|--worktree PATH] [--board …] [--all] [--json]` | Folded feedback, open first, with context. Works after the publication expires. |
+| `resolve <comment-id> --note …` | Append a status row as `agent:<uid>`. |
+
+Self-check stays in `storybook-preview publish` QA. On a Mac, the desktop
+shell handles `storybook-review://open?pub=…&…` links that the CLI prints
+alongside the HTTPS URL.
+
+## 9. Desktop shell (`desktop/`, Tauri 2, macOS)
+
+- One window loads only the Host origin. Navigation to any other origin opens
+  in the default browser.
+- A custom menu removes the browser-like defaults that would steal keys:
+  Close Window (`Cmd+W`), Reload (`Cmd+R`), history, and zoom keys. It keeps
+  Quit and the edit menu (copy and paste). A test checks the menu
+  definition.
+- Deep link `storybook-review://open?…` maps to Host URL parameters on the
+  fixed origin. Unknown parameters are dropped.
+- No remote IPC capabilities. Notifications are deferred.
+- Built and signed only on the Mac (`machines/macbook-air` `access.sshAlias`),
+  never on OVH; installed manually.
+
+## 10. Skill
+
+Extend `plugins/columbus-harness/skills/storybook-ui-review/SKILL.md` with a
+**Review loop**:
+
+1. **Explore wide.** Create one draft board per question with 3–5 variants
+   that take genuinely different directions. Use args for tweaks within a
+   direction. Add a `Live` variant when production already has the surface.
+2. **Publish.** For draft-only worktrees, run `storybook-preview publish
+   --project <id> --pre-plan --base origin/main`. When production files also
+   changed, use the regular publish. QA must pass.
+3. **Hand off.** Run `storybook-review open --board <file>` and send the URL
+   with one line of rationale per variant.
+4. **Iterate.**
+   - When the user says they reviewed, read `storybook-review feedback`
+     together with the chat.
+   - Revise or fork variants, then republish.
+   - `resolve` each addressed comment with a note.
+5. **Converge.** After the user decides in chat, implement in production code
+   and verify through `Live`. Clear `Drafts/` before `main` (`check-drafts`).
+   Feedback remains in the service; nothing to prune.
+
+## 11. Cowboy adoption (Cowboy repository, own task worktree)
+
+1. **Repair Storybook.** `storybook/.storybook/main.ts` imports
+   `web/appRuntimePlugin.mjs` and `web/domRuntimePlugin.mjs`, which are absent
+   on `main`. Fix the imports and the stale type declarations, then prove
+   `npm run verify` in `storybook/`.
+2. **Layout hooks only.**
+   - Extract from `web/src/main.tsx` a `useAppLayoutHooks()` hook (reading
+     font faces, global font scale, keyboard inset, sheet focus reveal) and
+     call it from `Root`, with no behavior change.
+   - Production boot, auth, update, and service-worker code stay untouched.
+3. **One full-app harness.** Adapt the existing `CowboyLiveApp` story
+   instead of adding another:
+   - When review mode is active, its inner `SurfaceScope` takes the profile
+     from the review device (`data-sbr-surface` plus the addon's
+     `getReviewDevice()`), so a landscape iPhone stays `mobile`.
+   - It calls `useAppLayoutHooks()`.
+   - **Scenario has one owner.** The story arg supplies the default, and the
+     review runtime setting `scenario` sets that same arg through the
+     bridge's `args` path. A separate scenario control is not added.
+4. **Runtime controls.** Extract the activation sequence into
+   `storybook/src/runtime/activateScenario.ts` and register
+   `registerReviewRuntime`.
+   - **Settings:** active-session run state (`idle`, `running`,
+     `awaiting-approval`, `error`, `interrupted`), connection, stream speed,
+     queued items, drafts, plan steps.
+   - **Actions:** play, pause, or step a stream event; inject an approval
+     request, tool call, tool error, turn error, or disconnect.
+   - Each emits real protocol events from the mock server. Add missing events
+     to the mock, never app switches.
+5. **App-owned settings in review mode.** `preview.tsx` skips the
+   toolbar-global bridges for theme, font, scale, padding, and line height,
+   so the app's persisted Settings apply.
+6. **CSS geometry.** In `storybook/.storybook/preview-head.html`:
+   - Write the top-clearance variables as
+     `var(--sbr-safe-top, env(safe-area-inset-top, 0px))`.
+   - Mirror each CSS rule keyed on `display-mode: standalone` or `hover` with
+     a `:root[data-sbr-display-mode=standalone]` /
+     `:root[data-sbr-surface=…]` variant.
+   - A test asserts that every safe-area custom property and standalone rule
+     in `web/index.html` has a review counterpart.
+   - Computed-geometry tests cover iPad standalone and landscape iPhone.
+7. **Preset options** in `main.ts`: `nativeShellFlag: "__cowboyNativeShell"`,
+   `keyboardDetectRatio: 0.55` (pinned by a test), and the chosen leader
+   chord.
+8. **First publication.** Use the regular `storybook-preview publish`, not
+   `--pre-plan`, because adoption changes files outside `draftRoots`. Draft
+   iterations afterwards use `--pre-plan`.
+
+## 12. Repository layout and toolchain
+
+```text
+storybook-review/                   # this repository (Columbus external project)
+  AGENTS.md CLAUDE.md README.md
+  flake.nix flake.lock              # devShell, packages.default, nixosModules.default
+  justfile                          # verify = typecheck + lint + test + build + nix build
+  package.json bun.lock             # one package: host + service + cli
+  shared/{protocol.ts,feedback.ts,limits.ts}
+  service/{main.ts,publications.ts,store.ts,http.ts,socket.ts}
+  cli/main.ts                       # `storybook-review serve|open|boards|feedback|resolve`
+  host/{index.html,vite.config.ts,src/…}
+  desktop/                          # Tauri 2 macOS shell (built only on the Mac)
+  nix/{package.nix,module.nix}
+  tools/acceptance.ts
+  docs/{INDEX.md,plan.md}
+```
+
+- **Nix package.** Install dependencies in a fixed-output derivation keyed
+  by `bun.lock` (`bun install --frozen-lockfile`). Then run
+  `bun build --compile` for the service and CLI, and `vite build` for the
+  Host.
+- **Gate.** `just verify` must pass before every commit. It includes
+  `nix build .#default` and `nix flake check`.
+
+Changes made outside this repository, each in its own task worktree:
+
+```text
+Columbus  scripts/storybook-preview.ts      exported projection/normalization, build manifest (+ devices)
+Columbus  projects/storybook-addon-apple-device/src/review/{early.ts,bridge.ts,runtime.ts,picker.ts}
+Columbus  machines/hawk/nixos/{flake.nix,internal/routes/*,services/storybook-review}
+Columbus  plugins/columbus-harness/skills/storybook-ui-review/SKILL.md
+Cowboy    §11
+```
+
+## 13. Build order (single pass)
+
+1. Publisher: export the projection and normalization, and write the build
+   manifest. Tests.
+2. Addon: review mode (early shims, yielding decorator, disabled eval,
+   bridge, runtime registration, presets, Vite plugin). The addon's
+   `npm run verify` passes.
+3. Service and CLI: projection, manifest and index reads, SQLite store,
+   limits, HTTPS API, SSE, and agent socket. Tests.
+4. Host UI.
+5. Cowboy adoption (§11) in a Cowboy task worktree, then a regular publish.
+   QA passes.
+6. Hawk changes (§7.1). Build, `verify-full`, and the candidate test, then
+   **stop and ask the user to approve activation**.
+7. Skill update and Columbus `docs/INDEX.md` entries.
+8. Desktop shell on the Mac.
+9. Acceptance (§14).
+
+## 14. Acceptance
+
+**Automated.**
+
+- Unit tests:
+  - early-shim activation only with `sbr`
+  - matchMedia evaluation and the `VisualViewport` wrapper
+  - safe-area transform identity when the variable is unset
+  - handshake rejection: wrong origin, wrong source, second init, oversized
+    or unknown message
+  - eval handler disabled in review mode
+  - args applied only after `ready`, with applied values echoed back
+  - board normalization against Cowboy's `./src/stories/…` paths
+  - store: immutable comments, status history, limits, retention keeps open
+    comments
+  - socket actor from `SO_PEERCRED`; HTTPS cannot resolve
+  - `previewFrameAncestors` scoping; reserved host
+  - desktop menu has no `Cmd+W`/`Cmd+R`
+- `tools/acceptance.ts` (CDP, Hawk Chrome,
+  disposable context), against a regular Cowboy publication with an example
+  draft board:
+  1. The Host embeds the iframe, and the manager page refuses to embed.
+     `]` moves to variant 2.
+  2. Choose `CowboyLiveApp` and select `iphone-18-pro` with the leader.
+     The cold render reports `mobile` and 16px base font. Rotate: still
+     `mobile`.
+  3. With `safari` shell, focus the composer. The keyboard opens, the Host
+     draws exactly `keyboard-applied.overlap`, and the composer's bottom is
+     above the keyboard top. Repeat in landscape with the accessory bar.
+  4. With `native` shell, the iframe shrinks and `--kb-inset` is 0.
+  5. Set `running` in the widget, and the transcript shows it. Change an arg,
+     and the widget shows the echoed applied value.
+  6. Start a pinned comment, then republish mid-draft. The draft survives,
+     saves with the original `buildId` and variant, and a late pick is
+     discarded.
+  7. `storybook-review feedback --json` over the socket returns it.
+     `resolve` records `agent:<uid>`. The original comment is intact.
+- Existing gates:
+  - `storybook-preview publish` QA with the bridge present.
+  - The addon's `npm run verify`.
+  - Cowboy web tests, typecheck, lint, Storybook verify, and production
+    build.
+  - In Columbus: `just verify-full`, `just docs-index-check`, and Hawk
+    `just sys-build`.
+
+**Manual** (record in the PR or work item):
+
+- The MacBook desktop shell switches between two publications, and app
+  Settings persist per publication origin.
+- An iPhone opens the standalone URL.
+- Vim keys, `Cmd+K`, and `Cmd+W` inside the app reach the app, and only the
+  leader is intercepted.
+
+## 15. Decisions not to revisit during implementation
+
+- Variants are stories; tweaks are args; no manifest format.
+- Rendering uses published snapshots only: no dev servers, spawned builds, or
+  relay.
+- Host↔story traffic uses a per-load `MessageChannel`; the service never
+  talks to stories.
+- Feedback lives in the service's SQLite store, keyed by worktree and board,
+  never in worktrees.
+- The Host name is `sb-review.columbus.stormbird.xyz`, outside `storybook-*`.
+- Framing is relaxed only for `/iframe.html` on preview sites, only for the
+  Host.
+- Agents resolve only through the Unix socket.
+
+## 16. Review record
+
+**Round 1** (Codex Sol Max, high risk) raised 19 High findings. This revision
+addresses them:
+
+| # | Finding | Resolution |
+|---|---|---|
+| 1 | Reviewer and agent credentials | Overlay trust boundary + Origin/CSRF; agent writes only on the socket (§7.2) |
+| 2 | Framing scope | `/iframe.html` only, exact Host, sandboxed iframe, cookie gate kept (§4, §7.1) |
+| 3 | Channel eval bypass | Manager handlers disabled in review mode (§5.2) |
+| 4 | Per-document channel | Fresh `MessageChannel` per load; relay removed (§5.3) |
+| 5 | Storage confinement and limits | SQLite with server-resolved IDs, explicit limits (§7.2) |
+| 6 | Reserved host name | `sb-review` reserved declaratively (§7.1) |
+| 7 | Revision labeling | Build manifest; the rendered document reports `buildId` (§5.4) |
+| 8 | Comment context drift | Context captured at start; draft persisted (§6.3) |
+| 9 | Resolution and expiry data loss | Immutable comments, status history, open comments retained (§7.2) |
+| 10 | Publication selection | Opaque publication label; unique-only cwd inference (§3, §8) |
+| 11 | Board discovery | Publisher normalization; every file is a board (§3) |
+| 12 | Shim timing | Synchronous `previewHead`; build-time options (§5.1) |
+| 13 | Geometry conflicts | Decorator yields; `data-sbr-*` CSS; single applied overlap (§5.2, §11.6) |
+| 14 | Args readiness | Queued until `ready`; `useArgs`; echoed applied args (§5.3) |
+| 15 | Duplicate app harness | Adapt `CowboyLiveApp`; one scenario owner (§11.3) |
+| 16 | Reproducible bridge | Addon built and recorded by the publisher; plain-mode fallback; regular first publish (§5.4, §11.8) |
+| 17 | Desktop shortcuts and IPC | Custom menu; no remote IPC; notifications deferred (§9) |
+| 18 | Rollout and rollback | Checks inside activation, candidate test, `verify-full`, user approval (§7.1) |
+| 19 | CR-2 audit | Completed; the publication projection is reused (§2) |
