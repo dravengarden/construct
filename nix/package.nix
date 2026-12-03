@@ -65,13 +65,15 @@ stdenvNoCC.mkDerivation {
     ln -s ${bun}/bin/bun $TMPDIR/bin/node
     export PATH=$TMPDIR/bin:$PATH
     bun node_modules/vite/bin/vite.js build --config host/vite.config.ts
-    bun build --compile --target=bun-linux-x64 cli/main.ts --outfile dist/storybook-review
+    bun build --compile --no-compile-autoload-bunfig --no-compile-autoload-dotenv --no-compile-autoload-tsconfig --no-compile-autoload-package-json --target=bun-linux-x64 cli/main.ts --outfile dist/storybook-review
   '';
   installPhase = ''
     mkdir -p $out/bin $out/share/storybook-review
     cp dist/storybook-review $out/bin/storybook-review
     cp -R host/dist $out/share/storybook-review/host
   '';
+  # The CLI runs inside arbitrary repositories: never autoload their
+  # bunfig.toml / .env / tsconfig / package.json (flags above).
   # `bun build --compile` appends the bundle to the executable; stripping or
   # patching would corrupt it.
   dontStrip = true;
