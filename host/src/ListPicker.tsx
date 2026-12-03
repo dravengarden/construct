@@ -48,6 +48,8 @@ export function ListPicker({
     setFiltering(false);
     const at = items.findIndex((i) => i.id === selectedId);
     setIndex(Math.max(0, at));
+    const t = setTimeout(() => listRef.current?.focus(), 0);
+    return () => clearTimeout(t);
   }, [open, items, selectedId]);
 
   useEffect(() => {
@@ -79,7 +81,7 @@ export function ListPicker({
     if (!filtering && e.key === '/') {
       e.preventDefault();
       setFiltering(true);
-      setTimeout(() => inputRef.current?.focus(), 0);
+      inputRef.current?.focus();
     }
   };
 
@@ -91,9 +93,10 @@ export function ListPicker({
       maxWidth="sm"
       fullWidth
       disableRestoreFocus
+      onKeyDown={onKey}
       slotProps={{ paper: { sx: { bgcolor: tokens.paper, backgroundImage: 'none' } } }}
     >
-      <Box onKeyDown={onKey} sx={{ display: 'flex', flexDirection: 'column', maxHeight: '70vh' }}>
+      <Box sx={{ display: 'flex', flexDirection: 'column', maxHeight: '70vh' }}>
         <Box sx={{ px: 2, pt: 1.5, pb: 1, borderBottom: `1px solid ${tokens.divider}` }}>
           <Typography variant="subtitle2" sx={{ color: tokens.textSecondary }}>
             {title}
@@ -111,7 +114,7 @@ export function ListPicker({
             sx={{ width: '100%', fontSize: 14 }}
           />
         </Box>
-        <Box ref={listRef} tabIndex={0} autoFocus sx={{ overflowY: 'auto', outline: 'none', py: 0.5 }}>
+        <Box ref={listRef} tabIndex={0} sx={{ overflowY: 'auto', outline: 'none', py: 0.5 }}>
           {visible.length === 0 && <Typography sx={{ p: 2, color: tokens.textMuted }}>Nothing matches.</Typography>}
           {visible.map((it, i) => {
             const header = it.group && it.group !== lastGroup ? it.group : null;
@@ -126,7 +129,7 @@ export function ListPicker({
                 <Box
                   data-idx={i}
                   onClick={() => onChoose(it.id)}
-                  onMouseEnter={() => setIndex(i)}
+                  onMouseMove={() => i !== index && setIndex(i)}
                   sx={{
                     px: 2,
                     py: 0.75,

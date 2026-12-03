@@ -349,6 +349,14 @@ export function App() {
 
   useEffect(() => () => bridge.disconnect(), [bridge]);
 
+  // A new frame URL or reload invalidates the old channel immediately, before
+  // the new document's load event.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: keyed on the frame identity only.
+  useEffect(() => {
+    bridge.disconnect();
+    setReady(false);
+  }, [bridge, frameKey]);
+
   useEffect(() => {
     if (ready) sendKeyboard(true);
   }, [ready, sendKeyboard]);
@@ -601,6 +609,11 @@ export function App() {
     window.addEventListener('keydown', fn);
     return () => window.removeEventListener('keydown', fn);
   }, []);
+
+  // Closing a picker returns keyboard focus to the Host, not the document body.
+  useEffect(() => {
+    if (picker === null) rootRef.current?.focus();
+  }, [picker]);
 
   // ---- Picker items -------------------------------------------------------
   const pubItems = useMemo(
