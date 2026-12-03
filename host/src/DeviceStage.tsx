@@ -180,6 +180,7 @@ export function DeviceStage({
   iframeRef,
   onFrameLoad,
   banner,
+  inert,
 }: {
   frameUrl: string | null;
   frameKey: string;
@@ -193,6 +194,8 @@ export function DeviceStage({
   iframeRef: Ref<HTMLIFrameElement>;
   onFrameLoad: () => void;
   banner?: React.ReactNode;
+  /** While Host UI owns the keyboard, the app cannot pull focus back into the frame. */
+  inert?: boolean;
 }) {
   const hostRef = useRef<HTMLDivElement>(null);
   const [avail, setAvail] = useState({ w: 800, h: 600 });
@@ -307,6 +310,7 @@ export function DeviceStage({
                 title="Story"
                 src={frameUrl}
                 sandbox={SANDBOX}
+                inert={inert}
                 allow="clipboard-read; clipboard-write"
                 onLoad={onFrameLoad}
                 style={{

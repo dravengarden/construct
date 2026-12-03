@@ -588,8 +588,11 @@ export function App() {
         reload();
         break;
       case 'i':
-        iframeRef.current?.focus();
-        iframeRef.current?.contentWindow?.focus();
+        // After the leader the frame is inert until this render settles.
+        setTimeout(() => {
+          iframeRef.current?.focus();
+          iframeRef.current?.contentWindow?.focus();
+        }, 0);
         break;
       case 'z':
         setScale((s) => (s === 'fit' ? 'actual' : 'fit'));
@@ -610,10 +613,9 @@ export function App() {
         else handled = false;
       }
     }
-    if (handled) {
-      e.preventDefault();
-      setLeaderPending(false);
-    }
+    if (handled) e.preventDefault();
+    // The leader covers exactly one key, handled or not.
+    setLeaderPending(false);
   };
   useEffect(() => {
     const fn = (e: KeyboardEvent) => keyHandler.current(e);
@@ -770,6 +772,7 @@ export function App() {
           iframeRef={iframeRef}
           onFrameLoad={onFrameLoad}
           banner={banner}
+          inert={picker !== null || customOpen || leaderPending || (composerOpen && !draft?.pickId)}
         />
         <CommentsPanel
           board={board}

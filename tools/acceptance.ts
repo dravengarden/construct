@@ -376,6 +376,14 @@ try {
   await sleep(200);
   for (const ch of '18 pro') await cdp.send('Input.insertText', { text: ch }, S);
   await sleep(200);
+  if (flags.has('debug')) {
+    console.log(
+      'picker:',
+      await evalIn<string>(
+        `JSON.stringify({ dialog: !!document.querySelector('[role=dialog]'), filter: document.querySelector('[role=dialog] input')?.value, active: document.activeElement?.tagName, first: document.querySelector('[role=dialog] [data-idx]')?.textContent })`,
+      ),
+    );
+  }
   await key('Enter', {}, 'Enter');
   const sf2 = await waitView('1~iphone18Pro~p~browser');
   // The theme base font (osBaseFontSize) is body/root × 14 (MUI's rem basis);
