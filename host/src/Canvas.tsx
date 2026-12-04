@@ -18,7 +18,7 @@ import {
   useRef,
   useState,
 } from 'react';
-import { boardDevices, canvasShell, snapshotName } from '../../shared/canvas';
+import { canvasShell, snapshotName, storyDevices } from '../../shared/canvas';
 import type { Board, ManifestDevice, ReviewDetail } from '../../shared/types';
 import { DotLayers, useSpotlight } from './Backdrop';
 import { FrameToolbar } from './Chrome';
@@ -87,12 +87,16 @@ export function layoutCanvas(boards: Board[], devices: ManifestDevice[]) {
   let maxX = 0;
   boards.forEach((b, rowIndex) => {
     rows.push({ boardKey: b.key, title: b.title, question: b.question, x: PAD, y });
-    const ids = boardDevices(b, devices);
-    const devs = ids.map((id) => resolveDevice(id, devices)).filter((d): d is ManifestDevice => d !== null);
-    const frameH = Math.max(...devs.map((d) => d.height), 0);
+    // Each variant uses its own devices (review file or the story's declaration).
+    const devsOf = (s: Board['stories'][number]) =>
+      storyDevices(b, s, devices)
+        .map((id) => resolveDevice(id, devices))
+        .filter((d): d is ManifestDevice => d !== null);
+    const frameH = Math.max(...b.stories.flatMap((s) => devsOf(s).map((d) => d.height)), 0);
     let x = PAD;
     const top = y + ROW_HEADER;
     for (const s of b.stories) {
+      const devs = devsOf(s);
       groups.push({ storyId: s.id, name: s.name, note: s.note, boardKey: b.key, x, y: top });
       let gx = x;
       for (const d of devs) {

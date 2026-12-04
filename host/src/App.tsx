@@ -25,7 +25,7 @@ import {
   Typography,
 } from '@mui/material';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { canvasShell, snapshotName } from '../../shared/canvas';
+import { canvasShell, snapshotName, storyDevices } from '../../shared/canvas';
 import type { Json, RuntimeSchema, StoryToHost } from '../../shared/protocol';
 import type { Board, KeyboardLayout, ManifestDevice, ReviewDetail, ReviewSummary, Shell } from '../../shared/types';
 import { api, subscribeEvents } from './api';
@@ -444,6 +444,22 @@ export function App() {
     },
     [patchView, devices],
   );
+  /** Switch variant; move to the variant's own device when the current one is not among them. */
+  const selectVariant = (sid: string) => {
+    const st = board?.stories.find((x) => x.id === sid);
+    const ids = board && st ? storyDevices(board, st, devices) : [];
+    if (!ids.length || ids.includes(view.device)) {
+      patchView({ story: sid });
+      return;
+    }
+    const next = ids[0]!;
+    patchView({
+      story: sid,
+      device: next,
+      orientation: 'portrait',
+      shell: canvasShell(resolveDevice(next, devices)?.kind),
+    });
+  };
   const backToCanvas = () => {
     patchView({ mode: 'canvas' });
     const sel = canvasSel;
@@ -791,7 +807,7 @@ export function App() {
               selected={st.id === storyId}
               onClick={() => {
                 setVariantAnchor(null);
-                patchView({ story: st.id });
+                selectVariant(st.id);
               }}
               sx={{ fontSize: 13 }}
             >
@@ -812,7 +828,7 @@ export function App() {
               <DockButton
                 label="Previous variant"
                 disabled={variantIndex <= 0}
-                onClick={() => patchView({ story: board.stories[variantIndex - 1]!.id })}
+                onClick={() => selectVariant(board.stories[variantIndex - 1]!.id)}
               >
                 <ChevronLeftIcon sx={{ fontSize: 20 }} />
               </DockButton>
@@ -824,7 +840,7 @@ export function App() {
               <DockButton
                 label="Next variant"
                 disabled={variantIndex >= board.stories.length - 1}
-                onClick={() => patchView({ story: board.stories[variantIndex + 1]!.id })}
+                onClick={() => selectVariant(board.stories[variantIndex + 1]!.id)}
               >
                 <ChevronRightIcon sx={{ fontSize: 20 }} />
               </DockButton>

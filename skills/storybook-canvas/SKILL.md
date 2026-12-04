@@ -24,6 +24,11 @@ votes. It only shows what you registered.
    projects follow the `storybook-ui-review` skill (drafts under `draftRoots`,
    CSF 4). Optional `parameters.review = { question, summary, devices }` on
    the meta/story is shown in the Host.
+   **Devices:** each variant appears on the devices its story declares
+   (`parameters.review.devices`, else `parameters.appleDevice.defaults.device`,
+   e.g. an iPad story only on an iPad frame); a variant's `"devices"` in the
+   review file overrides that, and the board's `"devices"` covers variants
+   that declare nothing (default: desktop + iPhone).
 2. **Serve it.** Any https Storybook origin works: usually
    `storybook-preview publish --project <id> [--pre-plan --base origin/main]`
    (prints the URL), or a dev server exposed with `hawk route`. It must be

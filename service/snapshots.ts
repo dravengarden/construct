@@ -94,6 +94,60 @@ export class SnapshotService {
     return Boolean(this.cdpUrl);
   }
 
+  /**
+   * Devices each story declares (`parameters.review.devices`, else
+   * `parameters.appleDevice.defaults.device`), read once per build from the
+   * Storybook preview in a disposable context. Ids are returned as declared;
+   * `storyDevices()` maps them onto the manifest.
+   */
+  async declaredDevices(storybook: string): Promise<Record<string, string[]>> {
+    if (!this.cdpUrl) return {};
+    const cdp = await Cdp.connect(this.cdpUrl);
+    const { browserContextId } = (await cdp.send('Target.createBrowserContext', { disposeOnDetach: true })) as {
+      browserContextId: string;
+    };
+    try {
+      const { targetId } = (await cdp.send('Target.createTarget', { url: 'about:blank', browserContextId })) as {
+        targetId: string;
+      };
+      const { sessionId } = (await cdp.send('Target.attachToTarget', { targetId, flatten: true })) as {
+        sessionId: string;
+      };
+      await cdp.send('Page.navigate', { url: new URL('/iframe.html?viewMode=story', storybook).toString() }, sessionId);
+      const deadline = Date.now() + RENDER_TIMEOUT_MS * 2;
+      for (;;) {
+        const r = (await cdp.send(
+          'Runtime.evaluate',
+          {
+            expression: `(async () => {
+              const p = window.__STORYBOOK_PREVIEW__;
+              const store = p && (p.storyStoreValue ?? p.storyStore);
+              if (!store || typeof store.cacheAllCSFFiles !== 'function') return null;
+              await store.cacheAllCSFFiles();
+              const out = {};
+              for (const [id, s] of Object.entries(store.extract())) {
+                const review = s.parameters?.review?.devices;
+                const apple = s.parameters?.appleDevice?.defaults?.device;
+                const list = Array.isArray(review) ? review.filter((d) => typeof d === 'string') : typeof apple === 'string' ? [apple] : [];
+                if (list.length) out[id] = list.slice(0, 4);
+              }
+              return out;
+            })()`,
+            awaitPromise: true,
+            returnByValue: true,
+          },
+          sessionId,
+        )) as { result?: { value?: Record<string, string[]> | null } };
+        if (r.result?.value) return r.result.value;
+        if (Date.now() > deadline) throw new Error('Storybook preview did not load');
+        await sleep(400);
+      }
+    } finally {
+      await cdp.send('Target.disposeBrowserContext', { browserContextId }).catch(() => undefined);
+      cdp.close();
+    }
+  }
+
   /** Absolute path of a stored snapshot, or null when the name is invalid. */
   file(review: string, buildId: string, name: string): string | null {
     if (

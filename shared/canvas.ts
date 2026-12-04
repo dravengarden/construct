@@ -30,13 +30,45 @@ export function boardDevices(board: Board, devices: ManifestDevice[]): string[] 
   return devices.length ? [devices[0]!.id] : ['desktop-1512'];
 }
 
+/**
+ * Map a story's declared device to the manifest's id: exact ids pass,
+ * kebab-case Apple ids (`iphone-18-pro`) become camelCase (`iphone18Pro`),
+ * and `desktop` means the board's desktop devices (or the default desktop).
+ */
+function normalizeDevice(id: string, devices: ManifestDevice[], boardIds: string[]): string[] {
+  const known = new Set(devices.map((d) => d.id));
+  if (known.has(id) || id.startsWith('custom:')) return [id];
+  if (id === 'desktop') {
+    const kind = new Map(devices.map((d) => [d.id, d.kind]));
+    const desktops = boardIds.filter((x) => kind.get(x) === 'desktop');
+    if (desktops.length) return desktops;
+    const fallback = devices.find((d) => d.kind === 'desktop');
+    return fallback ? [fallback.id] : [];
+  }
+  const camel = id.replace(/-([a-z0-9])/g, (_, c: string) => c.toUpperCase());
+  return known.has(camel) ? [camel] : [];
+}
+
+/**
+ * Devices one variant is shown on: the variant's own devices (from the
+ * review file, else declared by the story) when they resolve, otherwise the
+ * board's devices.
+ */
+export function storyDevices(board: Board, story: Board['stories'][number], devices: ManifestDevice[]): string[] {
+  const boardIds = boardDevices(board, devices);
+  if (story.devices?.length) {
+    const ids = [...new Set(story.devices.flatMap((d) => normalizeDevice(d, devices, boardIds)))];
+    if (ids.length) return ids.slice(0, 4);
+  }
+  return boardIds;
+}
+
 export function canvasCells(boards: Board[], devices: ManifestDevice[]): CanvasCell[] {
   const kinds = new Map(devices.map((d) => [d.id, d.kind]));
   const out: CanvasCell[] = [];
   for (const b of boards) {
-    const ids = boardDevices(b, devices);
     for (const s of b.stories) {
-      for (const device of ids) {
+      for (const device of storyDevices(b, s, devices)) {
         out.push({
           boardKey: b.key,
           storyId: s.id,

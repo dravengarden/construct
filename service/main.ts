@@ -58,14 +58,35 @@ export function serve(opts: ServeOptions): { stop(): void } {
   // The callback only runs after construction, so it may refer to `registry`.
   const registry: ReviewRegistry = new ReviewRegistry(store, (e) => {
     events.emit(e);
-    // A review that (re)resolved may have a new build: capture its canvas.
-    if (e.type === 'review-changed') {
-      for (const id of e.ids) {
-        const d = registry.detail(id);
-        if (d) snapshots.enqueue(d);
-      }
-    }
+    // A review that (re)resolved may have a new build: learn the devices its
+    // stories declare, then capture its canvas.
+    if (e.type === 'review-changed') for (const id of e.ids) prepare(id);
   });
+  const declaring = new Set<string>();
+  const prepare = (id: string) => {
+    const d = registry.detail(id);
+    if (!d) return;
+    const { storybook, buildId } = d;
+    if (!storybook || d.state !== 'ok' || !snapshots.enabled || registry.hasDeclared(storybook, buildId)) {
+      snapshots.enqueue(d);
+      return;
+    }
+    const key = `${storybook}|${buildId}`;
+    if (declaring.has(key)) return;
+    declaring.add(key);
+    snapshots
+      .declaredDevices(storybook)
+      .catch((err) => {
+        console.error('declared devices failed', storybook, err instanceof Error ? err.message : err);
+        return {};
+      })
+      .then((devices) => {
+        declaring.delete(key);
+        if (registry.setDeclared(storybook, buildId, devices)) events.emit({ type: 'review-changed', ids: [id] });
+        const fresh = registry.detail(id);
+        if (fresh) snapshots.enqueue(fresh);
+      });
+  };
 
   let filesBusy = false;
   const pollFiles = async () => {

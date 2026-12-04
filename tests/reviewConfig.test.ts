@@ -101,3 +101,30 @@ describe('board resolution', () => {
     ]);
   });
 });
+
+describe('per-variant devices', () => {
+  test('a variant can name its own devices; bad values are repairable errors', () => {
+    const cfg = {
+      id: 'x',
+      title: 'x',
+      storybook: SB,
+      boards: [
+        {
+          title: 'Drafts/Prompt Composer',
+          variants: [{ story: 'drafts-prompt-composer--a-unified', devices: ['ipadPro13'] }],
+        },
+      ],
+    };
+    const v = validateReviewConfig(cfg);
+    if (!('config' in v)) throw new Error(JSON.stringify(v.errors));
+    const { boards } = resolveBoards(v.config, INDEX);
+    expect(boards[0]?.stories[0]?.devices).toEqual(['ipadPro13']);
+    const bad = validateReviewConfig({
+      ...cfg,
+      boards: [
+        { title: 'Drafts/Prompt Composer', variants: [{ story: 'drafts-prompt-composer--a-unified', devices: [] }] },
+      ],
+    });
+    expect('errors' in bad ? bad.errors.map((e) => e.path) : []).toContain('boards[0].variants[0].devices');
+  });
+});

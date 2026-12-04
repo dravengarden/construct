@@ -894,3 +894,23 @@ Acceptance adds C1–C3 (canvas, snapshots, open/return): 24/24 twice.
   reflection centred as a group. Hand-drawn reflections were rejected as
   physically wrong, so the mark is rendered (`brand/`), and the Host ships the
   favicon, Apple touch icon, 192/512 and maskable icons, and a web manifest.
+
+## 27. Devices per variant; republish after the rename (2026-12-04)
+
+- Each variant is shown on its own devices: a variant's `devices` in the
+  review file, else the devices its story declares
+  (`parameters.review.devices`, else `parameters.appleDevice.defaults.device`;
+  kebab-case Apple ids such as `ipad-pro-13` map to manifest ids, `desktop`
+  means the board's desktop devices), else the board's `devices`, else
+  desktop + iPhone. The service reads every story's declaration once per
+  build from the Storybook preview (`store.extract()` in the headless
+  Chrome it already uses for snapshots) and merges it into the review
+  detail; canvas layout and snapshots share `storyDevices()`. In full screen
+  and the standalone page, switching to a variant that declares another
+  device switches the device too.
+- Fixes an iPad story drawn in an iPhone frame (and duplicating the iPhone
+  variant, since in review mode the frame owns the device).
+- The addon pins the Host origin it accepts. Storybooks built before the
+  rename still accept only the old origin and fall back to plain mode in the
+  new Host ("did not answer the review handshake"); republish them with the
+  current addon.

@@ -76,8 +76,14 @@ function parseBuild(raw: unknown): BuildInfo {
 
 const iso = (ms: number | null) => (ms === null ? null : new Date(ms).toISOString());
 
+function declaredKey(storybook: string, buildId: string | null): string {
+  return `${storybook}|${buildId ?? ''}`;
+}
+
 export class ReviewRegistry {
   private runtime = new Map<string, Runtime>();
+  /** Devices stories declare, per Storybook build (filled by the service). */
+  private declared = new Map<string, Record<string, string[]>>();
   private chains = new Map<string, Promise<void>>();
 
   constructor(
@@ -142,12 +148,37 @@ export class ReviewRegistry {
     const row = this.store.reviewRow(id);
     if (!row || row.unregistered_at !== null) return null;
     const good = this.lastGood(row);
+    const declared = good ? this.declared.get(declaredKey(good.config.storybook, good.build.buildId)) : undefined;
+    const boards = (good?.boards ?? []).map((b) =>
+      declared
+        ? {
+            ...b,
+            // Devices from the review file win over the story's declaration.
+            stories: b.stories.map((s) => (s.devices || !declared[s.id] ? s : { ...s, devices: declared[s.id] })),
+          }
+        : b,
+    );
     return {
       ...this.summary(row),
       description: good?.config.description ?? null,
       devices: good?.build.devices ?? [],
-      boards: good?.boards ?? [],
+      boards,
     };
+  }
+
+  /** Whether the devices stories declare are known for this Storybook build. */
+  hasDeclared(storybook: string, buildId: string | null): boolean {
+    return this.declared.has(declaredKey(storybook, buildId));
+  }
+
+  /** Record the devices stories declare for a build; true when they changed. */
+  setDeclared(storybook: string, buildId: string | null, devices: Record<string, string[]>): boolean {
+    const key = declaredKey(storybook, buildId);
+    const before = this.declared.get(key);
+    this.declared.set(key, devices);
+    // Keep only recent builds.
+    while (this.declared.size > 64) this.declared.delete(this.declared.keys().next().value!);
+    return JSON.stringify(before ?? null) !== JSON.stringify(devices);
   }
 
   /** Board key for a story in the review's last good resolution. */

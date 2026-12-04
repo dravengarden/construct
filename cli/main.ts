@@ -63,11 +63,13 @@ export const EXAMPLE = `// storybook-canvas review file (JSONC: comments and tra
     {
       "title": "Drafts/Prompt Composer",          // or "file": "src/stories/Drafts/PromptComposer.stories.tsx"
       "question": "How should Plan, Draft and Queue relate?",
-      "devices": ["desktop-1512", "iphone18Pro"],  // devices each variant is shown on
+      // Devices for variants that do not declare their own (a story's
+      // parameters.review.devices or parameters.appleDevice wins).
+      "devices": ["desktop-1512", "iphone18Pro"],
       // Omit "variants" to show every story of the board in file order.
       "variants": [
         { "story": "drafts-prompt-composer--a-unified", "note": "One frameless editor; tabs above." },
-        { "story": "drafts-prompt-composer--b-split" },
+        { "story": "drafts-prompt-composer--b-split", "devices": ["ipadPro13"] },  // override one variant
         "drafts-prompt-composer--c-stacked",
       ],
     },

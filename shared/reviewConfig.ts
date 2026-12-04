@@ -17,6 +17,8 @@ export const MAX_CONFIG_BYTES = 256 * 1024;
 export interface ReviewVariantConfig {
   story: string;
   note?: string;
+  /** Devices this variant is shown on; overrides the story's declared device. */
+  devices?: string[];
 }
 
 export interface ReviewBoardConfig {
@@ -241,7 +243,7 @@ export function parseJsonc(text: string): { value: unknown } | { error: ConfigEr
 
 const TOP_KEYS = ['$schema', 'id', 'title', 'storybook', 'description', 'boards'] as const;
 const BOARD_KEYS = ['title', 'file', 'question', 'devices', 'variants'] as const;
-const VARIANT_KEYS = ['story', 'note'] as const;
+const VARIANT_KEYS = ['story', 'note', 'devices'] as const;
 
 function editDistance(a: string, b: string): number {
   const d = Array.from({ length: a.length + 1 }, (_, i) => [i, ...Array(b.length).fill(0)] as number[]);
@@ -412,7 +414,23 @@ export function validateReviewConfig(value: unknown): { config: ReviewConfig } |
                 reHint: 'use the Storybook story id, e.g. "drafts-prompt-composer--a-unified"',
               });
               const note = str(v, 'note', vat, errors, { max: 2000 });
-              if (story !== undefined) board.variants!.push(note !== undefined ? { story, note } : { story });
+              let devices: string[] | undefined;
+              if (v.devices !== undefined) {
+                if (
+                  !Array.isArray(v.devices) ||
+                  v.devices.length === 0 ||
+                  v.devices.length > 4 ||
+                  !v.devices.every((d) => typeof d === 'string' && d.length > 0 && d.length <= 64)
+                ) {
+                  errors.push({ path: `${vat}.devices`, message: 'must be an array of 1–4 device ids' });
+                } else devices = v.devices as string[];
+              }
+              if (story !== undefined)
+                board.variants!.push({
+                  story,
+                  ...(note !== undefined ? { note } : {}),
+                  ...(devices ? { devices } : {}),
+                });
             });
           }
         }
@@ -449,6 +467,8 @@ export interface ResolvedVariant {
   id: string;
   name: string;
   note?: string;
+  /** From the review file, else the story's declared device (resolved by the service). */
+  devices?: string[];
 }
 
 export interface ResolvedBoard {
@@ -544,7 +564,11 @@ export function resolveBoards(
           });
           return;
         }
-        stories.push(v.note !== undefined ? { ...found, note: v.note } : found);
+        stories.push({
+          ...found,
+          ...(v.note !== undefined ? { note: v.note } : {}),
+          ...(v.devices ? { devices: v.devices } : {}),
+        });
       });
     }
     const board: ResolvedBoard = { ...base, stories };
