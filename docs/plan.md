@@ -1073,3 +1073,27 @@ story then runs with the PWA shell. The phone dock opens when shown, folds
 after 4 s idle, and the folded handle rests on a side edge at 60 % opacity
 (AssistiveTouch). Backgrounded-page SSE drops and opaque "Script error." no
 longer count as warnings/errors.
+
+## Explore sweep
+
+Before handing off a review, run the interaction sweep from the Storybook
+Canvas checkout on Hawk and fix its findings. Use the published Storybook
+origin and the board's Storybook title prefix.
+
+```bash
+bun tools/explore.ts --storybook <url> --title <board>
+```
+
+Use `--story <id,...>` to select exact story IDs. The default devices are
+`iphone17,desktop`, and `--max-actions` defaults to 120 activations per story
+and device, including replay. The sweep uses Hawk's anonymous Chrome and
+tests visible, enabled, in-viewport controls with real CDP touch or mouse
+input. It skips destructive labels by default. `--include-destructive`
+enables those labels for stories with disposable mock state.
+
+The summary reports unique controls exercised, pending paths when the budget
+is exhausted, and the shortest observed path for each error message.
+`--json <file>` includes per-device counts, exercised signatures, and all
+recorded findings. The command exits 1 for findings, 0 for a run without
+findings, and 2 if the sweep cannot run. A clean sweep covers the controls
+it reached within its viewport and action budget.

@@ -50,16 +50,20 @@ votes. It only shows what you registered.
 
    Errors name the JSON path and suggest the fix (`did you mean …`). Fix and
    re-run `check` until it passes; `--json` gives structured errors.
-5. **Hand off.** `storybook-canvas open <id> [--board "Drafts/…"] [--device iphone18Pro]`
+5. **Sweep interactions before handoff.** From the Storybook Canvas checkout
+   on Hawk, run `bun tools/explore.ts --storybook <url> --title <board>` using
+   the published origin and Storybook board title prefix. Fix findings,
+   republish, and rerun the sweep before sharing the review.
+6. **Hand off.** `storybook-canvas open <id> [--board "Drafts/…"] [--device iphone18Pro]`
    prints the HTTPS URL (and a `storybook-canvas://` deep link) and switches
    the user's open Review window to it. Send the URL with one line of
    rationale per variant.
-6. **Iterate.** The user answers in chat, naming boards and variants as the
+7. **Iterate.** The user answers in chat, naming boards and variants as the
    Host shows them. Change the stories and republish; edit the review file if
    boards/variants changed (the service reloads it within seconds, and the
    Host reloads in place on a new build). `open` again to point the user at
    what changed.
-7. **Finish.** After the user decides, implement in production code, verify
+8. **Finish.** After the user decides, implement in production code, verify
    via the `Live` variant, then `storybook-canvas unregister <id>` and delete
    the review file.
 
