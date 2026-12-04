@@ -50,6 +50,14 @@ function load(): DockState {
   return { fx: 0.5, fy: 0, collapsed: false, opacity: DEFAULT_OPACITY, shadow: DEFAULT_SHADOW };
 }
 
+/**
+ * Folded handle on phones: snap to the nearer side edge, away from the top
+ * bar and bottom controls apps usually put there.
+ */
+function edgeDock(s: DockState): DockState {
+  return { ...s, fx: s.fx < 0.5 ? 0 : 1, fy: Math.min(0.8, Math.max(0.22, s.fy)) };
+}
+
 function clamp01(n: number): number {
   return Math.min(1, Math.max(0, n));
 }
@@ -105,7 +113,7 @@ export function Dock({
   // biome-ignore lint/correctness/useExhaustiveDependencies: re-arm on every interaction.
   useEffect(() => {
     if (!autoOn || state.collapsed) return;
-    const t = setTimeout(() => setState((s) => ({ ...s, collapsed: true })), autoCollapse);
+    const t = setTimeout(() => setState((s) => edgeDock({ ...s, collapsed: true })), autoCollapse);
     return () => clearTimeout(t);
   }, [autoOn, autoCollapse, state.collapsed, touched]);
   useEffect(() => {
@@ -158,6 +166,8 @@ export function Dock({
     drag.current = null;
     setDragging(false);
     if (d && !d.moved) setState((s) => ({ ...s, collapsed: !s.collapsed }));
+    // Phones: a folded handle rests on the nearest side edge (AssistiveTouch).
+    else if (d && autoOn) setState((s) => (s.collapsed ? edgeDock(s) : s));
   };
 
   const transition = dragging ? `width ${EASE}` : `width ${EASE}, left ${EASE}, top ${EASE}`;
@@ -165,6 +175,8 @@ export function Dock({
     <Box
       data-dock={state.collapsed ? 'collapsed' : 'open'}
       onPointerDownCapture={() => setTouched((n) => n + 1)}
+      // An idle folded handle on a phone stays out of the way.
+      style={autoOn && state.collapsed && !dragging ? { opacity: 0.6 } : undefined}
       sx={{
         ...surface(state.opacity, state.shadow),
         position: 'fixed',

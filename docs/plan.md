@@ -1058,3 +1058,18 @@ copy link, appearance) at 44 px targets. Touch hosts hide the software
 keyboard and touch-input emulation (real keyboard, real fingers); the addon
 gives real taps sticky hover and keeps real Android vibration. The Host page
 itself never rubber-bands or double-tap-zooms.
+
+Follow-up from iPhone telemetry (pan p95 52–97 ms with no live frames):
+the dot grid moved by `background-position` (two full-screen repaints per
+frame) and camera values went through MUI `sx` (emotion inserted a CSS rule
+per frame: a document-wide style recalc and an ever-growing stylesheet). The
+grid now moves an oversized layer by transform, camera-dependent values are
+inline styles, camera updates are coalesced per animation frame, cells do
+not re-render while panning, and the world layer is composited during
+gestures. Measured on the Cowboy review (6× CPU throttle, three drags): paint
+1207 → 177 ms, style recalcs 991 → 265. Installed as a PWA the Host covers
+the screen (`viewport-fit=cover`); chrome respects the safe areas; a phone
+story then runs with the PWA shell. The phone dock opens when shown, folds
+after 4 s idle, and the folded handle rests on a side edge at 60 % opacity
+(AssistiveTouch). Backgrounded-page SSE drops and opaque "Script error." no
+longer count as warnings/errors.
