@@ -193,6 +193,16 @@ export const Canvas = forwardRef<CanvasHandle, Props>(function Canvas(
     return { x: 0, y: 0, z: 0 };
   });
   const layout = useMemo(() => layoutCanvas(review.boards, devices), [review.boards, devices]);
+  const frameBounds = useMemo(() => {
+    const cs = layout.cells;
+    if (!cs.length) return { x0: 0, y0: 0, x1: layout.width, y1: layout.height };
+    return {
+      x0: Math.min(...cs.map((c) => c.x)),
+      y0: Math.min(...cs.map((c) => c.y)),
+      x1: Math.max(...cs.map((c) => c.x + c.w)),
+      y1: Math.max(...cs.map((c) => c.y + c.h)),
+    };
+  }, [layout]);
 
   useLayoutEffect(() => {
     const el = hostRef.current;
@@ -437,8 +447,10 @@ export const Canvas = forwardRef<CanvasHandle, Props>(function Canvas(
       const m = 96;
       const tx = c.x + dx;
       const ty = c.y + dy;
-      const x = Math.min(size.w - m, Math.max(m - layout.width * c.z, tx));
-      const y = Math.min(size.h - m, Math.max(m - layout.height * c.z, ty));
+      // Keep at least `m` px of the frames themselves on screen.
+      const b = frameBounds;
+      const x = Math.min(size.w - m - b.x0 * c.z, Math.max(m - b.x1 * c.z, tx));
+      const y = Math.min(size.h - m - b.y0 * c.z, Math.max(m - b.y1 * c.z, ty));
       const hitEdge = x !== tx || y !== ty;
       camRef.current = { ...c, x, y };
       setCam(camRef.current);
