@@ -53,6 +53,11 @@ in
       default = "http:" + "//127.0.0.1:8690";
       description = "Local hawk-routes router used to fetch Storybooks under routerSuffixes (empty disables).";
     };
+    cdpUrl = lib.mkOption {
+      type = lib.types.str;
+      default = "http:" + "//127.0.0.1:9222";
+      description = "Headless Chrome DevTools endpoint used to capture canvas snapshots (empty disables).";
+    };
     routerSuffixes = lib.mkOption {
       type = lib.types.listOf lib.types.str;
       default = [ ".columbus.stormbird.xyz" ];
@@ -72,6 +77,7 @@ in
         SBR_LISTEN = "127.0.0.1";
         SBR_HOST_ORIGIN = cfg.hostOrigin;
         SBR_ROUTER_URL = cfg.routerUrl;
+        SBR_CDP_URL = cfg.cdpUrl;
         SBR_ROUTER_SUFFIXES = lib.concatStringsSep "," cfg.routerSuffixes;
         SBR_HOST_DIR = "${cfg.package}/share/storybook-review/host";
         SBR_AGENT_UIDS = lib.concatMapStringsSep "," toString cfg.agentUids;

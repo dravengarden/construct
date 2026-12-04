@@ -43,6 +43,7 @@ Usage:
                                                  mark a comment addressed (agents only)
   storybook-review serve [--port N] [--listen ADDR] [--host-origin URL] [--state-dir DIR]
                          [--runtime-dir DIR] [--host-dir DIR] [--agent-uids UID,...]
+                         [--cdp-url URL]   (canvas snapshots; empty disables)
 
 Global: --json for machine-readable output. Agent commands use the agent
 socket (${DEFAULT_SOCKET}; override with STORYBOOK_REVIEW_SOCKET).
@@ -277,6 +278,7 @@ export async function runCli(argv: string[], io = { out: console.log, cwd: proce
         stateDir: flag(flags, 'state-dir') ?? env.STATE_DIRECTORY ?? '/var/lib/storybook-review',
         runtimeDir: flag(flags, 'runtime-dir') ?? env.RUNTIME_DIRECTORY ?? '/run/storybook-review',
         hostDir: flag(flags, 'host-dir') ?? env.SBR_HOST_DIR ?? null,
+        cdpUrl: (flag(flags, 'cdp-url') ?? env.SBR_CDP_URL ?? 'http://127.0.0.1:9222') || null,
         agentUids: (flag(flags, 'agent-uids') ?? env.SBR_AGENT_UIDS ?? '')
           .split(',')
           .map((x) => Number(x.trim()))

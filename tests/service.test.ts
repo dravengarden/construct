@@ -4,6 +4,7 @@ import path from 'node:path';
 import { agentRequest, runCli } from '../cli/main';
 import { createFetchHandler, EventHub } from '../service/http';
 import { ReviewRegistry } from '../service/reviews';
+import { SnapshotService } from '../service/snapshots';
 import { startAgentSocket } from '../service/socket';
 import { FeedbackStore } from '../service/store';
 import { BRIDGE_PROTOCOL } from '../shared/protocol';
@@ -139,6 +140,38 @@ describe('review registry', () => {
     expect(registry.unregister(REVIEW)).toBe(true);
     expect(registry.list()).toHaveLength(0);
     expect(store.feedback(REVIEW).comments).toHaveLength(1);
+  });
+});
+
+describe('canvas snapshots', () => {
+  test('served same-origin only, with names confined to the snapshot store', async () => {
+    const ctx = await setup();
+    const snapshots = new SnapshotService(path.join(ctx.dir, 'snapshots'), null, () => undefined);
+    const file = snapshots.file(REVIEW, 'b1-aaaa', 'drafts-prompt-composer--a-unified@iphone18Pro.png')!;
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    fs.writeFileSync(file, 'png');
+    const fetch = createFetchHandler({
+      registry: ctx.registry,
+      store: ctx.store,
+      snapshots,
+      hostDir: null,
+      hostOrigin: ORIGIN,
+      csrfToken: CSRF,
+      events: ctx.events,
+    });
+    const url = `${ORIGIN}/api/snapshots/${REVIEW}/b1-aaaa/drafts-prompt-composer--a-unified%40iphone18Pro.png`;
+    const ok = await fetch(new Request(url, { headers: { 'Sec-Fetch-Site': 'same-origin' } }));
+    expect(ok.status).toBe(200);
+    expect(ok.headers.get('content-type')).toBe('image/png');
+    expect((await fetch(new Request(url, { headers: { 'Sec-Fetch-Site': 'cross-site' } }))).status).toBe(403);
+    expect(snapshots.file(REVIEW, 'b1-aaaa', '../../etc/passwd.png')).toBeNull();
+    expect(snapshots.file('../x', 'b1-aaaa', 'a.png')).toBeNull();
+    const missing = await fetch(
+      new Request(`${ORIGIN}/api/snapshots/${REVIEW}/b1-aaaa/nope.png`, {
+        headers: { 'Sec-Fetch-Site': 'same-origin' },
+      }),
+    );
+    expect(missing.status).toBe(404);
   });
 });
 

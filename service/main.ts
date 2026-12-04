@@ -5,6 +5,7 @@ import path from 'node:path';
 import { LIMITS } from '../shared/limits';
 import { createFetchHandler, EventHub } from './http';
 import { ReviewRegistry } from './reviews';
+import { SnapshotService } from './snapshots';
 import { startAgentSocket } from './socket';
 import { FeedbackStore } from './store';
 
@@ -15,6 +16,8 @@ export interface ServeOptions {
   stateDir: string;
   runtimeDir: string;
   hostDir: string | null;
+  /** Headless Chrome CDP endpoint for canvas snapshots; null disables them. */
+  cdpUrl: string | null;
   /** Agent socket peer uid allowlist (SO_PEERCRED). */
   agentUids: number[];
 }
@@ -38,7 +41,18 @@ export function serve(opts: ServeOptions): { stop(): void } {
   fs.mkdirSync(opts.runtimeDir, { recursive: true });
   const store = new FeedbackStore(path.join(opts.stateDir, 'feedback.sqlite'));
   const events = new EventHub();
-  const registry = new ReviewRegistry(store, (e) => events.emit(e));
+  const snapshots = new SnapshotService(path.join(opts.stateDir, 'snapshots'), opts.cdpUrl, (e) => events.emit(e));
+  // The callback only runs after construction, so it may refer to `registry`.
+  const registry: ReviewRegistry = new ReviewRegistry(store, (e) => {
+    events.emit(e);
+    // A review that (re)resolved may have a new build: capture its canvas.
+    if (e.type === 'review-changed') {
+      for (const id of e.ids) {
+        const d = registry.detail(id);
+        if (d) snapshots.enqueue(d);
+      }
+    }
+  });
 
   let filesBusy = false;
   const pollFiles = async () => {
@@ -84,6 +98,7 @@ export function serve(opts: ServeOptions): { stop(): void } {
     fetch: createFetchHandler({
       registry,
       store,
+      snapshots,
       hostDir: opts.hostDir,
       hostOrigin: opts.hostOrigin,
       csrfToken,

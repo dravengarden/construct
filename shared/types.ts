@@ -164,7 +164,8 @@ export interface NavigateTarget {
 export type ServerEvent =
   | { type: 'review-changed'; ids: string[] }
   | { type: 'feedback-changed'; review: string }
-  | { type: 'navigate'; target: NavigateTarget; seq: number; at: number };
+  | { type: 'navigate'; target: NavigateTarget; seq: number; at: number }
+  | { type: 'snapshot-ready'; review: string; buildId: string; storyId: string; device: string };
 
 export const HOST_PARAMS = {
   review: 'review',

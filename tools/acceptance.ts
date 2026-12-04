@@ -226,7 +226,9 @@ async function proxy(p: Paused): Promise<void> {
     );
   } catch (e) {
     await cdp.send('Fetch.failRequest', { requestId: p.requestId, errorReason: 'Failed' }, S).catch(() => undefined);
-    if (!isSse) console.error('proxy failed', url.toString(), e);
+    // Requests of frames that unmounted mid-flight are expected to fail.
+    if (!isSse && flags.has('debug') && !/Invalid InterceptionId/.test(String(e)))
+      console.error('proxy failed', url.toString(), e);
   }
 }
 
@@ -328,6 +330,7 @@ async function waitView(spec: string): Promise<string> {
 
 async function openHost(params: Record<string, string>): Promise<void> {
   const u = new URL('/', HOST_ORIGIN);
+  if (!params.mode) u.searchParams.set('mode', 'focus');
   for (const [k, v] of Object.entries(params)) u.searchParams.set(k, v);
   await cdp.send('Page.navigate', { url: u.toString() }, S);
   await waitFor('bridge ready', async () => (await hostState()).ready, 30_000);
@@ -341,13 +344,74 @@ async function republish(): Promise<void> {
   });
 }
 
+const SHOT = opt('shot');
 try {
+  if (SHOT) {
+    // Screenshot mode: register, open the canvas, wait for snapshots, capture.
+    await agentRequest(SOCKET, { op: 'register', path: reviewFile });
+    await cdp.send('Page.navigate', { url: `${HOST_ORIGIN}/?review=${PUB}` }, S);
+    await sleep(Number(opt('wait', '20000')));
+    const shot = (await cdp.send<{ data: string }>('Page.captureScreenshot', { format: 'png' }, S)).data;
+    fs.writeFileSync(SHOT, Buffer.from(shot, 'base64'));
+    console.log(`wrote ${SHOT}`);
+    if (opt('then')) {
+      for (const k of (opt('then') ?? '').split(',')) await key(k, {}, k.length === 1 ? undefined : k);
+      await sleep(Number(opt('wait2', '6000')));
+      const shot2 = (await cdp.send<{ data: string }>('Page.captureScreenshot', { format: 'png' }, S)).data;
+      fs.writeFileSync(SHOT.replace(/\.png$/, '-2.png'), Buffer.from(shot2, 'base64'));
+    }
+    await agentRequest(SOCKET, { op: 'unregister', id: PUB });
+    process.exit(0);
+  }
   // 0. Register the review file through the agent socket.
   const reg = (await agentRequest(SOCKET, { op: 'register', path: reviewFile })) as {
     state: string;
     errors: unknown[];
   };
   check('0 register a review file', reg.state === 'ok', `${reg.state} ${JSON.stringify(reg.errors).slice(0, 160)}`);
+
+  // C. Canvas: every variant on the canvas, live frames near the middle,
+  // snapshots elsewhere; Enter opens the selected frame; Esc returns.
+  await cdp.send('Page.navigate', { url: `${HOST_ORIGIN}/?review=${PUB}` }, S);
+  const canvas = await waitFor(
+    'canvas',
+    async () => {
+      const c = await evalIn<{ frames: number; live: number; shots: number }>(`({
+        frames: document.querySelectorAll('[data-frame]').length,
+        live: document.querySelectorAll('[data-frame] iframe').length,
+        shots: [...document.querySelectorAll('[data-frame] img')].filter((i) => i.complete && i.naturalWidth > 0).length,
+      })`);
+      return c.frames > 0 && c.live > 0 ? c : null;
+    },
+    30_000,
+  ).catch(() => null);
+  check(
+    'C1 canvas shows every variant with live frames',
+    Boolean(canvas && canvas.frames >= 4 && canvas.live > 0),
+    JSON.stringify(canvas),
+  );
+  const shots = await waitFor(
+    'snapshots',
+    () =>
+      evalIn<number>(
+        `[...document.querySelectorAll('[data-frame] img')].filter((i) => i.complete && i.naturalWidth > 0 && i.style.visibility !== 'hidden').length`,
+      ),
+    90_000,
+  ).catch(() => 0);
+  check('C2 off-screen frames show snapshots', shots > 0, `${shots} snapshot(s) loaded`);
+  await key('Enter', {}, 'Enter');
+  const opened = await waitFor(
+    'focus mode',
+    async () => ((await evalIn<string>('location.search')).includes('mode=focus') ? true : null),
+    10_000,
+  ).catch(() => false);
+  await key('Escape', {}, 'Escape');
+  const back = await waitFor(
+    'canvas again',
+    async () => (!(await evalIn<string>('location.search')).includes('mode=focus') ? true : null),
+    10_000,
+  ).catch(() => false);
+  check('C3 Enter opens the selected frame; Esc returns to the canvas', Boolean(opened && back));
 
   // 1. Embedding, manager refusal, and variant navigation.
   await openHost({ review: PUB, story: DRAFT_STORY, device: 'desktop-1512', shell: 'browser', kb: 'auto' });

@@ -82,6 +82,7 @@ describe('view state and devices', () => {
       '?review=cowboy-composer&board=cowboy%3Asrc%2Fx.tsx&story=a--b&device=iphone18Pro&o=l&shell=native&kb=pinned&evil=1',
     );
     expect(v).toEqual({
+      mode: 'canvas',
       review: 'cowboy-composer',
       board: 'cowboy:src/x.tsx',
       story: 'a--b',

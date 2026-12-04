@@ -750,3 +750,26 @@ shown with a friendly notice.
 Acceptance 2026-12-04 (`tools/acceptance.ts --storybook <origin>`): 21/21,
 including registration, a real republish, `open` navigation, and file
 deletion and recovery.
+
+## 19. Canvas (2026-12-04)
+
+Owner feedback: the single-frame Host was too close to Storybook's manager.
+The default view is now a canvas (Stitch-like): one row per board with its
+question, one group per variant, one frame per device (board `devices`, else
+desktop + iPhone; phones and tablets as installed web apps). Pan by dragging
+or scrolling, zoom with pinch / ⌘-wheel / `+ − 1`, `f` fits all, `h j k l` and
+`] [ } {` move the selection, `y`/`n` set verdicts, Enter or double-click opens
+the frame in focus mode (the former single-frame view with device controls,
+keyboard, widget, pins); Esc returns.
+
+Frames nearest the middle that are at least 240 px on screen run the real
+app (up to 6, view-only: `inert`, so autofocusing apps cannot take keys or
+scroll the canvas). All others show a snapshot the service captures per
+(story, device) for the current build with headless Chrome over CDP
+(`services.storybook-review.cdpUrl`, Hawk's anonymous chrome-debug), served
+same-origin from `/api/snapshots/<review>/<build>/<file>` and refreshed via
+`snapshot-ready` events. Labels are drawn in screen space so they stay
+readable at any zoom. The Mac desktop shell and the phone (QR) page are
+deferred.
+
+Acceptance adds C1–C3 (canvas, snapshots, open/return): 24/24 twice.

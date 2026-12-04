@@ -13,6 +13,7 @@ import {
   Typography,
 } from '@mui/material';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { canvasShell } from '../../shared/canvas';
 import type { Json, RuntimeSchema, StoryToHost } from '../../shared/protocol';
 import { parseLeader } from '../../shared/protocol';
 import type {
@@ -28,6 +29,7 @@ import type {
 } from '../../shared/types';
 import { api, subscribeEvents } from './api';
 import { browserEnv, HostBridge } from './bridge';
+import { Canvas, type CanvasCellRef, type CanvasHandle, cellKey, navigationOrder } from './Canvas';
 import { DeviceStage, type ScaleMode } from './DeviceStage';
 import { FALLBACK_DEVICES, geometryFor, KNOWN_LIMITS, resolveDevice } from './devices';
 import { defaultLayout, LAYOUTS, requestedHeight } from './keyboard';
@@ -83,6 +85,19 @@ function isTypingTarget(el: EventTarget | null): boolean {
   return h.isContentEditable || h.tagName === 'INPUT' || h.tagName === 'TEXTAREA' || h.tagName === 'SELECT';
 }
 
+const CANVAS_HINTS: Array<[string, string]> = [
+  ['h j k l', 'move'],
+  ['] [', 'variant'],
+  ['} {', 'board'],
+  ['⏎', 'open'],
+  ['f', 'fit'],
+  ['+ − 1', 'zoom'],
+  ['y n', 'verdict'],
+  ['w', 'review'],
+  ['x', 'copy feedback'],
+  ['?', 'help'],
+];
+
 const HINTS: Array<[string, string]> = [
   ['] [', 'variant'],
   ['} {', 'board'],
@@ -95,9 +110,19 @@ const HINTS: Array<[string, string]> = [
   ['y n', 'verdict'],
   ['x u', 'copy'],
   ['R i ?', 'reload · app · help'],
+  ['Esc', 'canvas'],
 ];
 
 const HELP: Array<[string, string]> = [
+  ['Canvas', ''],
+  ['h/l · j/k (arrows)', 'Previous / next frame · board row'],
+  ['] / [ · } / {', 'Next / previous variant · board'],
+  ['Enter / double-click', 'Open the frame (focus mode)'],
+  ['f · + / − · 1', 'Fit all · zoom · 100%'],
+  ['y / n', 'Verdict on the selected variant'],
+  ['Drag / wheel · pinch or ⌘-wheel', 'Pan · zoom'],
+  ['Focus mode', ''],
+  ['Esc', 'Back to the canvas'],
   ['] / [', 'Next / previous variant'],
   ['} / {', 'Next / previous board'],
   ['w', 'Review picker (j/k, l/Enter, Esc, /)'],
@@ -155,6 +180,8 @@ export function App() {
   const [saveError, setSaveError] = useState<string | null>(null);
 
   const iframeRef = useRef<HTMLIFrameElement | null>(null);
+  const canvasRef = useRef<CanvasHandle>(null);
+  const [snapshotVersion, setSnapshotVersion] = useState<Record<string, number>>({});
   const rootRef = useRef<HTMLDivElement>(null);
   const widgetRef = useRef<WidgetHandle>(null);
   const missingTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -180,7 +207,8 @@ export function App() {
   const storyId = board?.stories.some((s) => s.id === view.story) ? view.story : (board?.stories[0]?.id ?? null);
   const variantIndex = board && storyId ? board.stories.findIndex((s) => s.id === storyId) : -1;
   const reviewMode = Boolean(rv?.bridge);
-  const frameUrl = rv?.storybook && storyId ? storyFrameUrl(rv.storybook, storyId, view, reviewMode) : null;
+  const frameUrl =
+    view.mode === 'focus' && rv?.storybook && storyId ? storyFrameUrl(rv.storybook, storyId, view, reviewMode) : null;
   const frameKey = `${frameUrl ?? ''}#${frameNonce}`;
 
   const layout = kbLayout ?? defaultLayout(device);
@@ -270,6 +298,11 @@ export function App() {
         } else if (e.type === 'feedback-changed') {
           if (rvRef.current?.id === e.review) loadFeedback(e.review);
           refreshReviews();
+        } else if (e.type === 'snapshot-ready') {
+          if (viewRef.current.review === e.review) {
+            const k = `${e.storyId}|${e.device}`;
+            setSnapshotVersion((v) => ({ ...v, [k]: (v[k] ?? 0) + 1 }));
+          }
         } else if (e.type === 'navigate') {
           // An agent ran `storybook-review open`: switch this Host to it
           // (once per navigate, even when replayed after a reconnect).
@@ -546,12 +579,130 @@ export function App() {
     if (c.target) bridge.send({ type: 'flash', selector: c.target.selector });
   };
 
+  // ---- Canvas -------------------------------------------------------------
+  const canvasSel: CanvasCellRef | null =
+    board && storyId ? { boardKey: board.key, storyId, device: view.device } : null;
+  const order = useMemo(() => (rv ? navigationOrder(rv, devices) : []), [rv, devices]);
+  const selectCell = useCallback(
+    (c: CanvasCellRef, reveal = false) => {
+      patchView({ board: c.boardKey, story: c.storyId, device: c.device });
+      if (reveal) canvasRef.current?.reveal(c);
+    },
+    [patchView],
+  );
+  const openCell = useCallback(
+    (c: CanvasCellRef) => {
+      const kind = resolveDevice(c.device, devices)?.kind;
+      patchView({
+        mode: 'focus',
+        board: c.boardKey,
+        story: c.storyId,
+        device: c.device,
+        orientation: 'portrait',
+        shell: canvasShell(kind),
+      });
+    },
+    [patchView, devices],
+  );
+  const backToCanvas = () => {
+    patchView({ mode: 'canvas' });
+    const sel = canvasSel;
+    if (sel) setTimeout(() => canvasRef.current?.reveal(sel), 50);
+  };
+  const canvasKey = (k: string): boolean => {
+    const cur = canvasSel ? order.findIndex((c) => cellKey(c) === cellKey(canvasSel)) : -1;
+    const at = (i: number) => {
+      const c = order[Math.max(0, Math.min(order.length - 1, i))];
+      if (c) selectCell(c, true);
+    };
+    const jumpBoard = (d: number) => {
+      const keys = [...new Set(order.map((c) => c.boardKey))];
+      const bi = keys.indexOf(canvasSel?.boardKey ?? '');
+      const next = keys[(bi + d + keys.length) % keys.length];
+      const c = order.find((x) => x.boardKey === next);
+      if (c) selectCell(c, true);
+    };
+    const jumpVariant = (d: number) => {
+      if (!canvasSel) return at(0);
+      const same = order.filter((c) => c.boardKey === canvasSel.boardKey && c.device === canvasSel.device);
+      const i = same.findIndex((c) => c.storyId === canvasSel.storyId);
+      const c = same[(i + d + same.length) % same.length];
+      if (c) selectCell(c, true);
+    };
+    switch (k) {
+      case 'h':
+      case 'ArrowLeft':
+        at(cur - 1);
+        return true;
+      case 'l':
+      case 'ArrowRight':
+        at(cur + 1);
+        return true;
+      case 'j':
+      case 'ArrowDown':
+      case '}':
+        jumpBoard(1);
+        return true;
+      case 'k':
+      case 'ArrowUp':
+      case '{':
+        jumpBoard(-1);
+        return true;
+      case ']':
+        jumpVariant(1);
+        return true;
+      case '[':
+        jumpVariant(-1);
+        return true;
+      case 'Enter':
+      case 'o':
+        if (canvasSel) openCell(canvasSel);
+        return true;
+      case 'f':
+      case '0':
+        canvasRef.current?.fit();
+        return true;
+      case '=':
+      case '+':
+        canvasRef.current?.zoomBy(1.25);
+        return true;
+      case '-':
+        canvasRef.current?.zoomBy(0.8);
+        return true;
+      case '1':
+        canvasRef.current?.actualSize();
+        return true;
+      // Focus-only commands do nothing on the canvas.
+      case 'd':
+      case 'r':
+      case 'e':
+      case 'v':
+      case 'V':
+      case 's':
+      case 'S':
+      case 'c':
+      case 'C':
+      case 'R':
+      case 'i':
+      case 'z':
+      case 'u':
+        return true;
+      default:
+        return false;
+    }
+  };
+
   // ---- Keyboard -----------------------------------------------------------
   const keyHandler = useRef<(e: KeyboardEvent) => void>(() => undefined);
   keyHandler.current = (e: KeyboardEvent) => {
     if (picker || isTypingTarget(e.target)) return;
     if (e.metaKey || (e.ctrlKey && e.key !== '`') || e.altKey) return;
     const k = e.key;
+    if (view.mode === 'canvas' && canvasKey(k)) {
+      e.preventDefault();
+      setLeaderPending(false);
+      return;
+    }
     let handled = true;
     switch (k) {
       case ']':
@@ -634,7 +785,8 @@ export function App() {
         if (draft?.pickId) {
           bridge.send({ type: 'pick-cancel' });
           setDraft((d) => (d ? { ...d, pickId: null } : d));
-        } else handled = false;
+        } else if (view.mode === 'focus') backToCanvas();
+        else handled = false;
         break;
       default: {
         const n = Number(k);
@@ -804,20 +956,32 @@ export function App() {
           ▶
         </Button>
         <Box sx={{ flex: 1 }} />
-        <Button size="small" onClick={() => setPicker('device')} sx={{ textTransform: 'none' }}>
-          {device.name}
-          {view.orientation === 'landscape' ? ' ⟲' : ''}
-        </Button>
-        <Button size="small" onClick={() => setPicker('shell')} sx={{ textTransform: 'none' }}>
-          {view.shell}
-        </Button>
         <Button
           size="small"
-          onClick={() => setPicker('keyboard')}
-          sx={{ textTransform: 'none', color: kbVisible ? tokens.primary : undefined }}
+          variant={view.mode === 'canvas' ? 'contained' : 'text'}
+          onClick={() => (view.mode === 'canvas' ? canvasSel && openCell(canvasSel) : backToCanvas())}
+          sx={{ textTransform: 'none' }}
         >
-          ⌨ {view.kb}
+          {view.mode === 'canvas' ? 'Canvas' : '← Canvas (Esc)'}
         </Button>
+        {view.mode === 'focus' && (
+          <>
+            <Button size="small" onClick={() => setPicker('device')} sx={{ textTransform: 'none' }}>
+              {device.name}
+              {view.orientation === 'landscape' ? ' ⟲' : ''}
+            </Button>
+            <Button size="small" onClick={() => setPicker('shell')} sx={{ textTransform: 'none' }}>
+              {view.shell}
+            </Button>
+            <Button
+              size="small"
+              onClick={() => setPicker('keyboard')}
+              sx={{ textTransform: 'none', color: kbVisible ? tokens.primary : undefined }}
+            >
+              ⌨ {view.kb}
+            </Button>
+          </>
+        )}
         <Box
           title={ready ? 'Bridge connected' : bridgeMissing ? 'Plain mode' : 'Connecting'}
           sx={{
@@ -835,10 +999,32 @@ export function App() {
           boards={rv?.boards ?? []}
           boardKey={board?.key ?? null}
           openByBoard={openByBoard}
-          onPick={(b) => patchView({ board: b.key, story: b.stories[0]?.id ?? null })}
+          onPick={(b) => {
+            if (view.mode === 'canvas') {
+              const c = order.find((x) => x.boardKey === b.key);
+              if (c) patchView({ board: c.boardKey, story: c.storyId, device: c.device });
+              canvasRef.current?.revealBoard(b.key);
+            } else patchView({ board: b.key, story: b.stories[0]?.id ?? null });
+          }}
         />
         {stateActions && rv && rv.state !== 'ok' && rv.state !== 'loading' && rv.boards.length === 0 ? (
           <ReviewStatePanel {...stateActions} />
+        ) : view.mode === 'canvas' && rv ? (
+          <Box sx={{ flex: 1, minWidth: 0, display: 'flex', position: 'relative' }}>
+            {stateBanner}
+            <Canvas
+              key={rv.id}
+              ref={canvasRef}
+              review={rv}
+              devices={devices}
+              feedback={feedback}
+              selected={canvasSel}
+              snapshotVersion={snapshotVersion}
+              onSelect={(c) => selectCell(c)}
+              onOpen={openCell}
+              onVerdict={(sid, _bk, v) => void verdict(sid, v)}
+            />
+          </Box>
         ) : (
           <DeviceStage
             frameUrl={frameUrl}
@@ -866,7 +1052,7 @@ export function App() {
           board={board}
           storyId={storyId}
           feedback={feedback}
-          question={storyInfo?.review?.question ?? null}
+          question={storyInfo?.review?.question ?? board?.question ?? null}
           summary={storyInfo?.review?.summary ?? null}
           draft={draft}
           composerOpen={composerOpen}
@@ -910,7 +1096,7 @@ export function App() {
         <span style={{ color: leaderPending ? tokens.primary : undefined }}>
           {leaderPending ? 'Leader — next key goes to Review' : `In app: ${leaderLabel(leader)} then key`}
         </span>
-        {HINTS.map(([key, label]) => (
+        {(view.mode === 'canvas' ? CANVAS_HINTS : HINTS).map(([key, label]) => (
           <span key={key}>
             <b style={{ color: tokens.textSecondary, fontFamily: tokens.mono }}>{key}</b> {label}
           </span>

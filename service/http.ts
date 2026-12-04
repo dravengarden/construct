@@ -11,10 +11,12 @@ import { feedbackMarkdown, isReviewId, validateNewComment, validateVerdict } fro
 import { LIMITS } from '../shared/limits';
 import type { ServerEvent } from '../shared/types';
 import type { ReviewRegistry } from './reviews';
+import type { SnapshotService } from './snapshots';
 import { type FeedbackStore, StoreError } from './store';
 
 export interface AppDeps {
   registry: ReviewRegistry;
+  snapshots?: SnapshotService;
   store: FeedbackStore;
   hostDir: string | null;
   hostOrigin: string;
@@ -185,7 +187,25 @@ export function createFetchHandler(deps: AppDeps): (req: Request) => Promise<Res
     });
   };
 
+  const snapshot = (req: Request, pathname: string): Response => {
+    // <img> loads carry no CSRF header; same-origin fetch metadata gates them.
+    if (req.headers.get('sec-fetch-site') !== 'same-origin')
+      return err(403, 'fetch_site', 'same-origin fetch required');
+    const m = /^\/api\/snapshots\/([^/]+)\/([^/]+)\/([^/]+)$/.exec(pathname);
+    const file = m && deps.snapshots?.file(m[1]!, m[2]!, decodeURIComponent(m[3]!));
+    if (!file || !fs.existsSync(file))
+      return new Response('not found', { status: 404, headers: { 'Cache-Control': 'no-store' } });
+    return new Response(Bun.file(file), {
+      headers: {
+        'Content-Type': 'image/png',
+        'Cache-Control': 'private, max-age=31536000, immutable',
+        'X-Content-Type-Options': 'nosniff',
+      },
+    });
+  };
+
   const api = async (req: Request, url: URL): Promise<Response> => {
+    if (req.method === 'GET' && url.pathname.startsWith('/api/snapshots/')) return snapshot(req, url.pathname);
     const denied = checkApiRequest(req, deps.hostOrigin, deps.csrfToken);
     if (denied) return denied;
     const p = url.pathname;
