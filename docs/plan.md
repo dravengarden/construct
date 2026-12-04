@@ -1074,7 +1074,7 @@ after 4 s idle, and the folded handle rests on a side edge at 60 % opacity
 (AssistiveTouch). Backgrounded-page SSE drops and opaque "Script error." no
 longer count as warnings/errors.
 
-## Explore sweep
+## 33. Explore sweep (2026-12-04)
 
 Before handing off a review, run the interaction sweep from the Storybook
 Canvas checkout on Hawk and fix its findings. Use the published Storybook
@@ -1098,7 +1098,7 @@ recorded findings. The command exits 1 for findings, 0 for a run without
 findings, and 2 if the sweep cannot run. A clean sweep covers the controls
 it reached within its viewport and action budget.
 
-## 34. Story Bar
+## 34. Story Bar (2026-12-04)
 
 The [Story Bar contract](story-bar.md) supersedes the floating widget in
 §5.3 and §6. Focus and page views render the published story's declared
