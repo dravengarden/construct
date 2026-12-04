@@ -40,16 +40,21 @@ export function FrameSkeleton({ zoom = 1, fade = false }: { zoom?: number; fade?
         }}
       />
       <Box
+        // Zoom-dependent sizes inline: they change every frame while zooming.
+        style={{
+          width: size,
+          height: size,
+          marginLeft: -size / 2,
+          marginTop: -size / 2,
+          borderWidth: 2 / Math.max(zoom, 0.05),
+        }}
         sx={{
           position: 'absolute',
           left: '50%',
           top: '50%',
-          width: size,
-          height: size,
-          ml: `${-size / 2}px`,
-          mt: `${-size / 2}px`,
           borderRadius: '50%',
-          border: `${2 / Math.max(zoom, 0.05)}px solid ${tokens.divider}`,
+          borderStyle: 'solid',
+          borderColor: tokens.divider,
           borderTopColor: tokens.primary,
           animation: `${spin} 0.9s linear infinite`,
         }}

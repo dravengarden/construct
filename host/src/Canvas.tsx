@@ -614,6 +614,8 @@ export const Canvas = forwardRef<CanvasHandle, Props>(function Canvas(
               if (!isSel) onSelect(p);
             }}
             onDoubleClick={() => onFullscreen(p)}
+            // Zoom-dependent widths inline (see the world layer note).
+            style={{ outlineWidth: isSel ? 2 * line : line, outlineOffset: isSel ? 2 * line : 0 }}
             sx={{
               position: 'absolute',
               left: p.x,
@@ -623,8 +625,8 @@ export const Canvas = forwardRef<CanvasHandle, Props>(function Canvas(
               borderRadius: mobile ? '18px' : '8px',
               overflow: 'hidden',
               bgcolor: tokens.frameBg,
-              outline: isSel ? `${2 * line}px solid ${tokens.primary}` : `${line}px solid ${tokens.divider}`,
-              outlineOffset: isSel ? `${2 * line}px` : 0,
+              outlineStyle: 'solid',
+              outlineColor: isSel ? tokens.primary : tokens.divider,
               boxShadow: '0 12px 40px rgba(0,0,0,0.18)',
               transition: 'outline-color 120ms ease',
               cursor: isSel ? 'auto' : 'pointer',
@@ -731,15 +733,15 @@ export const Canvas = forwardRef<CanvasHandle, Props>(function Canvas(
     >
       {/* Dot grid + pointer spotlight */}
       <DotLayers size={dotSize} x={cam.x} y={cam.y} spotRef={spotRef} />
+      {/* Per-frame values go in inline style: an sx value per frame would make
+          emotion insert a new CSS rule each frame (document-wide style
+          recalc, ever-growing stylesheet). */}
       <Box
-        sx={{
-          position: 'absolute',
-          left: 0,
-          top: 0,
+        sx={{ position: 'absolute', left: 0, top: 0, transformOrigin: '0 0' }}
+        style={{
           width: layout.width,
           height: layout.height,
-          transform: `translate(${cam.x}px, ${cam.y}px) scale(${cam.z})`,
-          transformOrigin: '0 0',
+          transform: `translate3d(${cam.x}px, ${cam.y}px, 0) scale(${cam.z})`,
           willChange: moving ? 'transform' : 'auto',
         }}
       >
@@ -756,13 +758,8 @@ export const Canvas = forwardRef<CanvasHandle, Props>(function Canvas(
             return (
               <Box
                 key={r.boardKey}
-                sx={{
-                  position: 'absolute',
-                  left: cam.x + r.x * cam.z,
-                  top,
-                  transform: 'translateY(-100%)',
-                  whiteSpace: 'nowrap',
-                }}
+                sx={{ position: 'absolute', left: 0, top: 0, whiteSpace: 'nowrap' }}
+                style={{ transform: `translate3d(${cam.x + r.x * cam.z}px, ${top}px, 0) translateY(-100%)` }}
               >
                 <Typography
                   sx={{ fontSize: cam.z >= 0.14 ? 15 : 12, fontWeight: 600, color: tokens.text, lineHeight: 1.3 }}
@@ -783,12 +780,14 @@ export const Canvas = forwardRef<CanvasHandle, Props>(function Canvas(
             return (
               <Box
                 key={`label|${cellKey(p)}`}
+                style={{
+                  width: w,
+                  transform: `translate3d(${cam.x + p.x * cam.z}px, ${cam.y + p.y * cam.z - 6}px, 0) translateY(-100%)`,
+                }}
                 sx={{
                   position: 'absolute',
-                  left: cam.x + p.x * cam.z,
-                  top: cam.y + p.y * cam.z - 6,
-                  transform: 'translateY(-100%)',
-                  width: w,
+                  left: 0,
+                  top: 0,
                   display: 'flex',
                   alignItems: 'center',
                   gap: 0.75,
@@ -806,13 +805,9 @@ export const Canvas = forwardRef<CanvasHandle, Props>(function Canvas(
         {sel && (
           <Box
             data-chrome
-            sx={{
-              position: 'absolute',
-              left: cam.x + (sel.x + sel.w) * cam.z,
-              top: cam.y + sel.y * cam.z - 10,
-              transform: 'translate(-100%, -100%)',
-              pointerEvents: 'auto',
-              mt: cam.z >= 0.14 ? `-${LABEL_PX}px` : 0,
+            sx={{ position: 'absolute', left: 0, top: 0, pointerEvents: 'auto' }}
+            style={{
+              transform: `translate3d(${cam.x + (sel.x + sel.w) * cam.z}px, ${cam.y + sel.y * cam.z - 10 - (cam.z >= 0.14 ? LABEL_PX : 0)}px, 0) translate(-100%, -100%)`,
             }}
           >
             <FrameToolbar onFullscreen={() => onFullscreen(sel)} onNewTab={() => onNewTab(sel)} />

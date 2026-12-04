@@ -53,20 +53,21 @@ export function DotLayers({
   // which phones could not keep up with.
   const ox = (((x % size) + size) % size) - size;
   const oy = (((y % size) + size) % size) - size;
-  const layer = {
-    position: 'absolute',
-    left: 0,
-    top: 0,
+  const layer = { position: 'absolute', left: 0, top: 0, pointerEvents: 'none' } as const;
+  // Inline: changes every frame while panning (no emotion rule per frame).
+  const moving = {
     width: `calc(100% + ${2 * size}px)`,
     height: `calc(100% + ${2 * size}px)`,
     backgroundSize: `${size}px ${size}px`,
     transform: `translate3d(${ox}px, ${oy}px, 0)`,
-    pointerEvents: 'none',
-  } as const;
+  };
   const hover = !profile().touch;
   return (
     <Box sx={{ position: 'absolute', inset: 0, overflow: 'hidden', pointerEvents: 'none' }}>
-      <Box sx={{ ...layer, backgroundImage: `radial-gradient(${tokens.dot} 1.2px, transparent 1.4px)` }} />
+      <Box
+        style={moving}
+        sx={{ ...layer, backgroundImage: `radial-gradient(${tokens.dot} 1.2px, transparent 1.4px)` }}
+      />
       {hover && (
         <Box
           ref={spotRef}
@@ -80,7 +81,10 @@ export function DotLayers({
             overflow: 'hidden',
           }}
         >
-          <Box sx={{ ...layer, backgroundImage: `radial-gradient(${tokens.dotHot} 1.4px, transparent 1.6px)` }} />
+          <Box
+            style={moving}
+            sx={{ ...layer, backgroundImage: `radial-gradient(${tokens.dotHot} 1.4px, transparent 1.6px)` }}
+          />
         </Box>
       )}
     </Box>
