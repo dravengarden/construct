@@ -39,6 +39,7 @@ export const browserEnv = (frame: () => HTMLIFrameElement | null): BridgeEnv => 
 export class HostBridge {
   private port: PortLike | null = null;
   private generation = 0;
+  private origin: string | null = null;
   private ready = false;
   private pendingArgs: Record<string, Json> | null = null;
   private pendingSettings: Record<string, Json> | null = null;
@@ -57,10 +58,15 @@ export class HostBridge {
     return this.generation;
   }
 
+  get currentOrigin(): string | null {
+    return this.origin;
+  }
+
   /** Call on every iframe `load`. Returns the new channel generation. */
   connect(targetOrigin: string): number {
     this.disconnect();
     const gen = ++this.generation;
+    this.origin = targetOrigin;
     const ch = this.env.createChannel();
     const port = ch.port1;
     this.port = port;
@@ -90,6 +96,7 @@ export class HostBridge {
       this.port.close();
     }
     this.port = null;
+    this.origin = null;
     this.ready = false;
     this.pendingArgs = null;
     this.pendingSettings = null;

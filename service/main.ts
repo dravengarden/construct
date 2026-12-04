@@ -3,6 +3,7 @@ import { createHash, createHmac, randomBytes } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { LIMITS } from '../shared/limits';
+import { BarJobs } from './bars';
 import { createFetchHandler, EventHub } from './http';
 import { ReviewRegistry } from './reviews';
 import { SnapshotService } from './snapshots';
@@ -86,8 +87,24 @@ export function serve(opts: ServeOptions): { stop(): void } {
       for (const id of e.ids) {
         noteState(id);
         prepare(id);
+        const detail = registry.detail(id);
+        if (detail?.state === 'ok' && detail.storybook && detail.buildId)
+          void bars.check(detail.storybook, detail.buildId);
       }
   });
+  const bars = new BarJobs(path.join(opts.stateDir, 'bars'), opts.cdpUrl, (origin, build) => {
+    const ids = registry
+      .list(true)
+      .filter((r) => r.storybook === origin && r.buildId === build)
+      .map((r) => r.id);
+    if (ids.length) events.emit({ type: 'review_updated', ids });
+  });
+  registry.bars = bars;
+  const prepareBars = () => {
+    for (const r of registry.list(true))
+      if (r.state === 'ok' && r.storybook && r.buildId) void bars.check(r.storybook, r.buildId);
+  };
+  const barPoll = setInterval(prepareBars, 5000);
   const declaring = new Set<string>();
   // Review state transitions (invalid/missing/unreachable) are warnings worth analysing.
   const lastState = new Map<string, string>();
@@ -231,6 +248,7 @@ export function serve(opts: ServeOptions): { stop(): void } {
   return {
     stop() {
       telemetry.stop();
+      clearInterval(barPoll);
       clearInterval(poll);
       clearInterval(sbPoll);
       server.stop(true);

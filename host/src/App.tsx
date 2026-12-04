@@ -11,7 +11,6 @@ import MoreIcon from '@mui/icons-material/MoreHoriz';
 import OpenInNewIcon from '@mui/icons-material/OpenInNew';
 import RefreshIcon from '@mui/icons-material/Refresh';
 import ScreenRotationIcon from '@mui/icons-material/ScreenRotationOutlined';
-import TuneIcon from '@mui/icons-material/Tune';
 import {
   Alert,
   Box,
@@ -29,6 +28,7 @@ import {
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { canvasShell, snapshotName, storyDevices } from '../../shared/canvas';
 import type { Json, RuntimeSchema, StoryToHost } from '../../shared/protocol';
+import { type Bar, validateBar } from '../../shared/storyBar';
 import type { Board, KeyboardLayout, ManifestDevice, ReviewDetail, ReviewSummary, Shell } from '../../shared/types';
 import { api, subscribeEvents } from './api';
 import { Backdrop, glowColor, useAmbientColor } from './Backdrop';
@@ -44,12 +44,14 @@ import { defaultLayout, LAYOUTS, requestedHeight } from './keyboard';
 import { dropdownPaperSx, dropdownPlacement, ListPicker } from './ListPicker';
 import { BoardsPanel } from './Panels';
 import { agentPrompt, ReviewStateBanner, ReviewStatePanel } from './ReviewState';
+import { StoryBar } from './StoryBar';
+import { type BarIdentity, defaultBar, StoryBarModel } from './storyBarModel';
 import { buzz, TouchControl, useTouchSettings } from './Touch';
 import * as telemetry from './telemetry';
 import { useThemeControls } from './theme';
 import { tokens } from './tokens';
 import { parseView, serializeView, standaloneUrl, storyFrameUrl, type ViewState } from './viewState';
-import { Widget, type WidgetHandle, type WidgetItem, widgetItems } from './Widget';
+import { LegacyEditor, type WidgetItem, widgetItems } from './Widget';
 
 type Picker = null | 'rv' | 'device' | 'shell' | 'keyboard';
 
@@ -94,7 +96,8 @@ export function App() {
     setPickerState(p);
   }, []);
   const [scale, _setScale] = useState<ScaleMode>('fit');
-  const [widgetVisible, setWidgetVisible] = useState(false);
+  const [storyAnchor, setStoryAnchor] = useState<HTMLElement | null>(null);
+  const dockStory = useRef<HTMLElement | null>(null);
   const [toast, setToast] = useState<{ msg: string; severity: 'info' | 'error' | 'success' } | null>(null);
 
   // Bridge-reported state (only applied values are shown).
@@ -119,15 +122,15 @@ export function App() {
   const [kbOverride, setKbOverride] = useState<number | null>(null);
   const [kbAccessory, setKbAccessory] = useState(true);
 
-  // Replayed state: settings per publication, args per story.
-  const desiredSettings = useRef<Record<string, Record<string, Json>>>({});
-  const desiredArgs = useRef<Record<string, Record<string, Json>>>({});
+  // Replay only values acknowledged by the previous bridge generation.
+  const desired = useRef(new Map<string, Record<string, Json>>());
+  const written = useRef({ args: new Set<string>(), settings: new Set<string>() });
+  const replayed = useRef(false);
 
   const iframeRef = useRef<HTMLIFrameElement | null>(null);
   const canvasRef = useRef<CanvasHandle>(null);
   const [snapshotVersion, setSnapshotVersion] = useState<Record<string, number>>({});
   const rootRef = useRef<HTMLDivElement>(null);
-  const widgetRef = useRef<WidgetHandle>(null);
   const missingTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const bridgeWait = useRef<ReturnType<typeof telemetry.begin> | null>(null);
   const bootRecorded = useRef(false);
@@ -274,7 +277,7 @@ export function App() {
     };
     return subscribeEvents(
       (e) => {
-        if (e.type === 'review-changed') {
+        if (e.type === 'review-changed' || e.type === 'review_updated') {
           refreshReviews();
           const id = viewRef.current.review;
           if (id && e.ids.includes(id)) refreshCurrent(id);
@@ -328,12 +331,40 @@ export function App() {
     [bridge, kbVisible, kbHeight, kbAccessoryOn],
   );
 
+  const activeIdentity = useRef<BarIdentity | null>(null);
+  activeIdentity.current =
+    rv?.storybook && storyId && frameUrl
+      ? {
+          origin: new URL(rv.storybook).origin,
+          buildId: rv.buildId,
+          storyId,
+        }
+      : null;
+  const modelSend = useRef<(kind: 'args' | 'settings', key: string, value: Json) => void>(() => undefined);
+  const [barModel] = useState(
+    () =>
+      new StoryBarModel(
+        () => ({ identity: bridge.isReady ? activeIdentity.current : null, generation: bridge.currentGeneration }),
+        (group, key, value) => modelSend.current(group, key, value),
+        (action) => bridge.send({ type: 'runtime-action', action }),
+      ),
+  );
+
   handlerRef.current = (m, gen) => {
     if (gen !== bridge.currentGeneration) return;
+    const argsKey = JSON.stringify([rv?.id, storyId]);
+    const settingsKey = JSON.stringify([rv?.id, 'settings']);
+    const remember = (group: 'args' | 'settings', key: string, values: Record<string, Json>) => {
+      if (!barModel.enabled || !written.current[group].size) return;
+      const approved = Object.entries(values).filter(([name]) => written.current[group].has(name));
+      desired.current.set(key, { ...desired.current.get(key), ...Object.fromEntries(approved) });
+    };
     switch (m.type) {
       case 'ready': {
         if (missingTimer.current) clearTimeout(missingTimer.current);
         bridgeWait.current?.end();
+        if (bridge.currentOrigin)
+          barModel.ready({ origin: bridge.currentOrigin, buildId: m.buildId, storyId: m.storyId }, gen);
         setReady(true);
         setBridgeMissing(false);
         setLeader(m.leader);
@@ -343,18 +374,17 @@ export function App() {
           if (hasTouch) bridge.send({ type: 'touch', enabled: touch.enabled, show: touch.show });
         }
         if (rv && m.buildId && rv.buildId && m.buildId !== rv.buildId) void loadReview(rv.id);
-        // Replay settings (per publication) and args (per story).
-        const settings = rv ? desiredSettings.current[rv.id] : undefined;
-        if (settings && Object.keys(settings).length) bridge.send({ type: 'runtime-settings', patch: settings });
-        const args = storyId ? desiredArgs.current[storyId] : undefined;
-        if (args && Object.keys(args).length) bridge.send({ type: 'args', patch: args });
         sendKeyboard(false);
         break;
       }
       case 'story':
+        barModel.story(m.argTypes, m.appliedArgs);
+        remember('args', argsKey, m.appliedArgs);
         setStoryInfo({ review: m.review, argTypes: m.argTypes, appliedArgs: m.appliedArgs });
         break;
       case 'runtime':
+        remember('settings', settingsKey, m.appliedSettings);
+        barModel.settings(m.schema, m.appliedSettings);
         setRuntime({ schema: m.schema, applied: m.appliedSettings });
         break;
       case 'focus':
@@ -367,6 +397,7 @@ export function App() {
         setAppliedOverlap(m.overlap);
         break;
       case 'error':
+        if (m.kind === 'runtime') barModel.settingsFailed();
         notify(`Story ${m.kind}: ${m.message}`, 'error');
         telemetry.record('error', 'host.story_error', { kind: m.kind, device: device.kind }, m.message);
         break;
@@ -378,9 +409,21 @@ export function App() {
         // Shortcuts and comments were removed; these messages are ignored.
         break;
     }
+    if (barModel.enabled && !replayed.current) {
+      replayed.current = true;
+      for (const [name, value] of Object.entries(desired.current.get(settingsKey) ?? {}))
+        if (value !== barModel.read(`settings.${name}`)) barModel.legacy('settings', name, value);
+      for (const [name, value] of Object.entries(desired.current.get(argsKey) ?? {}))
+        if (value !== barModel.read(`args.${name}`)) barModel.legacy('args', name, value);
+    }
   };
 
   const onFrameLoad = useCallback(() => {
+    barModel.reset();
+    replayed.current = false;
+    written.current.args.clear();
+    written.current.settings.clear();
+    setStoryAnchor(null);
     setReady(false);
     setTouchSupported(null);
     setStoryInfo(null);
@@ -404,7 +447,7 @@ export function App() {
         addon: rv.addonVersion ?? '',
       });
     }, 8000);
-  }, [bridge, rv, frameUrl, reviewMode, device.kind, view.mode]);
+  }, [barModel, bridge, rv, frameUrl, reviewMode, device.kind, view.mode]);
 
   useEffect(() => () => bridge.disconnect(), [bridge]);
 
@@ -413,6 +456,11 @@ export function App() {
   // biome-ignore lint/correctness/useExhaustiveDependencies: keyed on the frame identity only.
   useEffect(() => {
     bridge.disconnect();
+    barModel.reset();
+    replayed.current = false;
+    written.current.args.clear();
+    written.current.settings.clear();
+    setStoryAnchor(null);
     setReady(false);
   }, [bridge, frameKey]);
 
@@ -429,36 +477,85 @@ export function App() {
   // ---- Actions ------------------------------------------------------------
   const reload = useCallback(() => setFrameNonce((n) => n + 1), []);
 
-  const setSetting = useCallback(
-    (key: string, value: Json) => {
-      if (!rv) return;
-      desiredSettings.current[rv.id] = { ...(desiredSettings.current[rv.id] ?? {}), [key]: value };
-      bridge.send({ type: 'runtime-settings', patch: { [key]: value } });
-    },
-    [bridge, rv],
-  );
-
-  const setArg = useCallback(
-    (key: string, value: Json) => {
-      if (!storyId) return;
-      desiredArgs.current[storyId] = { ...(desiredArgs.current[storyId] ?? {}), [key]: value };
-      bridge.send({ type: 'args', patch: { [key]: value } });
-    },
-    [bridge, storyId],
-  );
-
   const onWidgetSet = (item: WidgetItem, value: Json) => {
-    if (item.kind === 'setting') setSetting(item.key, value);
-    else if (item.kind === 'arg') setArg(item.key, value);
+    if (item.kind === 'setting' || item.kind === 'arg')
+      barModel.legacy(item.kind === 'setting' ? 'settings' : 'args', item.key, value);
   };
-  const onWidgetAction = (item: WidgetItem) => {
-    if (item.kind === 'action') bridge.send({ type: 'runtime-action', action: item.key });
-    else if (item.kind === 'reload') reload();
-  };
+  const onWidgetAction = (item: WidgetItem) => barModel.action(item.key);
 
   const items = useMemo(
     () => widgetItems(runtime.schema, runtime.applied, storyInfo?.argTypes ?? {}, storyInfo?.appliedArgs ?? {}),
     [runtime, storyInfo],
+  );
+
+  modelSend.current = (group, key, value) => {
+    written.current[group].add(key);
+    bridge.send(
+      group === 'settings'
+        ? { type: 'runtime-settings', patch: { [key]: value } }
+        : { type: 'args', patch: { [key]: value } },
+    );
+  };
+  const barInfo = board?.stories.find((s) => s.id === storyId)?.bar;
+  const barReview = rv?.id;
+  const barBuild = rv?.buildId;
+  const barKey = JSON.stringify([rv?.storybook, barReview, barBuild, storyId]);
+  const [declared, setDeclared] = useState<{ key: string; bar: Bar } | null>(null);
+  useEffect(() => {
+    if (barInfo?.state !== 'ok' || !barReview || !barBuild || !storyId) return;
+    const controller = new AbortController();
+    void api
+      .bar(barReview, barBuild, storyId, controller.signal)
+      .then((result) => {
+        if (controller.signal.aborted || result.state !== 'ok') return;
+        const parsed = validateBar(result.bar, storyId);
+        if (parsed.state === 'ok') setDeclared({ key: barKey, bar: parsed.bar });
+      })
+      .catch(() => undefined);
+    return () => controller.abort();
+  }, [barKey, barInfo?.state, barReview, barBuild, storyId]);
+  const fallbackBar = useMemo(() => defaultBar(runtime.schema), [runtime.schema]);
+  const authored = declared?.key === barKey && barInfo?.state === 'ok' ? declared.bar : null;
+  const activeBar = authored ?? fallbackBar;
+  const hasBar = !!frameUrl && reviewMode && !bridgeMissing && barInfo?.state !== 'false';
+  useEffect(() => {
+    if (!hasBar) setStoryAnchor(null);
+  }, [hasBar]);
+  const showStory = (inline: boolean) =>
+    hasBar && (
+      <StoryBar
+        key={`${frameKey}:${bridge.currentGeneration}`}
+        bar={activeBar}
+        model={barModel}
+        anchor={storyAnchor}
+        setAnchor={setStoryAnchor}
+        inline={inline}
+        phone={prof.compact}
+        warnings={barInfo?.warnings}
+        legacy={
+          authored ? undefined : (
+            <LegacyEditor
+              items={items}
+              enabled={ready && barModel.enabled}
+              actionsPending={barModel.settingPending}
+              onSet={onWidgetSet}
+              onAction={onWidgetAction}
+            />
+          )
+        }
+      />
+    );
+  const storyDockButton = hasBar && (
+    <DockButton label="Story" active={!!storyAnchor} onClick={(event) => setStoryAnchor(event.currentTarget)}>
+      <Box
+        component="span"
+        ref={(el: HTMLElement | null) => {
+          dockStory.current = el?.closest('button') ?? null;
+        }}
+      >
+        Story
+      </Box>
+    </DockButton>
   );
 
   const copy = useCallback(
@@ -636,7 +733,7 @@ export function App() {
 
   // While Host UI owns the keyboard the frame is inert, and focus that is
   // still inside it is pulled back so the app cannot keep receiving keys.
-  const frameInert = picker !== null || customOpen;
+  const frameInert = picker !== null || customOpen || !!storyAnchor;
   useEffect(() => {
     if (!frameInert) return;
     // Chrome lets a child document re-focus an inert frame (apps that keep a
@@ -783,119 +880,153 @@ export function App() {
         </Backdrop>
       ) : null}
 
-      {/* Top left: boards toggle / back, review title */}
-      <Box
-        sx={{
-          position: 'absolute',
-          top: 'calc(16px + var(--sat))',
-          left: 'calc(16px + var(--sal))',
-          display: inPage ? 'none' : 'flex',
-          gap: 1,
-          alignItems: 'center',
-          zIndex: 10,
-        }}
-      >
-        {inCanvas ? (
-          <Pill
-            title={boardsOpen ? 'Hide boards' : 'Show boards'}
-            onClick={() => setBoardsOpen((o) => !o)}
-            sx={{ px: 1 }}
+      {!inPage && (
+        <Box
+          sx={{
+            position: 'absolute',
+            top: 'calc(16px + var(--sat))',
+            left: 'calc(16px + var(--sal))',
+            right: 'calc(16px + var(--sar))',
+            display: 'flex',
+            alignItems: 'center',
+            gap: 1,
+            zIndex: 10,
+            pointerEvents: 'none',
+            '& > *': { pointerEvents: 'auto' },
+          }}
+        >
+          {/* Top left: boards toggle / back, review title */}
+          <Box
+            sx={{
+              display: 'flex',
+              minWidth: 0,
+              gap: 1,
+              alignItems: 'center',
+              zIndex: 10,
+            }}
           >
-            <MenuIcon sx={{ fontSize: 18 }} />
-          </Pill>
-        ) : (
-          <Pill title="Back to the canvas (Esc)" onClick={backToCanvas} sx={{ px: 1 }}>
-            <ArrowBackIcon sx={{ fontSize: 18 }} />
-          </Pill>
-        )}
-        <Pill onClick={(e) => setPicker('rv', e.currentTarget)} title="Switch review">
-          <Typography noWrap sx={{ fontSize: 13.5, fontWeight: 600, maxWidth: prof.compact ? '52vw' : 360 }}>
-            {rv?.title ?? 'Choose a review'}
-          </Typography>
-          {rv && rv.state !== 'ok' && (
-            <Box sx={{ fontSize: 11, px: 0.75, borderRadius: 8, bgcolor: tokens.warn, color: '#000' }}>
-              {STATE_LABEL[rv.state]}
-            </Box>
-          )}
-        </Pill>
-        {!inCanvas && board && variantName && (
-          <>
-            <Pill title="Variant" onClick={(e) => setVariantAnchor(e.currentTarget)}>
-              <Typography noWrap sx={{ fontSize: 13, maxWidth: 320 }}>
-                {variantName}
+            {inCanvas ? (
+              <Pill
+                title={boardsOpen ? 'Hide boards' : 'Show boards'}
+                onClick={() => setBoardsOpen((o) => !o)}
+                sx={{ px: 1 }}
+              >
+                <MenuIcon sx={{ fontSize: 18 }} />
+              </Pill>
+            ) : (
+              <Pill title="Back to the canvas (Esc)" onClick={backToCanvas} sx={{ px: 1 }}>
+                <ArrowBackIcon sx={{ fontSize: 18 }} />
+              </Pill>
+            )}
+            <Pill onClick={(e) => setPicker('rv', e.currentTarget)} title="Switch review">
+              <Typography
+                noWrap
+                sx={{ fontSize: 13.5, fontWeight: 600, maxWidth: prof.compact ? '52vw' : 'min(26vw, 360px)' }}
+              >
+                {rv?.title ?? 'Choose a review'}
               </Typography>
-              {board.stories.length > 1 && <ExpandMoreIcon sx={{ fontSize: 18, color: tokens.textSecondary }} />}
+              {rv && rv.state !== 'ok' && (
+                <Box sx={{ fontSize: 11, px: 0.75, borderRadius: 8, bgcolor: tokens.warn, color: '#000' }}>
+                  {STATE_LABEL[rv.state]}
+                </Box>
+              )}
             </Pill>
-          </>
-        )}
-      </Box>
+            {!inCanvas && board && variantName && (
+              <Pill title="Variant" onClick={(e) => setVariantAnchor(e.currentTarget)}>
+                <Typography noWrap sx={{ fontSize: 13, maxWidth: 'min(16vw, 320px)' }}>
+                  {variantName}
+                </Typography>
+                {board.stories.length > 1 && <ExpandMoreIcon sx={{ fontSize: 18, color: tokens.textSecondary }} />}
+              </Pill>
+            )}
+          </Box>
 
-      {/* Top right: full-screen controls, appearance */}
-      <Box
-        sx={{
-          position: 'absolute',
-          top: 'calc(16px + var(--sat))',
-          right: 'calc(16px + var(--sar))',
-          display: inPage ? 'none' : 'flex',
-          gap: 1,
-          alignItems: 'center',
-          zIndex: 10,
-        }}
-      >
-        {!inCanvas && (
-          <>
-            <Pill title="Device" onClick={(e) => setPicker('device', e.currentTarget)}>
-              {device.name}
-              {view.orientation === 'landscape' ? ' · landscape' : ''}
-            </Pill>
-            {device.kind !== 'desktop' && (
+          {showStory(true)}
+          {/* Top right: full-screen controls, appearance */}
+          <Box
+            sx={{
+              display: 'flex',
+              flexShrink: 0,
+              ml: 'auto',
+              gap: 1,
+              alignItems: 'center',
+              zIndex: 10,
+            }}
+          >
+            {!inCanvas && (
               <>
-                <Pill
-                  title="Rotate"
-                  onClick={() => patchView({ orientation: view.orientation === 'portrait' ? 'landscape' : 'portrait' })}
-                  sx={{ px: 1 }}
-                >
-                  <ScreenRotationIcon sx={{ fontSize: 18 }} />
+                <Pill title="Device" onClick={(e) => setPicker('device', e.currentTarget)}>
+                  {device.name}
+                  {view.orientation === 'landscape' ? ' · landscape' : ''}
                 </Pill>
-                <Pill title="Shell" onClick={(e) => setPicker('shell', e.currentTarget)}>
-                  {SHELL_LABEL[view.shell]}
-                </Pill>
-                {/* A real touch screen has its own keyboard and fingers. */}
-                {!prof.touch && (
+                {device.kind !== 'desktop' && (
                   <>
                     <Pill
-                      title="Software keyboard"
-                      active={kbVisible}
-                      onClick={(e) => setPicker('keyboard', e.currentTarget)}
+                      title="Rotate"
+                      onClick={() =>
+                        patchView({ orientation: view.orientation === 'portrait' ? 'landscape' : 'portrait' })
+                      }
                       sx={{ px: 1 }}
                     >
-                      <KeyboardIcon sx={{ fontSize: 18 }} />
+                      <ScreenRotationIcon sx={{ fontSize: 18 }} />
                     </Pill>
-                    <TouchControl
-                      settings={touch}
-                      onChange={patchTouch}
-                      supported={touchSupported}
-                      platform={touchPlatform}
-                    />
+                    <Pill title="Shell" onClick={(e) => setPicker('shell', e.currentTarget)}>
+                      {SHELL_LABEL[view.shell]}
+                    </Pill>
+                    {/* A real touch screen has its own keyboard and fingers. */}
+                    {!prof.touch && (
+                      <>
+                        <Pill
+                          title="Software keyboard"
+                          active={kbVisible}
+                          onClick={(e) => setPicker('keyboard', e.currentTarget)}
+                          sx={{ px: 1 }}
+                        >
+                          <KeyboardIcon sx={{ fontSize: 18 }} />
+                        </Pill>
+                        <TouchControl
+                          settings={touch}
+                          onChange={patchTouch}
+                          supported={touchSupported}
+                          platform={touchPlatform}
+                        />
+                      </>
+                    )}
                   </>
+                )}
+                <Pill title="Reload the story" onClick={reload} sx={{ px: 1 }}>
+                  <RefreshIcon sx={{ fontSize: 18 }} />
+                </Pill>
+                {canvasSel && (
+                  <Pill title="Open in a new tab" onClick={() => openNewTab(canvasSel)} sx={{ px: 1 }}>
+                    <OpenInNewIcon sx={{ fontSize: 18 }} />
+                  </Pill>
                 )}
               </>
             )}
-            <Pill title="Reload the story" onClick={reload} sx={{ px: 1 }}>
-              <RefreshIcon sx={{ fontSize: 18 }} />
-            </Pill>
-            <Pill title="Controls" active={widgetVisible} onClick={() => setWidgetVisible((x) => !x)} sx={{ px: 1 }}>
-              <TuneIcon sx={{ fontSize: 18 }} />
-            </Pill>
-            {canvasSel && (
-              <Pill title="Open in a new tab" onClick={() => openNewTab(canvasSel)} sx={{ px: 1 }}>
-                <OpenInNewIcon sx={{ fontSize: 18 }} />
-              </Pill>
-            )}
-          </>
-        )}
-        <ThemePill />
-      </Box>
+            <ThemePill />
+          </Box>
+        </Box>
+      )}
+      {inPage &&
+        (prof.compact ? (
+          showStory(false)
+        ) : (
+          <Box
+            sx={{
+              position: 'absolute',
+              top: 'calc(16px + var(--sat))',
+              left: '25%',
+              right: '25%',
+              zIndex: 9,
+              display: 'flex',
+              pointerEvents: 'none',
+              '& [aria-label="Story Bar"]': { pointerEvents: 'auto' },
+            }}
+          >
+            {showStory(true)}
+          </Box>
+        ))}
 
       {/* Left: boards */}
       {inCanvas && boardsOpen && rv && (
@@ -960,7 +1091,7 @@ export function App() {
 
       {inPage && rv && prof.compact && (
         // Phone dock: navigation and reload up front, the rest in one menu.
-        <Dock styleControl={false} autoCollapse={moreAnchor || variantAnchor || picker ? 0 : 4000}>
+        <Dock styleControl={false} autoCollapse={moreAnchor || variantAnchor || picker || storyAnchor ? 0 : 4000}>
           <DockButton label="Back to the canvas" onClick={() => patchView({ mode: 'canvas' })}>
             <GridViewIcon sx={{ fontSize: 18 }} />
           </DockButton>
@@ -990,6 +1121,7 @@ export function App() {
           <DockButton label="Reload the story" onClick={reload}>
             <RefreshIcon sx={{ fontSize: 18 }} />
           </DockButton>
+          {storyDockButton}
           <DockButton label="More" active={Boolean(moreAnchor)} onClick={(e) => setMoreAnchor(e.currentTarget)}>
             <MoreIcon sx={{ fontSize: 20 }} />
           </DockButton>
@@ -1005,15 +1137,16 @@ export function App() {
         >
           Device · {device.kind === 'desktop' ? 'Desktop' : device.name}
         </MenuItem>
-        <MenuItem
-          onClick={() => {
-            setMoreAnchor(null);
-            setWidgetVisible((x) => !x);
-          }}
-          sx={{ fontSize: 14, minHeight: 44 }}
-        >
-          {widgetVisible ? 'Hide controls' : 'Controls'}
-        </MenuItem>
+        {hasBar && (
+          <MenuItem
+            onClick={() => {
+              setMoreAnchor(null);
+              setStoryAnchor(dockStory.current);
+            }}
+          >
+            Story
+          </MenuItem>
+        )}
         <MenuItem
           disabled={!rv?.storybook || !storyId}
           onClick={() => {
@@ -1118,9 +1251,7 @@ export function App() {
           <DockButton label="Reload the story" onClick={reload}>
             <RefreshIcon sx={{ fontSize: 18 }} />
           </DockButton>
-          <DockButton label="Controls" active={widgetVisible} onClick={() => setWidgetVisible((x) => !x)}>
-            <TuneIcon sx={{ fontSize: 18 }} />
-          </DockButton>
+          {storyDockButton}
           <DockButton
             label="Open the raw story"
             disabled={!rv.storybook || !storyId}
@@ -1134,17 +1265,6 @@ export function App() {
           <ThemePill dock />
         </Dock>
       )}
-
-      <Widget
-        ref={widgetRef}
-        items={items}
-        visible={widgetVisible && Boolean(frameUrl)}
-        storyReady={ready}
-        onSet={onWidgetSet}
-        onAction={onWidgetAction}
-        onExitFocus={() => rootRef.current?.focus()}
-        onDismiss={() => setWidgetVisible(false)}
-      />
 
       <ListPicker
         open={picker === 'rv'}

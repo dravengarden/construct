@@ -9,7 +9,7 @@ Storybook Canvas renders any Storybook built with
 `@columbus/storybook-addon-apple-device` on device frames (desktop, iPhone,
 iPad, Android, custom; browser / home-screen / native shells; software
 keyboard) on a canvas, with full-screen and standalone-page views and a
-controls widget for app runtime state and story args. **You drive it with
+Story Bar for app runtime state and story args. **You drive it with
 the `storybook-canvas` CLI.** It does not know about worktrees, branches, or
 publishing; that is your job.
 
@@ -67,6 +67,21 @@ votes. It only shows what you registered.
    via the `Live` variant, then `storybook-canvas unregister <id>` and delete
    the review file.
 
+## Authoring a Story Bar
+
+- Run `storybook-canvas bar-catalog` for the schema. Write a static array
+  under `parameters.review.bar`. Start with a `Bar` root and list each
+  child by ID. A story's array replaces the meta array. Use `bar: false`
+  to disable the bar for one story.
+- Bind controls to `args.<name>` or `settings.<key>` and actions to keys
+  exposed by the review runtime. Keep the most reviewed state switches first
+  and aim for 3–6 inline items. Put destructive actions in the menu with
+  `tone: "danger"` and a concrete confirmation prompt.
+- Publish, then run `storybook-canvas check <review-file>`. Fix diagnostics
+  for the named story and JSON path. “Bars not checked” indicates that
+  extraction was unavailable or skipped. Recheck with the service and its
+  browser available before handing off a declared bar.
+
 ## States and recovery
 
 `storybook-canvas list` / `show <id>` report each review's state; the Host
@@ -83,7 +98,7 @@ shows the same with a copyable note for you.
   another existing file. Changing `id` in a registered file is an error —
   register a new file instead.
 - Plain mode (no `/sbr-build.json`): rebuild the Storybook with the current
-  addon; device shims and the controls widget need the bridge.
+  addon; device shims and the Story Bar need the bridge.
 - The CLI talks to `/run/storybook-canvas/agent.sock`; if it cannot connect,
   the service is down — report that instead of retrying blindly.
 

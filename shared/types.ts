@@ -90,7 +90,7 @@ export interface NavigateTarget {
 }
 
 export type ServerEvent =
-  | { type: 'review-changed'; ids: string[] }
+  | { type: 'review-changed' | 'review_updated'; ids: string[] }
   | { type: 'navigate'; target: NavigateTarget; seq: number; at: number }
   | {
       type: 'snapshot-ready';

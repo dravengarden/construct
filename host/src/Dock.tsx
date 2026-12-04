@@ -19,7 +19,7 @@ const DEFAULT_SHADOW = 0.5;
 const KEY = 'sbr-dock';
 const MARGIN = 12;
 // 44 px touch targets on touch screens (Apple HIG), 36 px for a mouse.
-const HANDLE = profile().touch ? 44 : 36;
+const HANDLE = typeof window !== 'undefined' && profile().touch ? 44 : 36;
 const PAD = 4;
 const EASE = '260ms cubic-bezier(0.2, 0.8, 0.2, 1)';
 

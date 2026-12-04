@@ -1097,3 +1097,18 @@ is exhausted, and the shortest observed path for each error message.
 recorded findings. The command exits 1 for findings, 0 for a run without
 findings, and 2 if the sweep cannot run. A clean sweep covers the controls
 it reached within its viewport and action budget.
+
+## 34. Story Bar
+
+The [Story Bar contract](story-bar.md) supersedes the floating widget in
+§5.3 and §6. Focus and page views render the published story's declared
+controls in a separate capsule. The page dock also opens the Story panel.
+Bridged builds without a declaration use a default bar with the full editor
+in its panel.
+
+The service extracts static declarations into a versioned build cache,
+independently of canvas snapshots. The Host validates the extracted array
+again and enables controls when the bridge has reported matching build and
+story identities, applied values, and compatible targets. Agents validate
+published bars with `storybook-canvas check` and read the authoring schema
+with `storybook-canvas bar-catalog`.

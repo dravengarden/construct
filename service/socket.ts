@@ -8,7 +8,8 @@
 import fs from 'node:fs';
 import net from 'node:net';
 import { LIMITS } from '../shared/limits';
-import { isReviewId } from '../shared/reviewConfig';
+import { isReviewId, readReviewConfig } from '../shared/reviewConfig';
+import { fetchStorybookJson } from '../shared/storybookFetch';
 import type { ServerEvent } from '../shared/types';
 import { hostUrl, type NavigateTarget, type Shell } from '../shared/types';
 import { type PeerCred, peerCred } from './peercred';
@@ -49,6 +50,25 @@ export async function handleAgentRequest(deps: SocketDeps, actor: string, req: u
     return r.id;
   };
   switch (r.op) {
+    case 'bars': {
+      const config = readReviewConfig(JSON.stringify({ id: 'bar-check', title: 'Bar check', storybook: r.storybook }));
+      if (!('config' in config)) return fail('invalid', 'Storybook HTTPS origin required');
+      if (!registry.bars) return { ok: true, result: { checked: false } };
+      const origin = config.config.storybook;
+      try {
+        const manifest = (await fetchStorybookJson(origin, '/sbr-build.json')) as { buildId?: unknown } | null;
+        const buildId = manifest?.buildId;
+        if (typeof buildId !== 'string' || !/^[a-z0-9-]{1,64}$/.test(buildId))
+          return { ok: true, result: { checked: false } };
+        const bars = await registry.bars.check(origin, buildId);
+        return {
+          ok: true,
+          result: bars ? { checked: true, buildId, bars: bars.stories, truncated: bars.truncated } : { checked: false },
+        };
+      } catch {
+        return { ok: true, result: { checked: false } };
+      }
+    }
     case 'info':
       return { ok: true, result: { hostOrigin: deps.hostOrigin, actor } };
     case 'list':

@@ -48,7 +48,7 @@ let
     dontFixup = true;
     outputHashMode = "recursive";
     outputHashAlgo = "sha256";
-    outputHash = "sha256-Jo1r/vGWgF6QccpoI94sVC9vmzHcQja6Pv8URIkCAGo=";
+    outputHash = "sha256-96idViHdTo5YrZmUNZF15wIM0OC3Gsrz9Nplp6K+jTs=";
   };
 in
 stdenvNoCC.mkDerivation {

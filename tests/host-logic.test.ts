@@ -3,7 +3,7 @@ import { type BridgeEnv, HostBridge, type PortLike } from '../host/src/bridge';
 import { FALLBACK_DEVICES, geometryFor, resolveDevice } from '../host/src/devices';
 import { requestedHeight } from '../host/src/keyboard';
 import { parseView, serializeView, storyFrameUrl, viewSpec } from '../host/src/viewState';
-import { stepValue, widgetItems } from '../host/src/Widget';
+import { widgetItems } from '../host/src/Widget';
 
 function fakeEnv() {
   const ports: Array<PortLike & { sent: unknown[]; closed: boolean }> = [];
@@ -110,8 +110,8 @@ describe('view state and devices', () => {
   });
 });
 
-describe('widget', () => {
-  test('builds items from runtime schema and arg types and steps values', () => {
+describe('legacy Story panel', () => {
+  test('builds items from runtime schema and arg types', () => {
     const items = widgetItems(
       {
         settings: [{ key: 'runState', label: 'Run state', type: 'select', options: ['idle', 'running'] }],
@@ -124,10 +124,6 @@ describe('widget', () => {
       },
       { density: 'compact', n: 2 },
     );
-    expect(items.map((i) => i.id)).toEqual(['setting:runState', 'action:play', 'arg:density', 'arg:n', 'reload']);
-    expect(stepValue(items[0]!, 1)).toBe('running');
-    expect(stepValue(items[2]!, -1)).toBe('cozy');
-    expect(stepValue(items[3]!, 1)).toBe(2);
-    expect(stepValue(items[1]!, 1)).toBeUndefined();
+    expect(items.map((i) => i.id)).toEqual(['setting:runState', 'action:play', 'arg:density', 'arg:n']);
   });
 });

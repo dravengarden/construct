@@ -1,6 +1,6 @@
 # Story Bar: declarative, AI-writable story controls (design)
 
-Status: revised after design review (2026-12-04). Owner decisions: business
+Status: implemented in the Host, service, and CLI (2026-12-04). Owner decisions: business
 controls leave the Host chrome entirely; the bar travels with the published
 Storybook artifacts; rendering uses json-render (`@json-render/react` and
 `@json-render/core`, pinned `0.23.2`, the version Cowboy uses).

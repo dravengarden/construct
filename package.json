@@ -15,10 +15,13 @@
   "dependencies": {
     "@emotion/react": "^11.14.0",
     "@emotion/styled": "^11.14.1",
+    "@json-render/core": "0.23.2",
+    "@json-render/react": "0.23.2",
     "@mui/icons-material": "^7.3.11",
     "@mui/material": "^7.3.11",
     "react": "^19.3.0",
-    "react-dom": "^19.3.0"
+    "react-dom": "^19.3.0",
+    "zod": "4.3.6"
   },
   "devDependencies": {
     "@biomejs/biome": "^2.3.0",

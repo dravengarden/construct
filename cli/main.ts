@@ -15,6 +15,7 @@ import {
   readReviewConfig,
   resolveBoards,
 } from '../shared/reviewConfig';
+import { type BarResult, barCatalog } from '../shared/storyBar';
 import { FetchError, fetchStorybookJson } from '../shared/storybookFetch';
 import type { Board, ReviewDetail, ReviewSummary } from '../shared/types';
 
@@ -29,6 +30,7 @@ Review files are JSONC; see \`storybook-canvas example\`.
 
 Usage:
   storybook-canvas example                       print an annotated review file
+  storybook-canvas bar-catalog                   print the Story Bar authoring schema
   storybook-canvas check <file> [--offline]      validate a review file (and its boards/stories
                                                  against the Storybook unless --offline)
   storybook-canvas register <file>               register (or re-register) a review file by path
@@ -155,6 +157,7 @@ export interface CheckResult {
   config: ReviewConfig | null;
   errors: ConfigError[];
   boards: Board[];
+  buildId?: string;
   warnings: string[];
 }
 
@@ -215,7 +218,16 @@ export async function checkFile(file: string, offline: boolean): Promise<CheckRe
       );
     }
     const { boards, errors } = resolveBoards(config, index);
-    return { file: abs, ok: errors.length === 0, config, errors, boards, warnings };
+    const buildId = (manifest as { buildId?: unknown } | null)?.buildId;
+    return {
+      file: abs,
+      ok: errors.length === 0,
+      config,
+      errors,
+      boards,
+      warnings,
+      ...(typeof buildId === 'string' ? { buildId } : {}),
+    };
   } catch (e) {
     const msg = e instanceof FetchError ? e.message : String(e);
     return {
@@ -294,11 +306,36 @@ export async function runCli(argv: string[], io = { out: console.log, cwd: proce
       await new Promise(() => undefined);
       return 0;
     }
+    case 'bar-catalog':
+      io.out(barCatalog());
+      return 0;
     case 'check': {
       const file = positional[0];
       if (!file) throw new CliError('usage: storybook-canvas check <file> [--offline]', 2);
       const r = await checkFile(path.resolve(io.cwd, file), flags.has('offline'));
-      if (asJson) io.out(JSON.stringify(r, null, 2));
+      let barsChecked = false;
+      if (r.ok && r.config && r.buildId) {
+        try {
+          const result = (await agentRequest(sockPath, { op: 'bars', storybook: r.config.storybook })) as {
+            checked: boolean;
+            buildId?: string;
+            bars?: Record<string, BarResult>;
+            truncated?: boolean;
+          };
+          barsChecked = result.checked && result.buildId === r.buildId;
+          if (barsChecked) {
+            if (result.truncated)
+              r.errors.push({ path: 'storybook', message: 'Story Bar build payload exceeds 512 KiB' });
+            for (const [story, bar] of Object.entries(result.bars ?? {}))
+              if (bar.state === 'invalid') for (const message of bar.warnings) r.errors.push({ path: story, message });
+            r.ok = r.errors.length === 0;
+          }
+        } catch {
+          // The file/index check still succeeded when extraction is unavailable.
+        }
+      }
+      if (!barsChecked) r.warnings.push('bars not checked');
+      if (asJson) io.out(JSON.stringify({ ...r, barsChecked }, null, 2));
       else if (r.ok) {
         io.out(`ok: ${r.file} — review "${r.config?.id}"${r.boards.length ? `, ${r.boards.length} board(s)` : ''}`);
         for (const b of r.boards)

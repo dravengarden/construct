@@ -125,12 +125,16 @@ mid-drag. Respect stability over flourish: if an effect flickers, remove it.
 - **Dock** (`Dock.tsx`): standalone-page controls. Grip (drag to move, click
   to collapse into a 44 px handle), back to canvas, previous/next variant and
   variant menu, device (desktop reads "Desktop"; phones add rotate, shell,
-  keyboard), reload, controls, open the raw story, copy link, appearance, and
+  keyboard), reload, Story, open the raw story, copy link, appearance, and
   the opacity/shadow popover. Position is stored as fractions of free space so
   it survives resizes.
 - **Backdrop** (`Backdrop.tsx`): canvas fill + dots + spotlight + glow; used by
   full screen and phone/tablet pages; the canvas reuses its `DotLayers`.
-- **Controls widget**: app runtime state and story args; closed by default.
+- **Story Bar**: a distinct glass capsule in the top-bar centre. Compact
+  controls reflect the story's applied state. An anchored Story dropdown
+  exposes the full labeled editor, with dangerous actions at the bottom.
+  The page dock includes a Story button; on phones it opens a scrollable
+  panel sized to the visual viewport inside the safe areas.
 - **State notices**: review file missing/invalid/unreachable as an inline
   banner over the last good render, never a blank page.
 
@@ -139,8 +143,8 @@ mid-drag. Respect stability over flourish: if an effect flickers, remove it.
 | Mode | Layout |
 |---|---|
 | Canvas | Top-left: boards toggle + review title. Top-right: appearance. Left: boards panel. Bottom-right: zoom. Frames on the dotted canvas; the selected frame is live and interactive. |
-| Full screen (`mode=focus`) | Top-left: back, review title, variant pill. Top-right: device, (rotate, shell, keyboard), controls, new tab, appearance. Stage below the 64 px band on the backdrop with glow and caption. |
-| Standalone page (`mode=page`) | Desktop: the app fills the tab in review mode. Phone/tablet: emulated device on the backdrop. Controls live only in the dock. |
+| Full screen (`mode=focus`) | Top-left: back, review title, variant pill. Top-right: device, (rotate, shell, keyboard), new tab, appearance. Story Bar in the centre. Stage below the 64 px band on the backdrop with glow and caption. |
+| Standalone page (`mode=page`) | Desktop: the app fills the tab in review mode. Phone/tablet: emulated device on the backdrop. Story Bar at the top on desktop. The Story button in the dock opens the full editor. |
 
 ## 10. Do and don't
 

@@ -9,6 +9,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { LIMITS } from '../shared/limits';
 import type { ServerEvent } from '../shared/types';
+import { storyBarResult } from './bars';
 import type { ReviewRegistry } from './reviews';
 import type { SnapshotService } from './snapshots';
 import { acceptHostBatch, type Telemetry } from './telemetry';
@@ -214,6 +215,28 @@ export function createFetchHandler(deps: AppDeps): (req: Request) => Promise<Res
     const denied = checkApiRequest(req, deps.hostOrigin, deps.csrfToken);
     if (denied) return denied;
     const p = url.pathname;
+    const barMatch = /^\/api\/bars\/([a-z0-9-]{1,63})\/([a-z0-9-]{1,64})\/([^/]+)$/.exec(p);
+    if (req.method === 'GET' && barMatch) {
+      const [, review, build, encoded] = barMatch;
+      let story: string;
+      try {
+        story = decodeURIComponent(encoded!);
+      } catch {
+        return err(400, 'invalid', 'invalid story id');
+      }
+      const detail = registry.detail(review!);
+      if (
+        detail?.buildId !== build ||
+        !detail?.storybook ||
+        !detail.boards.some((board) => board.stories.some((s) => s.id === story))
+      )
+        return err(404, 'not_found', 'story build not found');
+      const results = registry.bars?.read(detail.storybook, build!);
+      if (!results) return err(404, 'not_found', 'bars not checked');
+      return Response.json(storyBarResult(results, story), {
+        headers: { 'Cache-Control': 'private, max-age=31536000, immutable' },
+      });
+    }
     if (req.method === 'GET' && p === '/api/events') return sse();
     if (req.method === 'POST' && p === '/api/telemetry') {
       // Browser reports: same CSRF gate as every API call, size-capped, rate-limited, validated.
@@ -259,7 +282,10 @@ export function createFetchHandler(deps: AppDeps): (req: Request) => Promise<Res
   const routeOf = (p: string): string =>
     p.startsWith('/api/snapshots/')
       ? '/api/snapshots/*'
-      : p.replace(/^\/api\/reviews\/[^/]+/, '/api/reviews/:id').replace(/^\/assets\/.*/, '/assets/*');
+      : p
+          .replace(/^\/api\/bars\/[^/]+\/[^/]+\/[^/]+/, '/api/bars/*')
+          .replace(/^\/api\/reviews\/[^/]+/, '/api/reviews/:id')
+          .replace(/^\/assets\/.*/, '/assets/*');
 
   const handle = async (req: Request): Promise<Response> => {
     if (inFlight >= LIMITS.maxConnections) return err(503, 'busy', 'too many concurrent requests');

@@ -16,6 +16,7 @@ import {
 } from '../shared/reviewConfig';
 import { FetchError, fetchStorybookJson } from '../shared/storybookFetch';
 import type { ManifestDevice, ReviewDetail, ReviewState, ReviewSummary, ServerEvent } from '../shared/types';
+import { type BarJobs, storyBarResult } from './bars';
 import type { ReviewRow, ReviewStore } from './store';
 
 export interface BuildInfo {
@@ -84,6 +85,7 @@ export class ReviewRegistry {
   private runtime = new Map<string, Runtime>();
   /** Devices stories declare, per Storybook build (filled by the service). */
   private declared = new Map<string, Record<string, string[]>>();
+  bars?: BarJobs;
   private chains = new Map<string, Promise<void>>();
 
   constructor(
@@ -149,15 +151,25 @@ export class ReviewRegistry {
     if (!row || row.unregistered_at !== null) return null;
     const good = this.lastGood(row);
     const declared = good ? this.declared.get(declaredKey(good.config.storybook, good.build.buildId)) : undefined;
-    const boards = (good?.boards ?? []).map((b) =>
-      declared
-        ? {
-            ...b,
-            // Devices from the review file win over the story's declaration.
-            stories: b.stories.map((s) => (s.devices || !declared[s.id] ? s : { ...s, devices: declared[s.id] })),
-          }
-        : b,
-    );
+    const bars = good?.build.buildId && this.bars ? this.bars.read(good.config.storybook, good.build.buildId) : null;
+    const boards: ReviewDetail['boards'] = (good?.boards ?? []).map((b) => ({
+      ...b,
+      stories: b.stories.map((s) => {
+        const result = bars ? storyBarResult(bars, s.id) : undefined;
+        return {
+          ...s,
+          devices: s.devices ?? declared?.[s.id],
+          ...(this.bars
+            ? {
+                bar: {
+                  state: result?.state ?? (bars || !good?.build.buildId ? 'absent' : 'pending'),
+                  ...(result?.state === 'invalid' ? { warnings: result.warnings } : {}),
+                },
+              }
+            : {}),
+        };
+      }),
+    }));
     return {
       ...this.summary(row),
       description: good?.config.description ?? null,

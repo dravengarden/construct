@@ -1,3 +1,4 @@
+import type { BarSummary } from './storyBar';
 /**
  * Review config files (JSONC). An agent writes one file per review anywhere it
  * likes and registers it by path; the file stays the single source of truth.
@@ -464,6 +465,7 @@ export interface IndexEntryLite {
 }
 
 export interface ResolvedVariant {
+  bar?: BarSummary;
   id: string;
   name: string;
   note?: string;

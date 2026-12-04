@@ -6,7 +6,11 @@ function csrf(): string {
 }
 
 /** Closed route label (review ids collapse). */
-const routeOf = (path: string) => path.split('?')[0]!.replace(/^\/api\/reviews\/[^/]+/, '/api/reviews/:id');
+const routeOf = (path: string) =>
+  path
+    .split('?')[0]!
+    .replace(/^\/api\/reviews\/[^/]+/, '/api/reviews/:id')
+    .replace(/^\/api\/bars\/.+/, '/api/bars/*');
 
 async function call<T>(path: string, init: RequestInit = {}): Promise<T> {
   let res: Response;
@@ -17,6 +21,7 @@ async function call<T>(path: string, init: RequestInit = {}): Promise<T> {
       headers: { 'Content-Type': 'application/json', 'X-SBR-CSRF': csrf(), ...(init.headers ?? {}) },
     });
   } catch (e) {
+    if (init.signal?.aborted) throw e;
     record('warning', 'host.api_unreachable', { route: routeOf(path) }, e instanceof Error ? e.message : String(e));
     throw e;
   }
@@ -36,6 +41,10 @@ async function call<T>(path: string, init: RequestInit = {}): Promise<T> {
 }
 
 export const api = {
+  bar: (review: string, build: string, story: string, signal: AbortSignal) =>
+    call<{ state: string; bar?: unknown }>(`/api/bars/${[review, build, story].map(encodeURIComponent).join('/')}`, {
+      signal,
+    }),
   reviews: (all = false) =>
     call<{ reviews: ReviewSummary[] }>(`/api/reviews${all ? '?all=1' : ''}`).then((r) => r.reviews),
   review: (id: string) =>
