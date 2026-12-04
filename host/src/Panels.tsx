@@ -1,4 +1,5 @@
-import { Box, Button, Chip, TextField, Tooltip, Typography } from '@mui/material';
+import CloseIcon from '@mui/icons-material/Close';
+import { Box, Button, Chip, IconButton, TextField, Tooltip, Typography } from '@mui/material';
 import { useEffect, useRef } from 'react';
 import type { Board, CommentContext, CommentTarget, FeedbackComment, FeedbackView } from '../../shared/types';
 import { tokens } from './tokens';
@@ -48,8 +49,10 @@ export function BoardsPanel({
         onClick={() => onPick(b)}
         title={b.importPath}
         sx={{
-          px: 1.5,
-          py: 0.5,
+          mx: 1,
+          px: 1.25,
+          py: 0.85,
+          borderRadius: '10px',
           cursor: 'pointer',
           display: 'flex',
           alignItems: 'center',
@@ -58,7 +61,7 @@ export function BoardsPanel({
           '&:hover': { bgcolor: b.key === boardKey ? tokens.selected : tokens.hover },
         }}
       >
-        <Typography noWrap sx={{ fontSize: 12, flex: 1 }}>
+        <Typography noWrap sx={{ fontSize: 13, flex: 1 }}>
           {b.title.replace(/^Drafts\//, '')}
         </Typography>
         <Typography sx={{ fontSize: 10, color: tokens.textMuted }}>{b.stories.length}</Typography>
@@ -67,17 +70,19 @@ export function BoardsPanel({
     );
   };
   return (
-    <Box sx={{ width: 240, flex: 'none', borderRight: `1px solid ${tokens.divider}`, overflowY: 'auto', py: 1 }}>
+    <Box sx={{ py: 1 }}>
       <Typography sx={{ px: 1.5, fontSize: 10, color: tokens.textMuted, textTransform: 'uppercase' }}>
         Drafts
       </Typography>
       {drafts.length ? (
         drafts.map(row)
       ) : (
-        <Typography sx={{ px: 1.5, fontSize: 11, color: tokens.textMuted }}>None</Typography>
+        <Typography sx={{ px: 2.25, fontSize: 12, color: tokens.textMuted }}>None</Typography>
       )}
-      <Typography sx={{ px: 1.5, pt: 1.5, fontSize: 10, color: tokens.textMuted, textTransform: 'uppercase' }}>
-        All files
+      <Typography
+        sx={{ px: 2.25, pt: 1.5, pb: 0.5, fontSize: 11, fontWeight: 600, color: tokens.textMuted, letterSpacing: 0.4 }}
+      >
+        All boards
       </Typography>
       {rest.map(row)}
     </Box>
@@ -105,6 +110,7 @@ export function CommentsPanel({
   onDiscard,
   onSelectVariant,
   onSelectComment,
+  onClose,
   saving,
   error,
 }: {
@@ -122,6 +128,7 @@ export function CommentsPanel({
   onDiscard: () => void;
   onSelectVariant: (storyId: string) => void;
   onSelectComment: (c: FeedbackComment) => void;
+  onClose?: () => void;
   saving: boolean;
   error: string | null;
 }) {
@@ -133,17 +140,18 @@ export function CommentsPanel({
   const comments = (feedback?.comments ?? []).filter((c) => !board || c.boardKey === board.key);
 
   return (
-    <Box
-      sx={{
-        width: 320,
-        flex: 'none',
-        borderLeft: `1px solid ${tokens.divider}`,
-        display: 'flex',
-        flexDirection: 'column',
-        minHeight: 0,
-      }}
-    >
-      <Box sx={{ p: 1.5, borderBottom: `1px solid ${tokens.divider}` }}>
+    <Box sx={{ flex: '1 1 auto', display: 'flex', flexDirection: 'column', minHeight: 0 }}>
+      <Box sx={{ p: 2, pr: onClose ? 5 : 2, borderBottom: `1px solid ${tokens.divider}`, position: 'relative' }}>
+        {onClose && (
+          <IconButton
+            size="small"
+            aria-label="Close"
+            onClick={onClose}
+            sx={{ position: 'absolute', top: 10, right: 10 }}
+          >
+            <CloseIcon sx={{ fontSize: 16 }} />
+          </IconButton>
+        )}
         {question && <Typography sx={{ fontSize: 13, fontWeight: 600, mb: 0.5 }}>{question}</Typography>}
         {summary && <Typography sx={{ fontSize: 12, color: tokens.textSecondary }}>{summary}</Typography>}
         {!question && !summary && (
@@ -225,10 +233,10 @@ export function CommentsPanel({
           </Box>
         </Box>
       )}
-      <Box sx={{ flex: 1, overflowY: 'auto', p: 1 }}>
+      <Box sx={{ flex: '1 1 auto', overflowY: 'auto', p: 1, minHeight: 0 }}>
         {comments.length === 0 && (
           <Typography sx={{ fontSize: 12, color: tokens.textMuted, p: 0.5 }}>
-            No open comments. c to comment, C to pin.
+            No comments yet. Use the comment button on a frame, or pin one in full screen.
           </Typography>
         )}
         {comments.map((c) => {

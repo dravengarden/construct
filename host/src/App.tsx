@@ -1,7 +1,13 @@
+import ArrowBackIcon from '@mui/icons-material/ArrowBack';
+import KeyboardIcon from '@mui/icons-material/KeyboardOutlined';
+import MenuIcon from '@mui/icons-material/Menu';
+import OpenInNewIcon from '@mui/icons-material/OpenInNew';
+import PushPinOutlinedIcon from '@mui/icons-material/PushPinOutlined';
+import ScreenRotationIcon from '@mui/icons-material/ScreenRotationOutlined';
+import TuneIcon from '@mui/icons-material/Tune';
 import {
   Alert,
   Box,
-  Button,
   Chip,
   Dialog,
   FormControlLabel,
@@ -15,7 +21,6 @@ import {
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { canvasShell } from '../../shared/canvas';
 import type { Json, RuntimeSchema, StoryToHost } from '../../shared/protocol';
-import { parseLeader } from '../../shared/protocol';
 import type {
   Board,
   FeedbackComment,
@@ -28,15 +33,17 @@ import type {
 } from '../../shared/types';
 import { api, subscribeEvents } from './api';
 import { browserEnv, HostBridge } from './bridge';
-import { Canvas, type CanvasCellRef, type CanvasHandle, cellKey, navigationOrder } from './Canvas';
+import { Canvas, type CanvasCellRef, type CanvasHandle, navigationOrder } from './Canvas';
+import { Glass, Pill, ThemePill, ZoomPill } from './Chrome';
 import { DeviceStage, type ScaleMode } from './DeviceStage';
 import { FALLBACK_DEVICES, geometryFor, KNOWN_LIMITS, resolveDevice } from './devices';
 import { defaultLayout, LAYOUTS, requestedHeight } from './keyboard';
 import { ListPicker } from './ListPicker';
+import { PageView } from './PageView';
 import { BoardsPanel, type CommentDraft, CommentsPanel, loadDraft, saveDraft } from './Panels';
 import { agentPrompt, ReviewStateBanner, ReviewStatePanel } from './ReviewState';
 import { tokens } from './tokens';
-import { parseView, serializeView, standaloneUrl, storyFrameUrl, type ViewState } from './viewState';
+import { parseView, serializeView, storyFrameUrl, type ViewState } from './viewState';
 import { Widget, type WidgetHandle, type WidgetItem, widgetItems } from './Widget';
 
 type Picker = null | 'rv' | 'device' | 'shell' | 'keyboard' | 'help';
@@ -61,13 +68,6 @@ const SHELL_LABEL: Record<Shell, string> = {
   native: 'Native shell',
 };
 
-function leaderLabel(raw: string): string {
-  const c = parseLeader(raw);
-  if (!c) return raw;
-  const key = c.code === 'Backquote' ? '`' : c.code.replace(/^Key|^Digit/, '');
-  return [c.ctrl && 'Ctrl', c.alt && 'Alt', c.shift && 'Shift', c.meta && 'Cmd', key].filter(Boolean).join('+');
-}
-
 function _timeAgo(iso: string): string {
   const t = Date.parse(iso);
   if (!Number.isFinite(t)) return '';
@@ -84,55 +84,6 @@ function isTypingTarget(el: EventTarget | null): boolean {
   return h.isContentEditable || h.tagName === 'INPUT' || h.tagName === 'TEXTAREA' || h.tagName === 'SELECT';
 }
 
-const CANVAS_HINTS: Array<[string, string]> = [
-  ['h j k l', 'move'],
-  ['] [', 'variant'],
-  ['} {', 'board'],
-  ['⏎', 'open'],
-  ['f', 'fit'],
-  ['+ − 1', 'zoom'],
-  ['w', 'review'],
-  ['x', 'copy feedback'],
-  ['?', 'help'],
-];
-
-const HINTS: Array<[string, string]> = [
-  ['] [', 'variant'],
-  ['} {', 'board'],
-  ['w', 'review'],
-  ['d r', 'device · rotate'],
-  ['e', 'shell'],
-  ['v V', 'keyboard'],
-  ['s S', 'controls'],
-  ['c C', 'comment · pin'],
-  ['x u', 'copy'],
-  ['R i ?', 'reload · app · help'],
-  ['Esc', 'canvas'],
-];
-
-const HELP: Array<[string, string]> = [
-  ['Canvas', ''],
-  ['h/l · j/k (arrows)', 'Previous / next frame · board row'],
-  ['] / [ · } / {', 'Next / previous variant · board'],
-  ['Enter / double-click', 'Open the frame (focus mode)'],
-  ['f · + / − · 1', 'Fit all · zoom · 100%'],
-  ['Drag / wheel · pinch or ⌘-wheel', 'Pan · zoom'],
-  ['Focus mode', ''],
-  ['Esc', 'Back to the canvas'],
-  ['] / [', 'Next / previous variant'],
-  ['} / {', 'Next / previous board'],
-  ['w', 'Review picker (j/k, l/Enter, Esc, /)'],
-  ['d · r · 1–9', 'Device picker · rotate · board devices'],
-  ['e', 'Shell picker'],
-  ['v / V', 'Keyboard toggle / settings'],
-  ['s / S', 'Toggle controls / focus controls (j/k, h/l, Enter, Esc)'],
-  ['c / C', 'Comment / pin to an element'],
-  ['x', 'Copy open feedback as Markdown'],
-  ['u', 'Copy standalone story URL'],
-  ['z', 'Fit / 100% scale'],
-  ['R · i · ?', 'Reload · focus app · help'],
-];
-
 export function App() {
   const [view, setView] = useState<ViewState>(() => parseView(location.search));
   const [reviews, setReviews] = useState<ReviewSummary[]>([]);
@@ -140,16 +91,15 @@ export function App() {
   const [feedback, setFeedback] = useState<FeedbackView | null>(null);
   const [frameNonce, setFrameNonce] = useState(0);
   const [picker, setPicker] = useState<Picker>(null);
-  const [scale, setScale] = useState<ScaleMode>('fit');
-  const [widgetVisible, setWidgetVisible] = useState(true);
+  const [scale, _setScale] = useState<ScaleMode>('fit');
+  const [widgetVisible, setWidgetVisible] = useState(false);
   const [toast, setToast] = useState<{ msg: string; severity: 'info' | 'error' | 'success' } | null>(null);
 
   // Bridge-reported state (only applied values are shown).
   const [ready, setReady] = useState(false);
   const [bridgeMissing, setBridgeMissing] = useState(false);
   const [readyBuildId, setReadyBuildId] = useState<string | null>(null);
-  const [leader, setLeader] = useState('Control+Backquote');
-  const [leaderPending, setLeaderPending] = useState(false);
+  const [_leader, setLeader] = useState('Control+Backquote');
   const [storyInfo, setStoryInfo] = useState<StoryInfo | null>(null);
   const [runtime, setRuntime] = useState<{ schema: RuntimeSchema | null; applied: Record<string, Json> }>({
     schema: null,
@@ -392,8 +342,7 @@ export function App() {
         setComposerOpen(true);
         break;
       case 'leader':
-        setLeaderPending(true);
-        rootRef.current?.focus();
+        // Shortcuts were removed; the leader chord is ignored.
         break;
     }
   };
@@ -540,18 +489,6 @@ export function App() {
     [notify],
   );
 
-  const moveVariant = (d: number) => {
-    if (!board || variantIndex < 0) return;
-    const next = board.stories[(variantIndex + d + board.stories.length) % board.stories.length];
-    if (next) patchView({ story: next.id });
-  };
-  const moveBoard = (d: number) => {
-    if (!rv?.boards.length) return;
-    const i = rv.boards.findIndex((b) => b.key === board?.key);
-    const next = rv.boards[(i + d + rv.boards.length) % rv.boards.length]!;
-    patchView({ board: next.key, story: next.stories[0]?.id ?? null });
-  };
-
   const selectComment = (c: FeedbackComment) => {
     if (c.boardKey !== board?.key || c.storyId !== storyId) {
       patchView({ board: c.boardKey, story: c.storyId });
@@ -561,15 +498,43 @@ export function App() {
   };
 
   // ---- Canvas -------------------------------------------------------------
+  const [selectedOn, setSelectedOn] = useState(true);
   const canvasSel: CanvasCellRef | null =
-    board && storyId ? { boardKey: board.key, storyId, device: view.device } : null;
+    selectedOn && board && storyId ? { boardKey: board.key, storyId, device: view.device } : null;
+  const [zoom, setZoom] = useState(1);
+  const [boardsOpen, setBoardsOpen] = useState(() => localStorage.getItem('sbr-boards-open') !== '0');
+  useEffect(() => localStorage.setItem('sbr-boards-open', boardsOpen ? '1' : '0'), [boardsOpen]);
+  const openNewTab = useCallback(
+    (c: CanvasCellRef) => {
+      const kind = resolveDevice(c.device, devices)?.kind;
+      const url = serializeView({
+        ...view,
+        mode: 'page',
+        board: c.boardKey,
+        story: c.storyId,
+        device: c.device,
+        orientation: 'portrait',
+        shell: canvasShell(kind),
+      });
+      window.open(`/${url}`, '_blank', 'noopener');
+    },
+    [view, devices],
+  );
   const order = useMemo(() => (rv ? navigationOrder(rv, devices) : []), [rv, devices]);
   const selectCell = useCallback(
     (c: CanvasCellRef, reveal = false) => {
-      patchView({ board: c.boardKey, story: c.storyId, device: c.device });
+      setSelectedOn(true);
+      const kind = resolveDevice(c.device, devices)?.kind;
+      patchView({
+        board: c.boardKey,
+        story: c.storyId,
+        device: c.device,
+        orientation: 'portrait',
+        shell: canvasShell(kind),
+      });
       if (reveal) canvasRef.current?.reveal(c);
     },
-    [patchView],
+    [patchView, devices],
   );
   const openCell = useCallback(
     (c: CanvasCellRef) => {
@@ -590,189 +555,17 @@ export function App() {
     const sel = canvasSel;
     if (sel) setTimeout(() => canvasRef.current?.reveal(sel), 50);
   };
-  const canvasKey = (k: string): boolean => {
-    const cur = canvasSel ? order.findIndex((c) => cellKey(c) === cellKey(canvasSel)) : -1;
-    const at = (i: number) => {
-      const c = order[Math.max(0, Math.min(order.length - 1, i))];
-      if (c) selectCell(c, true);
-    };
-    const jumpBoard = (d: number) => {
-      const keys = [...new Set(order.map((c) => c.boardKey))];
-      const bi = keys.indexOf(canvasSel?.boardKey ?? '');
-      const next = keys[(bi + d + keys.length) % keys.length];
-      const c = order.find((x) => x.boardKey === next);
-      if (c) selectCell(c, true);
-    };
-    const jumpVariant = (d: number) => {
-      if (!canvasSel) return at(0);
-      const same = order.filter((c) => c.boardKey === canvasSel.boardKey && c.device === canvasSel.device);
-      const i = same.findIndex((c) => c.storyId === canvasSel.storyId);
-      const c = same[(i + d + same.length) % same.length];
-      if (c) selectCell(c, true);
-    };
-    switch (k) {
-      case 'h':
-      case 'ArrowLeft':
-        at(cur - 1);
-        return true;
-      case 'l':
-      case 'ArrowRight':
-        at(cur + 1);
-        return true;
-      case 'j':
-      case 'ArrowDown':
-      case '}':
-        jumpBoard(1);
-        return true;
-      case 'k':
-      case 'ArrowUp':
-      case '{':
-        jumpBoard(-1);
-        return true;
-      case ']':
-        jumpVariant(1);
-        return true;
-      case '[':
-        jumpVariant(-1);
-        return true;
-      case 'Enter':
-      case 'o':
-        if (canvasSel) openCell(canvasSel);
-        return true;
-      case 'f':
-      case '0':
-        canvasRef.current?.fit();
-        return true;
-      case '=':
-      case '+':
-        canvasRef.current?.zoomBy(1.25);
-        return true;
-      case '-':
-        canvasRef.current?.zoomBy(0.8);
-        return true;
-      case '1':
-        canvasRef.current?.actualSize();
-        return true;
-      // Focus-only commands do nothing on the canvas.
-      case 'd':
-      case 'r':
-      case 'e':
-      case 'v':
-      case 'V':
-      case 's':
-      case 'S':
-      case 'c':
-      case 'C':
-      case 'R':
-      case 'i':
-      case 'z':
-      case 'u':
-        return true;
-      default:
-        return false;
-    }
-  };
-
   // ---- Keyboard -----------------------------------------------------------
   const keyHandler = useRef<(e: KeyboardEvent) => void>(() => undefined);
   keyHandler.current = (e: KeyboardEvent) => {
-    if (picker || isTypingTarget(e.target)) return;
-    if (e.metaKey || (e.ctrlKey && e.key !== '`') || e.altKey) return;
-    const k = e.key;
-    if (view.mode === 'canvas' && canvasKey(k)) {
-      e.preventDefault();
-      setLeaderPending(false);
-      return;
-    }
-    let handled = true;
-    switch (k) {
-      case ']':
-        moveVariant(1);
-        break;
-      case '[':
-        moveVariant(-1);
-        break;
-      case '}':
-        moveBoard(1);
-        break;
-      case '{':
-        moveBoard(-1);
-        break;
-      case 'w':
-        setPicker('rv');
-        break;
-      case 'd':
-        setPicker('device');
-        break;
-      case 'r':
-        patchView({ orientation: view.orientation === 'portrait' ? 'landscape' : 'portrait' });
-        break;
-      case 'e':
-        setPicker('shell');
-        break;
-      case 'v':
-        patchView({ kb: view.kb === 'pinned' ? 'auto' : 'pinned' });
-        break;
-      case 'V':
-        setPicker('keyboard');
-        break;
-      case 's':
-        setWidgetVisible((x) => !x);
-        break;
-      case 'S':
-        setWidgetVisible(true);
-        setTimeout(() => widgetRef.current?.focus(), 0);
-        break;
-      case 'c':
-        startComment(false);
-        break;
-      case 'C':
-        startComment(true);
-        break;
-      case 'x':
-        if (rv && board) {
-          void api.feedbackMarkdown(rv.id, board.key).then(
-            (md) => copy(md, 'feedback Markdown'),
-            (err: Error) => notify(err.message, 'error'),
-          );
-        }
-        break;
-      case 'u':
-        if (rv?.storybook && storyId) void copy(standaloneUrl(rv.storybook, storyId), 'standalone URL');
-        break;
-      case 'R':
-        reload();
-        break;
-      case 'i':
-        // After the leader the frame is inert until this render settles.
-        setTimeout(() => {
-          iframeRef.current?.focus();
-          iframeRef.current?.contentWindow?.focus();
-        }, 0);
-        break;
-      case 'z':
-        setScale((s) => (s === 'fit' ? 'actual' : 'fit'));
-        break;
-      case '?':
-        setPicker('help');
-        break;
-      case 'Escape':
-        if (draft?.pickId) {
-          bridge.send({ type: 'pick-cancel' });
-          setDraft((d) => (d ? { ...d, pickId: null } : d));
-        } else if (view.mode === 'focus') backToCanvas();
-        else handled = false;
-        break;
-      default: {
-        const n = Number(k);
-        const boardDevices = storyInfo?.review?.devices ?? [];
-        if (n >= 1 && n <= 9 && boardDevices[n - 1]) patchView({ device: boardDevices[n - 1]! });
-        else handled = false;
-      }
-    }
-    if (handled) e.preventDefault();
-    // The leader covers exactly one key, handled or not.
-    setLeaderPending(false);
+    // No shortcuts beyond Esc: cancel a pin, or leave full screen.
+    if (picker || isTypingTarget(e.target) || e.key !== 'Escape') return;
+    if (draft?.pickId) {
+      bridge.send({ type: 'pick-cancel' });
+      setDraft((d) => (d ? { ...d, pickId: null } : d));
+    } else if (view.mode === 'focus') backToCanvas();
+    else return;
+    e.preventDefault();
   };
   useEffect(() => {
     const fn = (e: KeyboardEvent) => keyHandler.current(e);
@@ -860,7 +653,7 @@ export function App() {
 
   // While Host UI owns the keyboard the frame is inert, and focus that is
   // still inside it is pulled back so the app cannot keep receiving keys.
-  const frameInert = picker !== null || customOpen || leaderPending || (composerOpen && !draft?.pickId);
+  const frameInert = picker !== null || customOpen || (composerOpen && !draft?.pickId);
   useEffect(() => {
     if (!frameInert) return;
     // Chrome lets a child document re-focus an inert frame (apps that keep a
@@ -882,124 +675,92 @@ export function App() {
   }, [frameInert, composerOpen]);
   const [custom, setCustom] = useState('custom:1024x768:tablet');
 
+  if (view.mode === 'page') return <PageView review={rv} view={view} devices={devices} />;
+
+  const inCanvas = view.mode === 'canvas';
+  const showComments = Boolean(composerOpen || draft || !inCanvas || canvasSel);
+  const commentsPanel = (
+    <CommentsPanel
+      board={board}
+      storyId={storyId}
+      feedback={feedback}
+      question={storyInfo?.review?.question ?? board?.question ?? null}
+      summary={storyInfo?.review?.summary ?? null}
+      draft={draft}
+      composerOpen={composerOpen}
+      pinning={Boolean(draft?.pickId)}
+      onDraftChange={(body) => setDraft((d) => (d ? { ...d, body } : d))}
+      onSave={() => void saveComment()}
+      onCloseComposer={() => {
+        setComposerOpen(false);
+        rootRef.current?.focus();
+      }}
+      onDiscard={() => {
+        if (draft?.pickId) bridge.send({ type: 'pick-cancel' });
+        setDraft(null);
+        setComposerOpen(false);
+        setSaveError(null);
+        rootRef.current?.focus();
+      }}
+      onSelectVariant={(sid) => {
+        if (inCanvas && board) {
+          const c = { boardKey: board.key, storyId: sid, device: view.device };
+          selectCell(c, true);
+        } else patchView({ story: sid });
+      }}
+      onSelectComment={selectComment}
+      onClose={inCanvas ? () => setSelectedOn(false) : undefined}
+      saving={saving}
+      error={saveError}
+    />
+  );
+
   return (
     <Box
       ref={rootRef}
       tabIndex={-1}
-      sx={{ height: '100vh', display: 'flex', flexDirection: 'column', outline: 'none', bgcolor: tokens.canvas }}
+      data-bridge={ready ? 'ready' : bridgeMissing ? 'plain' : 'connecting'}
+      sx={{
+        position: 'fixed',
+        inset: 0,
+        outline: 'none',
+        bgcolor: tokens.canvas,
+        color: tokens.text,
+        overflow: 'hidden',
+      }}
     >
-      {/* Top bar */}
-      <Box
-        sx={{
-          display: 'flex',
-          alignItems: 'center',
-          gap: 1,
-          px: 1.5,
-          height: 44,
-          flex: 'none',
-          borderBottom: `1px solid ${tokens.divider}`,
-          fontSize: 12,
-        }}
-      >
-        <Button size="small" onClick={() => setPicker('rv')} sx={{ textTransform: 'none', minWidth: 0 }}>
-          {rv ? (
-            <span>
-              <b>{rv.title}</b>
-              {rv.state !== 'ok' ? ` · ${STATE_LABEL[rv.state]}` : ''}
-              {rv.buildId
-                ? ` · ${(readyBuildId && readyBuildId !== rv.buildId ? '⟳ ' : '') + rv.buildId.slice(-10)}`
-                : ''}
-            </span>
-          ) : (
-            'Choose a review (w)'
-          )}
-        </Button>
-        <Typography sx={{ color: tokens.textMuted }}>│</Typography>
-        <Typography noWrap sx={{ fontSize: 12, maxWidth: 260 }}>
-          {board?.title ?? '—'}
-        </Typography>
-        <Typography sx={{ color: tokens.textMuted }}>│</Typography>
-        <Button size="small" onClick={() => moveVariant(-1)} sx={{ minWidth: 24 }}>
-          ◀
-        </Button>
-        <Typography noWrap sx={{ fontSize: 12, maxWidth: 280 }}>
-          {board && variantIndex >= 0
-            ? `${variantIndex + 1}/${board.stories.length} ${board.stories[variantIndex]!.name}`
-            : '—'}
-        </Typography>
-        <Button size="small" onClick={() => moveVariant(1)} sx={{ minWidth: 24 }}>
-          ▶
-        </Button>
-        <Box sx={{ flex: 1 }} />
-        <Button
-          size="small"
-          variant={view.mode === 'canvas' ? 'contained' : 'text'}
-          onClick={() => (view.mode === 'canvas' ? canvasSel && openCell(canvasSel) : backToCanvas())}
-          sx={{ textTransform: 'none' }}
-        >
-          {view.mode === 'canvas' ? 'Canvas' : '← Canvas (Esc)'}
-        </Button>
-        {view.mode === 'focus' && (
-          <>
-            <Button size="small" onClick={() => setPicker('device')} sx={{ textTransform: 'none' }}>
-              {device.name}
-              {view.orientation === 'landscape' ? ' ⟲' : ''}
-            </Button>
-            <Button size="small" onClick={() => setPicker('shell')} sx={{ textTransform: 'none' }}>
-              {view.shell}
-            </Button>
-            <Button
-              size="small"
-              onClick={() => setPicker('keyboard')}
-              sx={{ textTransform: 'none', color: kbVisible ? tokens.primary : undefined }}
-            >
-              ⌨ {view.kb}
-            </Button>
-          </>
-        )}
-        <Box
-          title={ready ? 'Bridge connected' : bridgeMissing ? 'Plain mode' : 'Connecting'}
-          sx={{
-            width: 8,
-            height: 8,
-            borderRadius: '50%',
-            bgcolor: ready ? tokens.up : bridgeMissing ? tokens.warn : tokens.textMuted,
-          }}
-        />
-      </Box>
-
-      {/* Main */}
-      <Box sx={{ flex: 1, display: 'flex', minHeight: 0 }}>
-        <BoardsPanel
-          boards={rv?.boards ?? []}
-          boardKey={board?.key ?? null}
-          openByBoard={openByBoard}
-          onPick={(b) => {
-            if (view.mode === 'canvas') {
-              const c = order.find((x) => x.boardKey === b.key);
-              if (c) patchView({ board: c.boardKey, story: c.storyId, device: c.device });
-              canvasRef.current?.revealBoard(b.key);
-            } else patchView({ board: b.key, story: b.stories[0]?.id ?? null });
-          }}
-        />
-        {stateActions && rv && rv.state !== 'ok' && rv.state !== 'loading' && rv.boards.length === 0 ? (
+      {stateActions && rv && rv.state !== 'ok' && rv.state !== 'loading' && rv.boards.length === 0 ? (
+        <Box sx={{ position: 'absolute', inset: 0, display: 'flex' }}>
           <ReviewStatePanel {...stateActions} />
-        ) : view.mode === 'canvas' && rv ? (
-          <Box sx={{ flex: 1, minWidth: 0, display: 'flex', position: 'relative' }}>
-            {stateBanner}
-            <Canvas
-              key={rv.id}
-              ref={canvasRef}
-              review={rv}
-              devices={devices}
-              feedback={feedback}
-              selected={canvasSel}
-              snapshotVersion={snapshotVersion}
-              onSelect={(c) => selectCell(c)}
-              onOpen={openCell}
-            />
-          </Box>
-        ) : (
+        </Box>
+      ) : inCanvas && rv ? (
+        <>
+          <Canvas
+            key={rv.id}
+            ref={canvasRef}
+            review={rv}
+            devices={devices}
+            feedback={feedback}
+            selected={canvasSel}
+            snapshotVersion={snapshotVersion}
+            insetLeft={boardsOpen ? 300 : 0}
+            onSelect={(c) => (c ? selectCell(c) : setSelectedOn(false))}
+            onFullscreen={openCell}
+            onNewTab={openNewTab}
+            onComment={(c) => {
+              selectCell(c);
+              setTimeout(() => startComment(false), 0);
+            }}
+            onZoom={setZoom}
+          />
+          {stateBanner && (
+            <Box sx={{ position: 'absolute', top: 64, left: boardsOpen ? 300 : 16, right: 352, zIndex: 8 }}>
+              {stateBanner}
+            </Box>
+          )}
+        </>
+      ) : !inCanvas ? (
+        <Box sx={{ position: 'absolute', inset: 0, display: 'flex', pr: '352px' }}>
           <DeviceStage
             frameUrl={frameUrl}
             frameKey={frameKey}
@@ -1021,61 +782,140 @@ export function App() {
             banner={banner}
             inert={frameInert}
           />
+        </Box>
+      ) : null}
+
+      {/* Top left: boards toggle / back, review title */}
+      <Box sx={{ position: 'absolute', top: 16, left: 16, display: 'flex', gap: 1, alignItems: 'center', zIndex: 10 }}>
+        {inCanvas ? (
+          <Pill
+            title={boardsOpen ? 'Hide boards' : 'Show boards'}
+            onClick={() => setBoardsOpen((o) => !o)}
+            sx={{ px: 1 }}
+          >
+            <MenuIcon sx={{ fontSize: 18 }} />
+          </Pill>
+        ) : (
+          <Pill title="Back to the canvas (Esc)" onClick={backToCanvas} sx={{ px: 1 }}>
+            <ArrowBackIcon sx={{ fontSize: 18 }} />
+          </Pill>
         )}
-        <CommentsPanel
-          board={board}
-          storyId={storyId}
-          feedback={feedback}
-          question={storyInfo?.review?.question ?? board?.question ?? null}
-          summary={storyInfo?.review?.summary ?? null}
-          draft={draft}
-          composerOpen={composerOpen}
-          pinning={Boolean(draft?.pickId)}
-          onDraftChange={(body) => setDraft((d) => (d ? { ...d, body } : d))}
-          onSave={() => void saveComment()}
-          onCloseComposer={() => {
-            setComposerOpen(false);
-            rootRef.current?.focus();
-          }}
-          onDiscard={() => {
-            if (draft?.pickId) bridge.send({ type: 'pick-cancel' });
-            setDraft(null);
-            setComposerOpen(false);
-            setSaveError(null);
-            rootRef.current?.focus();
-          }}
-          onSelectVariant={(sid) => patchView({ story: sid })}
-          onSelectComment={selectComment}
-          saving={saving}
-          error={saveError}
-        />
+        <Pill onClick={() => setPicker('rv')} title="Switch review">
+          <Typography noWrap sx={{ fontSize: 13.5, fontWeight: 600, maxWidth: 360 }}>
+            {rv?.title ?? 'Choose a review'}
+          </Typography>
+          {rv && rv.state !== 'ok' && (
+            <Box sx={{ fontSize: 11, px: 0.75, borderRadius: 8, bgcolor: tokens.warn, color: '#000' }}>
+              {STATE_LABEL[rv.state]}
+            </Box>
+          )}
+        </Pill>
+        {!inCanvas && board && variantIndex >= 0 && (
+          <Typography noWrap sx={{ fontSize: 13, color: tokens.textSecondary, maxWidth: 360 }}>
+            {board.stories[variantIndex]!.name}
+          </Typography>
+        )}
       </Box>
 
-      {/* Key hints */}
-      <Box
-        sx={{
-          display: 'flex',
-          gap: 2,
-          px: 1.5,
-          height: 26,
-          alignItems: 'center',
-          flex: 'none',
-          borderTop: `1px solid ${tokens.divider}`,
-          color: tokens.textMuted,
-          fontSize: 11,
-          overflow: 'hidden',
-          whiteSpace: 'nowrap',
-        }}
-      >
-        <span style={{ color: leaderPending ? tokens.primary : undefined }}>
-          {leaderPending ? 'Leader — next key goes to Review' : `In app: ${leaderLabel(leader)} then key`}
-        </span>
-        {(view.mode === 'canvas' ? CANVAS_HINTS : HINTS).map(([key, label]) => (
-          <span key={key}>
-            <b style={{ color: tokens.textSecondary, fontFamily: tokens.mono }}>{key}</b> {label}
-          </span>
-        ))}
+      {/* Top right: full-screen controls, appearance */}
+      <Box sx={{ position: 'absolute', top: 16, right: 16, display: 'flex', gap: 1, alignItems: 'center', zIndex: 10 }}>
+        {!inCanvas && (
+          <>
+            <Pill title="Device" onClick={() => setPicker('device')}>
+              {device.name}
+              {view.orientation === 'landscape' ? ' · landscape' : ''}
+            </Pill>
+            {device.kind !== 'desktop' && (
+              <>
+                <Pill
+                  title="Rotate"
+                  onClick={() => patchView({ orientation: view.orientation === 'portrait' ? 'landscape' : 'portrait' })}
+                  sx={{ px: 1 }}
+                >
+                  <ScreenRotationIcon sx={{ fontSize: 18 }} />
+                </Pill>
+                <Pill title="Shell" onClick={() => setPicker('shell')}>
+                  {SHELL_LABEL[view.shell]}
+                </Pill>
+                <Pill title="Software keyboard" active={kbVisible} onClick={() => setPicker('keyboard')} sx={{ px: 1 }}>
+                  <KeyboardIcon sx={{ fontSize: 18 }} />
+                </Pill>
+              </>
+            )}
+            <Pill title="Controls" active={widgetVisible} onClick={() => setWidgetVisible((x) => !x)} sx={{ px: 1 }}>
+              <TuneIcon sx={{ fontSize: 18 }} />
+            </Pill>
+            <Pill title="Pin a comment to an element" onClick={() => startComment(true)} sx={{ px: 1 }}>
+              <PushPinOutlinedIcon sx={{ fontSize: 18 }} />
+            </Pill>
+            {canvasSel && (
+              <Pill title="Open in a new tab" onClick={() => openNewTab(canvasSel)} sx={{ px: 1 }}>
+                <OpenInNewIcon sx={{ fontSize: 18 }} />
+              </Pill>
+            )}
+          </>
+        )}
+        <ThemePill />
       </Box>
+
+      {/* Left: boards */}
+      {inCanvas && boardsOpen && rv && (
+        <Glass
+          sx={{
+            position: 'absolute',
+            top: 64,
+            left: 16,
+            maxHeight: 'calc(100% - 80px)',
+            width: 268,
+            overflowY: 'auto',
+            zIndex: 9,
+          }}
+        >
+          <BoardsPanel
+            boards={rv.boards}
+            boardKey={board?.key ?? null}
+            openByBoard={openByBoard}
+            onPick={(b) => {
+              const c = order.find((x) => x.boardKey === b.key);
+              if (c) selectCell(c);
+              canvasRef.current?.revealBoard(b.key);
+            }}
+          />
+        </Glass>
+      )}
+
+      {/* Right: comments for the selection */}
+      {showComments && rv && (
+        <Glass
+          sx={{
+            position: 'absolute',
+            top: 64,
+            right: 16,
+            ...(inCanvas ? { maxHeight: 'calc(100% - 132px)' } : { bottom: 16 }),
+            width: 320,
+            zIndex: 9,
+            display: 'flex',
+            flexDirection: 'column',
+            overflow: 'hidden',
+          }}
+        >
+          {commentsPanel}
+        </Glass>
+      )}
+
+      {/* Bottom right: zoom */}
+      {inCanvas && rv && (
+        <Box sx={{ position: 'absolute', right: 16, bottom: 16, zIndex: 10 }}>
+          <ZoomPill
+            zoom={zoom}
+            onZoomIn={() => canvasRef.current?.zoomBy(1.25)}
+            onZoomOut={() => canvasRef.current?.zoomBy(0.8)}
+            onActual={() => canvasRef.current?.actualSize()}
+            onFit={() => canvasRef.current?.fit()}
+            onSelection={canvasSel ? () => canvasRef.current?.zoomToSelection() : null}
+          />
+        </Box>
+      )}
 
       <Widget
         ref={widgetRef}
@@ -1180,21 +1020,6 @@ export function App() {
             Requested {kbHeight}px; applied overlap {appliedOverlap}px (
             {view.shell === 'native' ? 'native shells resize the web view' : 'capped by the project detection ratio'}).
           </Typography>
-        </Box>
-      </Dialog>
-      <Dialog open={picker === 'help'} onClose={() => setPicker(null)}>
-        <Box sx={{ p: 2, width: 440 }}>
-          <Typography variant="subtitle2" sx={{ mb: 1 }}>
-            Keys (inside the app press {leaderLabel(leader)} first)
-          </Typography>
-          {HELP.map(([key, label]) => (
-            <Box key={key} sx={{ display: 'flex', gap: 2, py: 0.25 }}>
-              <Typography sx={{ width: 110, fontFamily: tokens.mono, fontSize: 12, color: tokens.primary }}>
-                {key}
-              </Typography>
-              <Typography sx={{ fontSize: 12 }}>{label}</Typography>
-            </Box>
-          ))}
         </Box>
       </Dialog>
       <Snackbar

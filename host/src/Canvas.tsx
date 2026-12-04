@@ -4,6 +4,9 @@
  * variant, one frame per device. Frames near the middle of the viewport (and
  * large enough to use) run the real app; all others show a snapshot.
  */
+import DesktopMacOutlinedIcon from '@mui/icons-material/DesktopMacOutlined';
+import PhoneIphoneOutlinedIcon from '@mui/icons-material/PhoneIphoneOutlined';
+import TabletMacOutlinedIcon from '@mui/icons-material/TabletMacOutlined';
 import { Box, Typography } from '@mui/material';
 import {
   forwardRef,
@@ -17,6 +20,7 @@ import {
 } from 'react';
 import { boardDevices, canvasShell, snapshotName } from '../../shared/canvas';
 import type { Board, FeedbackView, ManifestDevice, ReviewDetail } from '../../shared/types';
+import { FrameToolbar } from './Chrome';
 import { geometryFor, resolveDevice } from './devices';
 import { tokens } from './tokens';
 import { storyFrameUrl } from './viewState';
@@ -123,6 +127,7 @@ export interface CanvasHandle {
   fit(): void;
   zoomBy(factor: number): void;
   actualSize(): void;
+  zoomToSelection(): void;
   reveal(cell: CanvasCellRef, zoomIn?: boolean): void;
   revealBoard(boardKey: string): void;
 }
@@ -139,21 +144,46 @@ interface Props {
   feedback: FeedbackView | null;
   selected: CanvasCellRef | null;
   snapshotVersion: Record<string, number>;
-  onSelect: (c: CanvasCellRef) => void;
-  onOpen: (c: CanvasCellRef) => void;
+  /** Space reserved by floating panels on the left (px), so fits avoid them. */
+  insetLeft: number;
+  onSelect: (c: CanvasCellRef | null) => void;
+  onFullscreen: (c: CanvasCellRef) => void;
+  onNewTab: (c: CanvasCellRef) => void;
+  onComment: (c: CanvasCellRef) => void;
+  onZoom: (z: number) => void;
+}
+
+function DeviceIcon({ kind }: { kind: ManifestDevice['kind'] }) {
+  const sx = { fontSize: 14, color: tokens.textMuted };
+  if (kind === 'desktop') return <DesktopMacOutlinedIcon sx={sx} />;
+  if (kind === 'tablet') return <TabletMacOutlinedIcon sx={sx} />;
+  return <PhoneIphoneOutlinedIcon sx={sx} />;
 }
 
 export const Canvas = forwardRef<CanvasHandle, Props>(function Canvas(
-  { review, devices, feedback, selected, snapshotVersion, onSelect, onOpen },
+  {
+    review,
+    devices,
+    feedback,
+    selected,
+    snapshotVersion,
+    insetLeft,
+    onSelect,
+    onFullscreen,
+    onNewTab,
+    onComment,
+    onZoom,
+  },
   ref,
 ) {
   const hostRef = useRef<HTMLDivElement>(null);
+  const spotRef = useRef<HTMLDivElement>(null);
   const [size, setSize] = useState({ w: 1200, h: 800 });
   const camKey = `sbr-camera:${review.id}`;
   const [cam, setCam] = useState<Camera>(() => {
     try {
       const c = JSON.parse(localStorage.getItem(camKey) ?? '') as Camera;
-      if (Number.isFinite(c.x) && Number.isFinite(c.z)) return c;
+      if (Number.isFinite(c.x) && Number.isFinite(c.z) && c.z > 0) return c;
     } catch {
       /* default */
     }
@@ -171,68 +201,80 @@ export const Canvas = forwardRef<CanvasHandle, Props>(function Canvas(
   }, []);
 
   useEffect(() => {
-    if (cam.z > 0) localStorage.setItem(camKey, JSON.stringify(cam));
-  }, [cam, camKey]);
+    if (cam.z > 0) {
+      localStorage.setItem(camKey, JSON.stringify(cam));
+      onZoom(cam.z);
+    }
+  }, [cam, camKey, onZoom]);
 
-  const fit = useCallback(() => {
-    const z = Math.min(1, (size.w - 40) / layout.width, (size.h - 40) / layout.height);
-    setCam({ z, x: (size.w - layout.width * z) / 2, y: Math.max(20, (size.h - layout.height * z) / 2) });
-  }, [size, layout]);
+  // Usable area: the viewport minus the floating panels on the left.
+  const area = { x: insetLeft, w: Math.max(200, size.w - insetLeft) };
 
-  // First view of a review: the first board at a readable size (its row
-  // height fills the view); wide rows continue to the right. `f` fits all.
+  const fitBox = useCallback(
+    (x: number, y: number, w: number, h: number, maxZ = 1, minZ = 0.02) => {
+      const z = Math.max(minZ, Math.min(maxZ, (area.w - 96) / w, (size.h - 160) / h));
+      setCam({ z, x: area.x + (area.w - w * z) / 2 - x * z, y: (size.h - h * z) / 2 - y * z + 20 });
+    },
+    [area.w, area.x, size.h],
+  );
+
+  const fit = useCallback(() => fitBox(0, PAD + 200, layout.width, layout.height - PAD - 200), [fitBox, layout]);
+
+  // First view: the first board, whole if frames stay usable (≥ 30 %).
   const firstView = useCallback(() => {
     const r = layout.rows[0];
     if (!r) return fit();
     const cells = layout.cells.filter((x) => x.boardKey === r.boardKey);
-    const bottom = Math.max(...cells.map((x) => x.y + x.h));
+    const top = Math.min(...cells.map((x) => x.y));
     const right = Math.max(...cells.map((x) => x.x + x.w));
-    // Fit the whole first board when that keeps frames usable (≥ 30 %).
-    const top = cells.length ? Math.min(...cells.map((x) => x.y)) : r.y;
-    const z = Math.min(1, (size.h - 140) / (bottom - top), Math.max(0.3, (size.w - 80) / (right - r.x)));
-    setCam({ z, x: 40 - r.x * z, y: 90 - top * z });
-  }, [layout, size, fit]);
+    const bottom = Math.max(...cells.map((x) => x.y + x.h));
+    const zw = (area.w - 96) / (right - r.x);
+    const zh = (size.h - 200) / (bottom - top);
+    const z = Math.min(1, zh, Math.max(0.3, zw));
+    setCam({ z, x: area.x + 48 - r.x * z, y: 120 - top * z });
+  }, [layout, area.w, area.x, size.h, fit]);
+
   useEffect(() => {
     if (cam.z === 0 && size.w > 100) firstView();
   }, [cam.z, size.w, firstView]);
 
   const zoomAt = useCallback((factor: number, px: number, py: number) => {
     setCam((c) => {
-      const z = Math.min(2, Math.max(0.05, c.z * factor));
+      const z = Math.min(2, Math.max(0.02, c.z * factor));
       const k = z / c.z;
       return { z, x: px - (px - c.x) * k, y: py - (py - c.y) * k };
     });
   }, []);
 
-  const center = useCallback(
-    (x: number, y: number, w: number, h: number, zoomIn: boolean) => {
-      setCam((c) => {
-        const z = zoomIn ? Math.min(1, (size.w - 120) / w, (size.h - 120) / h) : c.z;
-        return { z, x: size.w / 2 - (x + w / 2) * z, y: size.h / 2 - (y + h / 2) * z };
-      });
-    },
-    [size],
-  );
+  const cellOf = useCallback((c: CanvasCellRef) => layout.cells.find((x) => cellKey(x) === cellKey(c)), [layout]);
 
   useImperativeHandle(ref, () => ({
     fit,
-    zoomBy: (f) => zoomAt(f, size.w / 2, size.h / 2),
-    actualSize: () => zoomAt(1 / (cam.z || 1), size.w / 2, size.h / 2),
+    zoomBy: (f) => zoomAt(f, area.x + area.w / 2, size.h / 2),
+    actualSize: () => zoomAt(1 / (cam.z || 1), area.x + area.w / 2, size.h / 2),
+    zoomToSelection: () => {
+      const p = selected && cellOf(selected);
+      if (p) fitBox(p.x, p.y, p.w, p.h, 1);
+    },
     reveal: (c, zoomIn = false) => {
-      const p = layout.cells.find((x) => cellKey(x) === cellKey(c));
-      if (p) center(p.x, p.y - GROUP_LABEL, p.w, p.h + GROUP_LABEL, zoomIn);
+      const p = cellOf(c);
+      if (!p) return;
+      if (zoomIn) fitBox(p.x, p.y, p.w, p.h, 1);
+      else
+        setCam((cc) => ({
+          ...cc,
+          x: area.x + area.w / 2 - (p.x + p.w / 2) * cc.z,
+          y: size.h / 2 - (p.y + p.h / 2) * cc.z,
+        }));
     },
     revealBoard: (boardKey) => {
-      const r = layout.rows.find((x) => x.boardKey === boardKey);
-      if (!r) return;
       const cells = layout.cells.filter((x) => x.boardKey === boardKey);
+      if (!cells.length) return;
+      const left = Math.min(...cells.map((x) => x.x));
+      const top = Math.min(...cells.map((x) => x.y));
       const right = Math.max(...cells.map((x) => x.x + x.w));
       const bottom = Math.max(...cells.map((x) => x.y + x.h));
-      setCam(() => {
-        const top = Math.min(...cells.map((x) => x.y));
-        const z = Math.min(1, (size.w - 80) / (right - r.x), (size.h - 140) / (bottom - top));
-        return { z, x: 40 - r.x * z, y: 90 - top * z };
-      });
+      fitBox(left, top, right - left, bottom - top, 1, 0.08);
     },
   }));
 
@@ -247,16 +289,7 @@ export const Canvas = forwardRef<CanvasHandle, Props>(function Canvas(
       }
     };
     el.addEventListener('scroll', reset);
-    // Pull keyboard focus back to the Host if a frame grabs it.
-    const onBlur = () =>
-      setTimeout(() => {
-        if (document.activeElement?.tagName === 'IFRAME') (document.activeElement as HTMLElement).blur();
-      }, 0);
-    window.addEventListener('blur', onBlur);
-    return () => {
-      el.removeEventListener('scroll', reset);
-      window.removeEventListener('blur', onBlur);
-    };
+    return () => el.removeEventListener('scroll', reset);
   }, []);
 
   // Wheel: pan; pinch / Ctrl / Cmd + wheel: zoom around the cursor.
@@ -273,35 +306,55 @@ export const Canvas = forwardRef<CanvasHandle, Props>(function Canvas(
     return () => el.removeEventListener('wheel', onWheel);
   }, [zoomAt]);
 
+  // Dot spotlight that follows the pointer and fades when it rests (Stitch).
+  const idle = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const moveSpot = (e: React.PointerEvent) => {
+    const el = spotRef.current;
+    const host = hostRef.current;
+    if (!el || !host) return;
+    const r = host.getBoundingClientRect();
+    el.style.setProperty('--mx', `${e.clientX - r.left}px`);
+    el.style.setProperty('--my', `${e.clientY - r.top}px`);
+    el.style.opacity = '1';
+    if (idle.current) clearTimeout(idle.current);
+    idle.current = setTimeout(() => {
+      el.style.opacity = '0';
+    }, 450);
+  };
+
   // Drag the background to pan.
+  const drag = useRef<{ x: number; y: number; cx: number; cy: number; moved: boolean } | null>(null);
+  const [dragEnded, setDragEnded] = useState(0);
   const onPointerDown = (e: React.PointerEvent) => {
-    if ((e.target as HTMLElement).closest('[data-frame]')) return;
-    drag.current = { x: e.clientX, y: e.clientY, cx: cam.x, cy: cam.y };
+    if ((e.target as HTMLElement).closest('[data-frame],[data-chrome]')) return;
+    drag.current = { x: e.clientX, y: e.clientY, cx: cam.x, cy: cam.y, moved: false };
     (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
   };
   const onPointerMove = (e: React.PointerEvent) => {
+    moveSpot(e);
     const d = drag.current;
-    if (d) setCam((c) => ({ ...c, x: d.cx + e.clientX - d.x, y: d.cy + e.clientY - d.y }));
+    if (!d) return;
+    if (Math.abs(e.clientX - d.x) + Math.abs(e.clientY - d.y) > 3) d.moved = true;
+    setCam((c) => ({ ...c, x: d.cx + e.clientX - d.x, y: d.cy + e.clientY - d.y }));
   };
   const onPointerUp = () => {
-    if (!drag.current) return;
+    const d = drag.current;
+    if (!d) return;
     drag.current = null;
+    if (!d.moved) onSelect(null); // a click on empty canvas clears the selection
     setDragEnded((n) => n + 1);
   };
 
-  // Which frames run live: visible, big enough on screen, nearest the center.
-  // Recomputed only once the camera settles, and sticky: a live frame stays
-  // mounted while it is still visible, so panning never reloads apps.
-  const drag = useRef<{ x: number; y: number; cx: number; cy: number } | null>(null);
-  // Bumped on pointer up so the live set is recomputed once a drag ends.
-  const [dragEnded, setDragEnded] = useState(0);
+  // Live frames: visible, large enough, nearest the middle; the selection is
+  // always live. Recomputed when the camera settles (never mid-drag) and
+  // sticky, so panning never reloads apps.
   const [live, setLive] = useState<Set<string>>(() => new Set());
   const camRef = useRef(cam);
   camRef.current = cam;
+  const selKey = selected ? cellKey(selected) : null;
   // biome-ignore lint/correctness/useExhaustiveDependencies: re-arm the settle timer on every camera move.
   useEffect(() => {
     const t = setTimeout(() => {
-      // Never while the pointer is down: pausing mid-drag must not reload frames.
       if (drag.current) return;
       const c = camRef.current;
       if (!review.storybook) {
@@ -315,11 +368,13 @@ export const Canvas = forwardRef<CanvasHandle, Props>(function Canvas(
         const sh = p.h * c.z;
         const visible = sx + sw > 0 && sy + sh > 0 && sx < size.w && sy < size.h;
         const dist = Math.hypot(sx + sw / 2 - size.w / 2, sy + sh / 2 - size.h / 2);
-        return { key: cellKey(p), ok: visible && Math.max(sw, sh) >= MIN_LIVE_PX, dist };
+        return { key: cellKey(p), visible, ok: visible && Math.max(sw, sh) >= MIN_LIVE_PX, dist };
       });
       setLive((prev) => {
-        const eligible = scored.filter((x) => x.ok).sort((a, b) => a.dist - b.dist);
         const next = new Set<string>();
+        const sel = scored.find((x) => x.key === selKey && x.visible);
+        if (sel) next.add(sel.key);
+        const eligible = scored.filter((x) => x.ok).sort((a, b) => a.dist - b.dist);
         for (const x of eligible) if (prev.has(x.key) && next.size < MAX_LIVE) next.add(x.key);
         for (const x of eligible) if (next.size < MAX_LIVE) next.add(x.key);
         const same = next.size === prev.size && [...next].every((k) => prev.has(k));
@@ -327,9 +382,9 @@ export const Canvas = forwardRef<CanvasHandle, Props>(function Canvas(
       });
     }, 150);
     return () => clearTimeout(t);
-  }, [layout, cam, size, review.storybook, dragEnded]);
+  }, [layout, cam, size, review.storybook, dragEnded, selKey]);
 
-  // Live frames fade in over their snapshot once loaded (no black flash).
+  // Live frames fade in over their snapshot once loaded (no flash).
   const [loaded, setLoaded] = useState<Set<string>>(() => new Set());
   useEffect(() => {
     setLoaded((prev) => {
@@ -342,8 +397,8 @@ export const Canvas = forwardRef<CanvasHandle, Props>(function Canvas(
     feedback?.comments.filter((c) => c.boardKey === boardKey && c.storyId === storyId && c.status === 'open').length ??
     0;
 
-  const reviewMode = review.bridge;
-  const textScale = 1 / Math.max(cam.z, 0.2);
+  const sel = selected ? cellOf(selected) : undefined;
+  const dotSize = 24 * Math.max(0.5, Math.min(1.5, cam.z * 2));
 
   return (
     <Box
@@ -351,19 +406,45 @@ export const Canvas = forwardRef<CanvasHandle, Props>(function Canvas(
       onPointerDown={onPointerDown}
       onPointerMove={onPointerMove}
       onPointerUp={onPointerUp}
+      onPointerLeave={() => {
+        if (spotRef.current) spotRef.current.style.opacity = '0';
+      }}
       sx={{
-        flex: 1,
-        minWidth: 0,
-        position: 'relative',
+        position: 'absolute',
+        inset: 0,
         overflow: 'hidden',
-        bgcolor: tokens.stage,
-        backgroundImage: `radial-gradient(${tokens.divider} 1px, transparent 1px)`,
-        backgroundSize: `${24 * cam.z}px ${24 * cam.z}px`,
-        backgroundPosition: `${cam.x}px ${cam.y}px`,
-        cursor: drag.current ? 'grabbing' : 'grab',
+        bgcolor: tokens.canvas,
+        cursor: drag.current ? 'grabbing' : 'default',
         userSelect: 'none',
       }}
     >
+      {/* Dot grid + pointer spotlight */}
+      <Box
+        sx={{
+          position: 'absolute',
+          inset: 0,
+          backgroundImage: `radial-gradient(${tokens.dot} 1.2px, transparent 1.4px)`,
+          backgroundSize: `${dotSize}px ${dotSize}px`,
+          backgroundPosition: `${cam.x}px ${cam.y}px`,
+          pointerEvents: 'none',
+        }}
+      />
+      <Box
+        ref={spotRef}
+        sx={{
+          position: 'absolute',
+          inset: 0,
+          opacity: 0,
+          transition: 'opacity 500ms ease',
+          backgroundImage: `radial-gradient(${tokens.dotHot} 1.4px, transparent 1.6px)`,
+          backgroundSize: `${dotSize}px ${dotSize}px`,
+          backgroundPosition: `${cam.x}px ${cam.y}px`,
+          WebkitMaskImage:
+            'radial-gradient(circle 110px at var(--mx, -999px) var(--my, -999px), #000 0%, transparent 100%)',
+          maskImage: 'radial-gradient(circle 110px at var(--mx, -999px) var(--my, -999px), #000 0%, transparent 100%)',
+          pointerEvents: 'none',
+        }}
+      />
       <Box
         sx={{
           position: 'absolute',
@@ -377,7 +458,7 @@ export const Canvas = forwardRef<CanvasHandle, Props>(function Canvas(
       >
         {layout.cells.map((p) => {
           const key = cellKey(p);
-          const isSel = selected !== null && cellKey(selected) === key;
+          const isSel = key === selKey;
           const isLive = live.has(key);
           const mobile = p.dev.kind !== 'desktop';
           const name = snapshotName(p.storyId, p.device);
@@ -385,24 +466,31 @@ export const Canvas = forwardRef<CanvasHandle, Props>(function Canvas(
             name && review.buildId
               ? `/api/snapshots/${review.id}/${review.buildId}/${encodeURIComponent(name)}?v=${snapshotVersion[`${p.storyId}|${p.device}`] ?? 0}`
               : null;
+          const line = 1 / cam.z;
           return (
             <Box
               key={key}
               data-frame
-              onClick={() => onSelect(p)}
-              onDoubleClick={() => onOpen(p)}
+              onClick={(e) => {
+                e.stopPropagation();
+                if (!isSel) onSelect(p);
+              }}
+              onDoubleClick={() => onFullscreen(p)}
               sx={{
                 position: 'absolute',
                 left: p.x,
                 top: p.y,
                 width: p.w,
                 height: p.h,
-                borderRadius: mobile ? `${Math.max(16, p.dev.cornerRadius)}px` : '8px',
+                borderRadius: mobile ? '18px' : '8px',
                 overflow: 'hidden',
-                bgcolor: tokens.raised,
-                outline: `${isSel ? 4 * textScale : 1 * textScale}px solid ${isSel ? tokens.primary : tokens.divider}`,
-                boxShadow: '0 20px 60px rgba(0,0,0,0.45)',
-                cursor: 'pointer',
+                bgcolor: tokens.frameBg,
+                outline: isSel ? `${2 * line}px solid ${tokens.primary}` : `${line}px solid ${tokens.divider}`,
+                outlineOffset: isSel ? `${2 * line}px` : 0,
+                boxShadow: '0 12px 40px rgba(0,0,0,0.18)',
+                transition: 'outline-color 120ms ease',
+                cursor: isSel ? 'auto' : 'pointer',
+                '&:hover': isSel ? undefined : { outlineColor: tokens.textMuted },
               }}
             >
               {!loaded.has(key) && (
@@ -413,10 +501,10 @@ export const Canvas = forwardRef<CanvasHandle, Props>(function Canvas(
                     display: 'grid',
                     placeItems: 'center',
                     color: tokens.textMuted,
-                    fontSize: 14 * Math.min(textScale, 4),
+                    fontSize: 13 / Math.max(cam.z, 0.08),
                   }}
                 >
-                  capturing snapshot…
+                  Preparing preview…
                 </Box>
               )}
               {src && (
@@ -425,7 +513,6 @@ export const Canvas = forwardRef<CanvasHandle, Props>(function Canvas(
                   src={src}
                   draggable={false}
                   style={{ position: 'absolute', left: p.vx, top: p.vy, width: p.vw, height: p.vh, objectFit: 'cover' }}
-                  // Not captured yet (404) until snapshot-ready bumps the URL.
                   onError={(e) => {
                     (e.currentTarget as HTMLImageElement).style.visibility = 'hidden';
                   }}
@@ -451,13 +538,13 @@ export const Canvas = forwardRef<CanvasHandle, Props>(function Canvas(
                       shell: canvasShell(p.dev.kind),
                       kb: 'off',
                     },
-                    reviewMode,
+                    review.bridge,
                   )}
-                  sandbox="allow-scripts allow-same-origin allow-forms allow-modals allow-pointer-lock"
-                  // View-only on the canvas: apps that autofocus must not take
-                  // keys or scroll the canvas. Open the frame to interact.
-                  inert
-                  tabIndex={-1}
+                  sandbox="allow-scripts allow-same-origin allow-forms allow-modals allow-pointer-lock allow-popups"
+                  // Only the selected frame is interactive; the others are
+                  // view-only so apps that autofocus cannot take keys.
+                  inert={!isSel}
+                  tabIndex={isSel ? 0 : -1}
                   style={{
                     position: 'absolute',
                     left: p.vx,
@@ -465,42 +552,24 @@ export const Canvas = forwardRef<CanvasHandle, Props>(function Canvas(
                     width: p.vw,
                     height: p.vh,
                     border: 0,
-                    pointerEvents: 'none',
+                    pointerEvents: isSel ? 'auto' : 'none',
                     opacity: loaded.has(key) ? 1 : 0,
                     transition: 'opacity 200ms ease',
                   }}
                 />
               )}
-              <Box
-                sx={{
-                  position: 'absolute',
-                  left: 0,
-                  right: 0,
-                  bottom: 0,
-                  px: 1 * textScale,
-                  py: 0.5 * textScale,
-                  fontSize: 12 * Math.min(textScale, 3),
-                  color: tokens.textSecondary,
-                  bgcolor: 'rgba(10,10,13,0.72)',
-                  display: isSel || cam.z < 0.35 ? 'flex' : 'none',
-                  justifyContent: 'space-between',
-                  pointerEvents: 'none',
-                }}
-              >
-                <span>{p.dev.name}</span>
-                {!mobile && <span>{isLive ? 'live preview' : 'snapshot'} · double-click or Enter to use</span>}
-              </Box>
             </Box>
           );
         })}
       </Box>
-      {/* Screen-space labels: readable at any zoom, never overlapping frames. */}
+
+      {/* Screen-space labels and the selection toolbar */}
       <Box sx={{ position: 'absolute', inset: 0, pointerEvents: 'none', overflow: 'hidden' }}>
-        {cam.z >= 0.06 &&
+        {cam.z >= 0.05 &&
           layout.rows.map((r) => {
             const first = layout.cells.find((c) => c.boardKey === r.boardKey);
             if (!first) return null;
-            const top = cam.y + first.y * cam.z - (cam.z >= 0.18 ? LABEL_PX : 0) - 6;
+            const top = cam.y + first.y * cam.z - (cam.z >= 0.14 ? LABEL_PX + 10 : 8);
             return (
               <Box
                 key={r.boardKey}
@@ -512,67 +581,85 @@ export const Canvas = forwardRef<CanvasHandle, Props>(function Canvas(
                   whiteSpace: 'nowrap',
                 }}
               >
-                <Typography sx={{ fontSize: cam.z >= 0.18 ? 17 : 13, fontWeight: 700, lineHeight: 1.25 }}>
-                  {r.title}
+                <Typography
+                  sx={{ fontSize: cam.z >= 0.14 ? 15 : 12, fontWeight: 600, color: tokens.text, lineHeight: 1.3 }}
+                >
+                  {r.title.replace(/^Drafts\//, '')}
                 </Typography>
-                {r.question && cam.z >= 0.18 && (
-                  <Typography sx={{ fontSize: 13, color: tokens.textSecondary, lineHeight: 1.35 }}>
+                {r.question && cam.z >= 0.14 && (
+                  <Typography sx={{ fontSize: 12.5, color: tokens.textMuted, lineHeight: 1.4 }}>
                     {r.question}
                   </Typography>
                 )}
               </Box>
             );
           })}
-        {cam.z >= 0.18 &&
-          layout.groups.map((g) => {
-            const n = openCount(g.boardKey, g.storyId);
-            const firstCell = layout.cells.find((c) => c.boardKey === g.boardKey && c.storyId === g.storyId);
-            if (!firstCell) return null;
+        {cam.z >= 0.14 &&
+          layout.cells.map((p) => {
+            const n = openCount(p.boardKey, p.storyId);
+            const w = p.w * cam.z;
             return (
               <Box
-                key={`${g.boardKey}|${g.storyId}`}
+                key={`label|${cellKey(p)}`}
                 sx={{
                   position: 'absolute',
-                  left: cam.x + firstCell.x * cam.z,
-                  top: cam.y + firstCell.y * cam.z - 4,
+                  left: cam.x + p.x * cam.z,
+                  top: cam.y + p.y * cam.z - 6,
                   transform: 'translateY(-100%)',
+                  width: w,
                   display: 'flex',
                   alignItems: 'center',
                   gap: 0.75,
-                  whiteSpace: 'nowrap',
                   height: LABEL_PX,
+                  overflow: 'hidden',
                 }}
               >
-                <Typography sx={{ fontSize: 13, fontWeight: 600 }}>{g.name}</Typography>
+                <DeviceIcon kind={p.dev.kind} />
+                <Typography noWrap sx={{ fontSize: 12.5, color: tokens.textSecondary, minWidth: 0 }}>
+                  {p.variantName}
+                </Typography>
                 {n > 0 && (
-                  <Box sx={{ fontSize: 11, px: 0.75, borderRadius: 8, bgcolor: tokens.warn, color: '#000' }}>{n}</Box>
+                  <Box
+                    sx={{
+                      fontSize: 10.5,
+                      px: 0.75,
+                      borderRadius: 8,
+                      bgcolor: tokens.warn,
+                      color: '#000',
+                      flex: 'none',
+                    }}
+                  >
+                    {n}
+                  </Box>
                 )}
-                {g.note && <Typography sx={{ fontSize: 12, color: tokens.textMuted }}>{g.note}</Typography>}
               </Box>
             );
           })}
-      </Box>
-      <Box
-        sx={{
-          position: 'absolute',
-          right: 12,
-          bottom: 12,
-          px: 1,
-          py: 0.5,
-          borderRadius: 1,
-          bgcolor: tokens.raised,
-          fontSize: 12,
-          color: tokens.textSecondary,
-          pointerEvents: 'none',
-        }}
-      >
-        {Math.round(cam.z * 100)}% · {live.size} live
+        {sel && (
+          <Box
+            data-chrome
+            sx={{
+              position: 'absolute',
+              left: cam.x + (sel.x + sel.w) * cam.z,
+              top: cam.y + sel.y * cam.z - 10,
+              transform: 'translate(-100%, -100%)',
+              pointerEvents: 'auto',
+              mt: cam.z >= 0.14 ? `-${LABEL_PX}px` : 0,
+            }}
+          >
+            <FrameToolbar
+              onFullscreen={() => onFullscreen(sel)}
+              onNewTab={() => onNewTab(sel)}
+              onComment={() => onComment(sel)}
+            />
+          </Box>
+        )}
       </Box>
     </Box>
   );
 });
 
-/** Ordered list of cells for keyboard navigation (row-major). */
+/** Ordered list of cells (row-major). */
 export function navigationOrder(review: ReviewDetail, devices: ManifestDevice[]): CanvasCellRef[] {
   return layoutCanvas(review.boards, devices).cells.map(({ boardKey, storyId, device }) => ({
     boardKey,

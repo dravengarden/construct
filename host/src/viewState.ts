@@ -1,6 +1,6 @@
 import type { KeyboardMode, Orientation, Shell } from '../../shared/types';
 
-export type ViewMode = 'canvas' | 'focus';
+export type ViewMode = 'canvas' | 'focus' | 'page';
 
 export interface ViewState {
   /** `canvas`: every variant on a pan/zoom canvas. `focus`: one frame with full controls. */
@@ -37,7 +37,7 @@ export function parseView(search: string): ViewState {
   const shell = q.get('shell') as Shell | null;
   const kb = q.get('kb') as KeyboardMode | null;
   return {
-    mode: q.get('mode') === 'focus' ? 'focus' : 'canvas',
+    mode: q.get('mode') === 'focus' ? 'focus' : q.get('mode') === 'page' ? 'page' : 'canvas',
     review: str('review', /^[a-z0-9][a-z0-9-]{0,62}$/),
     board: str('board', /^[^\0]{1,1024}$/),
     story: str('story', /^[a-z0-9-]{1,512}$/),
@@ -50,7 +50,7 @@ export function parseView(search: string): ViewState {
 
 export function serializeView(v: ViewState): string {
   const q = new URLSearchParams();
-  if (v.mode === 'focus') q.set('mode', 'focus');
+  if (v.mode !== 'canvas') q.set('mode', v.mode);
   if (v.review) q.set('review', v.review);
   if (v.board) q.set('board', v.board);
   if (v.story) q.set('story', v.story);

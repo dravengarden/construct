@@ -1,24 +1,40 @@
 /**
- * Dark desktop tokens copied from Cowboy web (`web/src/appearanceThemes.ts`,
- * dark branch: canvas #101014, paper = canvas mixed 5.5% white, text and
- * divider alphas). The Host deliberately has no theme or font switch.
+ * Design tokens as CSS variables (light / dark / auto), so every `sx` value
+ * follows the theme without re-rendering. Palette values per scheme live in
+ * `theme.ts`. Canvas and floating chrome follow Google Stitch: a full-bleed
+ * dotted canvas with frosted floating panels and pills.
  */
 export const tokens = {
-  canvas: '#101014',
-  paper: '#1b1b1f',
-  raised: '#232329',
-  stage: '#0a0a0d',
-  text: '#f5f5f8',
-  textSecondary: '#bdbdc9',
-  textMuted: '#8a8a96',
-  divider: 'rgba(255,255,255,0.12)',
-  hover: 'rgba(255,255,255,0.08)',
-  selected: 'rgba(255,255,255,0.16)',
-  primary: '#8fb3ff',
+  canvas: 'var(--sbr-canvas)',
+  dot: 'var(--sbr-dot)',
+  dotHot: 'var(--sbr-dot-hot)',
+  paper: 'var(--sbr-paper)',
+  raised: 'var(--sbr-raised)',
+  glass: 'var(--sbr-glass)',
+  glassBorder: 'var(--sbr-glass-border)',
+  stage: 'var(--sbr-canvas)',
+  text: 'var(--sbr-text)',
+  textSecondary: 'var(--sbr-text-2)',
+  textMuted: 'var(--sbr-text-3)',
+  divider: 'var(--sbr-divider)',
+  hover: 'var(--sbr-hover)',
+  selected: 'var(--sbr-selected)',
+  primary: 'var(--sbr-primary)',
+  frameBg: 'var(--sbr-frame-bg)',
+  shadow: 'var(--sbr-shadow)',
   up: '#5fd38d',
   down: '#ff7a7a',
-  warn: '#ffb020',
-  radius: 10,
-  font: 'system-ui, -apple-system, "Segoe UI", sans-serif',
+  warn: '#f5a524',
+  radius: 12,
+  font: '"Google Sans Text", "Google Sans", system-ui, -apple-system, "Segoe UI", sans-serif',
   mono: 'ui-monospace, "SF Mono", Menlo, monospace',
+} as const;
+
+/** Frosted floating surface (panels, pills, menus). */
+export const glassSx = {
+  bgcolor: tokens.glass,
+  backdropFilter: 'blur(22px) saturate(150%)',
+  WebkitBackdropFilter: 'blur(22px) saturate(150%)',
+  border: `1px solid ${tokens.glassBorder}`,
+  boxShadow: tokens.shadow,
 } as const;

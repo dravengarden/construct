@@ -785,3 +785,37 @@ Acceptance adds C1–C3 (canvas, snapshots, open/return): 24/24 twice.
   stay mounted while visible; a frame becoming live fades in over its
   snapshot after loading; text selection is disabled on the canvas.
   Acceptance C4 asserts zero iframe mounts/unmounts during a drag.
+
+## 21. Stitch-style canvas, appearance, and display modes (2026-12-04)
+
+- Owner decision: no keyboard shortcuts. The leader chord, `]`/`[`, `d`, `r`,
+  `C`, `y`/`n`, the help dialog, and the key hints are gone; the only key the
+  Host handles is Esc (cancel a pin pick, or leave full screen). Every action
+  is a visible control.
+- Layout follows Google Stitch: a full-bleed dotted canvas; floating
+  frosted-glass panels (boards on the left, comments on the right, sized to
+  content); pills top-left (boards toggle, review title) and top-right
+  (appearance, and in full screen device/rotate/shell/keyboard/controls/pin/
+  new tab); a zoom pill bottom-right (zoom in/out, 100%, fit, selection).
+  Frames are plain rounded rectangles with a device icon and variant name
+  above; the selection has a thin accent outline and a floating toolbar
+  (Full screen, Open in a new tab, Comment). Dots brighten in a radius around
+  the pointer and fade when it stops.
+- Appearance: Light, Dark, or Match system (persisted as `sbr-theme`); all
+  Host colours are CSS variables (`--sbr-*`). The story keeps following the
+  review-mode colour scheme passed in its spec.
+- The selected frame is interactive on the canvas; other frames stay inert so
+  wheel and drag pan the canvas.
+- Two display modes, neither requiring app changes (only URL parameters and
+  the outer page):
+  - Full screen (`mode=focus`): the selected frame fills the window with the
+    device stage, keyboard emulation, controls widget (closed by default), and
+    pins.
+  - Standalone page (`mode=page`, opened in a new tab): desktop variants load
+    the plain story URL (no review mode) across the whole window; phone and
+    tablet variants keep the emulated device size and review-mode spec,
+    centred on the canvas, with a back pill.
+- Acceptance drives the visible controls instead of keys and adds C5 (page
+  mode) and C6 (appearance). `--host-loopback <url>` serves only the Host
+  origin from a candidate service and relays other routes to the live router,
+  so a new Host build is checked against live previews.

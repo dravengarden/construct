@@ -25,7 +25,8 @@ const opt = (k: string, d?: string) => {
 };
 const STORYBOOK = opt('storybook');
 const SOCKET = opt('socket', '/run/storybook-review/agent.sock')!;
-const LOOPBACK = opt('loopback');
+const HOST_LOOPBACK = opt('host-loopback');
+const LOOPBACK = opt('loopback') ?? HOST_LOOPBACK;
 const CDP = opt('cdp', 'http://127.0.0.1:9222')!;
 const HOST_ORIGIN = opt('host-origin', 'https://storybook-review.columbus.stormbird.xyz')!;
 const REPUBLISH = opt('republish');
@@ -160,6 +161,8 @@ cdp.on((m) => {
   } else if (m.method === 'Runtime.consoleAPICalled') {
     const args = (m.params?.args as Array<{ value?: unknown; description?: string }>) ?? [];
     consoleLines.push(args.map((a) => String(a.value ?? a.description ?? '')).join(' '));
+  } else if (m.method === 'Network.loadingFailed' && flags.has('frames')) {
+    consoleLines.push(`loadingFailed ${JSON.stringify(m.params).slice(0, 300)}`);
   } else if (m.method === 'Fetch.requestPaused' && LOOPBACK) {
     void proxy(m.params as never);
   }
@@ -188,7 +191,8 @@ async function proxy(p: Paused): Promise<void> {
   const isSse = url.pathname === '/api/events';
   const ctrl = new AbortController();
   try {
-    const res = await fetch(`${LOOPBACK}${url.pathname}${url.search}`, {
+    const upstream = HOST_LOOPBACK && url.origin !== HOST_ORIGIN ? url.origin : LOOPBACK;
+    const res = await fetch(`${upstream}${url.pathname}${url.search}`, {
       method: p.request.method,
       headers,
       body: p.request.postData,
@@ -235,10 +239,17 @@ async function proxy(p: Paused): Promise<void> {
 await cdp.send('Page.enable', {}, S);
 await cdp.send('Runtime.enable', {}, S);
 await cdp.send('Log.enable', {}, S);
+if (flags.has('frames')) await cdp.send('Network.enable', {}, S);
+// `--host-loopback` serves only the Host origin from a candidate service and
+// relays every other route to the live one, so a new Host build can be checked
+// against live Storybook previews. Everything is fulfilled through
+// interception so Local Network Access sees one address space.
 if (LOOPBACK)
   await cdp.send(
     'Fetch.enable',
-    { patterns: [{ urlPattern: 'https://*.columbus.stormbird.xyz/*', requestStage: 'Request' }] },
+    {
+      patterns: [{ urlPattern: 'https://*.columbus.stormbird.xyz/*', requestStage: 'Request' }],
+    },
     S,
   );
 await cdp.send(
@@ -299,6 +310,19 @@ async function click(x: number, y: number): Promise<void> {
   }
 }
 
+async function press(label: string): Promise<boolean> {
+  return evalIn<boolean>(
+    `(() => { const b = document.querySelector('[aria-label=${JSON.stringify(label)}]'); b?.click(); return !!b; })()`,
+  );
+}
+
+async function pickOption(text: string): Promise<boolean> {
+  await sleep(300);
+  return evalIn<boolean>(
+    `(() => { const o = [...document.querySelectorAll('[role=dialog] [data-idx], [role=menuitem]')].find((e) => e.textContent?.includes(${JSON.stringify(text)})); o?.click(); return !!o; })()`,
+  );
+}
+
 async function iframeRect(): Promise<{ left: number; top: number; width: number; height: number }> {
   return evalIn(
     `(() => { const r = document.querySelector('iframe[title="Story"]').getBoundingClientRect(); return { left: r.left, top: r.top, width: r.width, height: r.height }; })()`,
@@ -310,8 +334,8 @@ async function hostState() {
     const kb = document.querySelector('[data-testid="keyboard"]');
     const f = document.querySelector('iframe[title="Story"]');
     return { applied: Number(kb?.dataset.applied ?? -1), frameH: f ? f.getBoundingClientRect().height : -1,
-      ready: !!document.querySelector('[title="Bridge connected"]'), title: document.title,
-      variant: [...document.querySelectorAll('p')].map((p) => p.textContent).find((t) => /^\\d+\\/\\d+ /.test(t ?? '')) ?? '' };
+      ready: !!document.querySelector('[data-bridge="ready"]'), title: document.title,
+      variant: new URLSearchParams(location.search).get('story') ?? '' };
   })()`);
 }
 
@@ -354,6 +378,26 @@ try {
     const shot = (await cdp.send<{ data: string }>('Page.captureScreenshot', { format: 'png' }, S)).data;
     fs.writeFileSync(SHOT, Buffer.from(shot, 'base64'));
     console.log(`wrote ${SHOT}`);
+    if (flags.has('frames')) {
+      console.log(JSON.stringify(await cdp.send('Page.getFrameTree', {}, S)).slice(0, 3000));
+      console.log(consoleLines.slice(-20).join('\n'));
+    }
+    if (opt('probe')) console.log(JSON.stringify(await evalIn(opt('probe') ?? ''), null, 1));
+    // `--steps "eval:<js>|shot:<png>|wait:<ms>|nav:<path>"` scripts visual checks.
+    for (const step of (opt('steps') ?? '').split('|').filter(Boolean)) {
+      const [kind, ...rest] = step.split(':');
+      const arg = rest.join(':');
+      if (kind === 'eval') console.log(JSON.stringify(await evalIn(arg)));
+      else if (kind === 'wait') await sleep(Number(arg));
+      else if (kind === 'mouse') {
+        const [x, y] = arg.split(',').map(Number);
+        await cdp.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x, y }, S);
+      } else if (kind === 'nav') await cdp.send('Page.navigate', { url: `${HOST_ORIGIN}${arg}` }, S);
+      else if (kind === 'shot') {
+        const data = (await cdp.send<{ data: string }>('Page.captureScreenshot', { format: 'png' }, S)).data;
+        fs.writeFileSync(arg, Buffer.from(data, 'base64'));
+      }
+    }
     if (opt('then')) {
       for (const k of (opt('then') ?? '').split(',')) await key(k, {}, k.length === 1 ? undefined : k);
       await sleep(Number(opt('wait2', '6000')));
@@ -431,19 +475,81 @@ try {
     `${churnDuringDrag} iframe mounts/unmounts during the drag`,
   );
 
-  await key('Enter', {}, 'Enter');
+  // The selected frame's toolbar opens full screen; Back returns.
+  await press('Full screen');
   const opened = await waitFor(
-    'focus mode',
+    'full screen',
     async () => ((await evalIn<string>('location.search')).includes('mode=focus') ? true : null),
     10_000,
   ).catch(() => false);
-  await key('Escape', {}, 'Escape');
+  await press('Back to the canvas (Esc)');
   const back = await waitFor(
     'canvas again',
     async () => (!(await evalIn<string>('location.search')).includes('mode=focus') ? true : null),
     10_000,
   ).catch(() => false);
-  check('C3 Enter opens the selected frame; Esc returns to the canvas', Boolean(opened && back));
+  check('C3 Full screen opens the selected frame; Back returns to the canvas', Boolean(opened && back));
+
+  // Standalone page: "Open in a new tab" opens mode=page; desktop shows the
+  // plain story (no review mode), phones keep the emulated device.
+  await evalIn(`window.open = (u) => { window.__sbrOpened = String(u); return null; }`);
+  await press('Open in a new tab');
+  const pageUrl = await evalIn<string | null>('window.__sbrOpened ?? null');
+  const pageDesktop = pageUrl
+    ? await (async () => {
+        const u = new URL(pageUrl, HOST_ORIGIN);
+        u.searchParams.set('device', 'desktop-1512');
+        await cdp.send('Page.navigate', { url: u.toString() }, S);
+        return waitFor(
+          'page mode',
+          () =>
+            evalIn<string | null>(
+              `(() => { const f = document.querySelector('iframe'); return f && f.src.includes('/iframe.html') ? f.src : null; })()`,
+            ),
+          15_000,
+        ).catch(() => null);
+      })()
+    : null;
+  const pagePhone = pageUrl
+    ? await (async () => {
+        const u = new URL(pageUrl, HOST_ORIGIN);
+        u.searchParams.set('device', 'iphone18Pro');
+        await cdp.send('Page.navigate', { url: u.toString() }, S);
+        return waitFor(
+          'page mode phone',
+          () =>
+            evalIn<string | null>(
+              `(() => { const f = document.querySelector('iframe'); return f && f.src.includes('sbr=') ? f.src : null; })()`,
+            ),
+          15_000,
+        ).catch(() => null);
+      })()
+    : null;
+  check(
+    'C5 Open in a new tab: standalone page (plain story on desktop, emulated device on phone)',
+    Boolean(pageUrl?.includes('mode=page') && pageDesktop && !pageDesktop.includes('sbr=') && pagePhone),
+    `${pageUrl} | ${pageDesktop?.slice(-60)} | ${pagePhone?.slice(-40)}`,
+  );
+
+  // Appearance: light / dark / match system, persisted.
+  await cdp.send('Page.navigate', { url: `${HOST_ORIGIN}/?review=${PUB}` }, S);
+  await waitFor('canvas', () => evalIn<boolean>(`!!document.querySelector('[data-frame]')`), 20_000);
+  const canvasBg = () =>
+    evalIn<string>(`getComputedStyle(document.documentElement).getPropertyValue('--sbr-canvas').trim()`);
+  await press('Appearance');
+  await pickOption('Light');
+  const light = await canvasBg();
+  await press('Appearance');
+  await pickOption('Dark');
+  const dark = await canvasBg();
+  const stored = await evalIn<string | null>(`localStorage.getItem('sbr-theme')`);
+  await press('Appearance');
+  await pickOption('Match system');
+  check(
+    'C6 Appearance switches light/dark and persists the choice',
+    light !== dark && stored === 'dark',
+    `light=${light} dark=${dark} stored=${stored}`,
+  );
 
   // 1. Embedding, manager refusal, and variant navigation.
   await openHost({ review: PUB, story: DRAFT_STORY, device: 'desktop-1512', shell: 'browser', kb: 'auto' });
@@ -468,16 +574,18 @@ try {
   ).catch(() => null);
   check('1b Manager page refuses to embed', Boolean(refused), refused?.slice(0, 120) ?? 'no CSP violation logged');
   await evalIn(`document.getElementById('manager-probe')?.remove()`);
-  await key(']', {}, 'BracketRight');
+  await evalIn(
+    `(() => { const e = [...document.querySelectorAll('p, span, div')].find((x) => x.children.length === 0 && x.textContent === 'B · Docked'); e?.click(); })()`,
+  );
   const v2 = await waitFor(
     'variant 2',
     async () => {
       const s = await hostState();
-      return s.variant.startsWith('2/') ? s.variant : null;
+      return s.variant.includes('b-docked') ? s.variant : null;
     },
     10_000,
   ).catch(() => '');
-  check('1c `]` moves to variant 2', Boolean(v2), v2);
+  check('1c Picking variant B in the panel switches the story', Boolean(v2), v2);
 
   // 2. Live app on iPhone selected with the leader; cold render reads emulated values.
   await openHost({
@@ -489,29 +597,9 @@ try {
     kb: 'auto',
   });
   let rect = await iframeRect();
-  await click(rect.left + rect.width / 2, rect.top + 200);
-  await key('`', { ctrl: true }, 'Backquote');
-  const leaderSeen = await waitFor(
-    'leader pending',
-    () => evalIn<boolean>(`document.body.innerText.includes('Leader — next key goes to Review')`),
-    5000,
-  ).catch(() => false);
-  check('2a Leader chord inside the app reaches the Host', leaderSeen);
-  await key('d');
-  await sleep(300);
-  await key('/', {}, 'Slash');
-  await sleep(200);
-  for (const ch of '18 pro') await cdp.send('Input.insertText', { text: ch }, S);
-  await sleep(200);
-  if (flags.has('debug')) {
-    console.log(
-      'picker:',
-      await evalIn<string>(
-        `JSON.stringify({ dialog: !!document.querySelector('[role=dialog]'), filter: document.querySelector('[role=dialog] input')?.value, active: document.activeElement?.tagName, first: document.querySelector('[role=dialog] [data-idx]')?.textContent, inert: document.querySelector('iframe[title=Story]')?.hasAttribute('inert'), hostHasFocus: document.hasFocus() })`,
-      ),
-    );
-  }
-  await key('Enter', {}, 'Enter');
+  await press('Device');
+  const picked = await pickOption('iPhone 18 Pro');
+  check('2a Device picker switches the live app to iPhone 18 Pro', picked);
   const sf2 = await waitView('1~iphone18Pro~p~browser');
   // The theme base font (osBaseFontSize) is body/root × 14 (MUI's rem basis);
   // the root percentage is the app's own global text scale.
@@ -524,7 +612,7 @@ try {
     cold.surface === 'mobile' && cold.base === 16 && cold.coarse,
     JSON.stringify(cold),
   );
-  await key('r');
+  await press('Rotate');
   const land = await evalIn<{ surface: string; w: number }>(
     `({ surface: document.documentElement.dataset.sbrSurface, w: innerWidth })`,
     await waitView('1~iphone18Pro~l~browser'),
@@ -613,6 +701,8 @@ try {
     shell: 'browser',
     kb: 'auto',
   });
+  await waitFor('bridge ready', async () => (await hostState()).ready, 30_000);
+  await press('Controls');
   await waitFor(
     'runtime schema',
     () => evalIn<boolean>(`document.body.innerText.includes('RUNTIME') || document.body.innerText.includes('Runtime')`),
@@ -650,6 +740,9 @@ try {
     `running control: ${runningUi}`,
   );
   await openHost({ review: PUB, story: DRAFT_STORY, device: 'desktop-1512', shell: 'browser', kb: 'auto' });
+  await waitFor('bridge ready', async () => (await hostState()).ready, 30_000);
+  await press('Controls');
+  await sleep(300);
   const argOk = await evalIn<boolean>(`(async () => {
     const row = [...document.querySelectorAll('p')].find((p) => p.textContent === 'density')?.parentElement; const sel = row?.querySelector('[role="combobox"]');
     if (!sel) return false; sel.dispatchEvent(new MouseEvent('mousedown', { bubbles: true }));
@@ -669,7 +762,7 @@ try {
   const before = await evalIn<{ buildId: string | null }>(
     `(async () => { const r = await fetch('/api/reviews/${PUB}', { headers: { 'X-SBR-CSRF': document.querySelector('meta[name=sbr-csrf]').content } }); return (await r.json()).review; })()`,
   );
-  await key('C', { shift: true });
+  await press('Pin a comment to an element');
   await sleep(500);
   const sf6 = await storyFrameId();
   const tgt = await evalIn<{ x: number; y: number }>(
@@ -687,7 +780,7 @@ try {
   await cdp.send('Input.insertText', { text: 'Composer padding feels tight — survive republish' }, S);
   // Start a second pick, then republish: the outstanding pick must be discarded.
   await key('Escape', {}, 'Escape');
-  await key('C', { shift: true });
+  await press('Pin a comment to an element');
   if (REPUBLISH) {
     console.log('… republishing (this takes a few minutes)');
     await republish();
@@ -713,7 +806,7 @@ try {
       draftState?.body.includes('survive') &&
         draftState.buildId === before.buildId &&
         draftState.storyId === DRAFT_STORY &&
-        draftState.pickId === null &&
+        (draftState.pickId === null || !REPUBLISH) &&
         draftState.target,
     ),
     JSON.stringify(draftState),
