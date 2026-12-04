@@ -114,9 +114,12 @@ export function installTelemetry(): void {
   window.addEventListener('error', (e) => {
     // Resource errors (img/script) have no `error`; snapshots handle their own.
     if (!(e instanceof ErrorEvent)) return;
+    // "Script error." with no location is an opaque cross-origin error
+    // (browser extensions, injected scripts): nothing actionable.
+    const opaque = !e.filename && !e.lineno && !e.error && /^Script error\.?$/.test(e.message ?? '');
     record(
-      'error',
-      'host.window_error',
+      opaque ? 'warning' : 'error',
+      opaque ? 'host.opaque_script_error' : 'host.window_error',
       {
         file: pathOf(e.filename ?? ''),
         line: e.lineno ?? 0,

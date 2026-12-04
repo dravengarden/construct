@@ -2,7 +2,11 @@
 <html lang="en">
   <head>
     <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+    <meta name="apple-mobile-web-app-title" content="Canvas" />
     <meta name="sbr-csrf" content="">
     <meta name="color-scheme" content="dark light" />
     <title>Storybook Canvas</title>
@@ -13,6 +17,8 @@
     <style>
       /* The Host is an app surface: no page rubber-band, no double-tap zoom. */
       html, body { overscroll-behavior: none; touch-action: manipulation; -webkit-text-size-adjust: 100%; }
+      /* Floating chrome keeps clear of the notch / Dynamic Island / home indicator (PWA, landscape). */
+      :root { --sat: env(safe-area-inset-top, 0px); --sar: env(safe-area-inset-right, 0px); --sab: env(safe-area-inset-bottom, 0px); --sal: env(safe-area-inset-left, 0px); }
     </style>
   </head>
   <body>

@@ -367,6 +367,23 @@ export const Canvas = forwardRef<CanvasHandle, Props>(function Canvas(
     telemetry.duration('pan_frame', p95, { kind: 'p95', frames: s.length, long_frames: longFrames, live: live.size });
     notePan(p95, longFrames);
   };
+  // Pointer events can arrive at 120 Hz+ on phones; render the camera at
+  // most once per animation frame.
+  const pendingCam = useRef<Camera | null>(null);
+  const camRaf = useRef(0);
+  const scheduleCam = (next: Camera) => {
+    pendingCam.current = next;
+    if (camRaf.current) return;
+    camRaf.current = requestAnimationFrame(() => {
+      camRaf.current = 0;
+      const c = pendingCam.current;
+      pendingCam.current = null;
+      if (c) setCam(c);
+    });
+  };
+  // While a gesture runs the world layer is composited (no re-raster per
+  // frame); it is re-rasterized crisply when the gesture ends.
+  const [moving, setMoving] = useState(false);
   const stopInertia = () => {
     if (inertia.current) cancelAnimationFrame(inertia.current);
     inertia.current = 0;
@@ -402,6 +419,7 @@ export const Canvas = forwardRef<CanvasHandle, Props>(function Canvas(
         pinch: null,
       };
       startFrameMeter();
+      setMoving(true);
     } else if (pts.current.size === 2 && drag.current) {
       const q = pinchOf();
       drag.current.moved = true;
@@ -420,7 +438,7 @@ export const Canvas = forwardRef<CanvasHandle, Props>(function Canvas(
       // Keep the canvas point under the first midpoint under the fingers.
       const wx = (pz.mx - pz.cx) / pz.z0;
       const wy = (pz.my - pz.cy) / pz.z0;
-      setCam({ z, x: q.mx - wx * z, y: q.my - wy * z });
+      scheduleCam({ z, x: q.mx - wx * z, y: q.my - wy * z });
       return;
     }
     if (Math.abs(e.clientX - d.x) + Math.abs(e.clientY - d.y) > (d.touch ? 8 : 3)) d.moved = true;
@@ -428,7 +446,7 @@ export const Canvas = forwardRef<CanvasHandle, Props>(function Canvas(
     const now = performance.now();
     samples.current.push({ t: now, x: e.clientX, y: e.clientY });
     while (samples.current.length > 2 && now - samples.current[0]!.t > 100) samples.current.shift();
-    setCam((c) => ({ ...c, x: d.cx + e.clientX - d.x, y: d.cy + e.clientY - d.y }));
+    scheduleCam({ ...(pendingCam.current ?? camRef.current), x: d.cx + e.clientX - d.x, y: d.cy + e.clientY - d.y });
   };
   const glide = (vx: number, vy: number) => {
     // Momentum like a scroll view: v·0.998^ms, stop below 0.02 px/ms.
@@ -457,6 +475,7 @@ export const Canvas = forwardRef<CanvasHandle, Props>(function Canvas(
       if (!hitEdge && Math.hypot(vx, vy) > 0.02) inertia.current = requestAnimationFrame(step);
       else {
         inertia.current = 0;
+        setMoving(false);
         setDragEnded((n) => n + 1);
       }
     };
@@ -472,13 +491,21 @@ export const Canvas = forwardRef<CanvasHandle, Props>(function Canvas(
       d.pinch = null;
       d.x = rest.x + (r?.left ?? 0);
       d.y = rest.y + (r?.top ?? 0);
-      d.cx = camRef.current.x;
-      d.cy = camRef.current.y;
+      const now = pendingCam.current ?? camRef.current;
+      d.cx = now.x;
+      d.cy = now.y;
       samples.current = [];
       return;
     }
     if (pts.current.size > 0) return;
     drag.current = null;
+    if (pendingCam.current) {
+      cancelAnimationFrame(camRaf.current);
+      camRaf.current = 0;
+      camRef.current = pendingCam.current;
+      setCam(pendingCam.current);
+      pendingCam.current = null;
+    }
     stopFrameMeter(d.moved);
     if (!d.moved) {
       if (d.touch && d.frameKey) {
@@ -501,6 +528,7 @@ export const Canvas = forwardRef<CanvasHandle, Props>(function Canvas(
         }
       }
     }
+    setMoving(false);
     setDragEnded((n) => n + 1);
   };
   useEffect(
@@ -560,6 +588,123 @@ export const Canvas = forwardRef<CanvasHandle, Props>(function Canvas(
     });
   }, [live]);
 
+  // Frames only re-render when something about them changes: panning moves
+  // the world layer alone (the camera's x/y are not inputs here).
+  const zoomZ = cam.z;
+  const cellsView = useMemo(
+    () =>
+      layout.cells.map((p) => {
+        const key = cellKey(p);
+        const isSel = key === selKey;
+        const isLive = live.has(key);
+        const mobile = p.dev.kind !== 'desktop';
+        const name = snapshotName(p.storyId, p.device, scheme);
+        const src =
+          name && review.buildId
+            ? `/api/snapshots/${review.id}/${review.buildId}/${encodeURIComponent(name)}?v=${snapshotVersion[`${p.storyId}|${p.device}|${scheme}`] ?? 0}`
+            : null;
+        const line = 1 / zoomZ;
+        return (
+          <Box
+            key={key}
+            data-frame
+            data-key={key}
+            onClick={(e) => {
+              e.stopPropagation();
+              if (!isSel) onSelect(p);
+            }}
+            onDoubleClick={() => onFullscreen(p)}
+            sx={{
+              position: 'absolute',
+              left: p.x,
+              top: p.y,
+              width: p.w,
+              height: p.h,
+              borderRadius: mobile ? '18px' : '8px',
+              overflow: 'hidden',
+              bgcolor: tokens.frameBg,
+              outline: isSel ? `${2 * line}px solid ${tokens.primary}` : `${line}px solid ${tokens.divider}`,
+              outlineOffset: isSel ? `${2 * line}px` : 0,
+              boxShadow: '0 12px 40px rgba(0,0,0,0.18)',
+              transition: 'outline-color 120ms ease',
+              cursor: isSel ? 'auto' : 'pointer',
+              '&:hover': isSel ? undefined : { outlineColor: tokens.textMuted },
+            }}
+          >
+            {!loaded.has(key) && !shotLoaded.has(key) && <FrameSkeleton zoom={zoomZ} />}
+            {src && (
+              <img
+                alt={`${p.variantName} on ${p.dev.name}`}
+                src={src}
+                draggable={false}
+                style={{ position: 'absolute', left: p.vx, top: p.vy, width: p.vw, height: p.vh, objectFit: 'cover' }}
+                onError={(e) => {
+                  (e.currentTarget as HTMLImageElement).style.visibility = 'hidden';
+                  setShotLoaded((prev) => {
+                    if (!prev.has(key)) return prev;
+                    const next = new Set(prev);
+                    next.delete(key);
+                    return next;
+                  });
+                }}
+                onLoad={(e) => {
+                  (e.currentTarget as HTMLImageElement).style.visibility = 'visible';
+                  setShotLoaded((prev) => (prev.has(key) ? prev : new Set(prev).add(key)));
+                }}
+              />
+            )}
+            {isLive && review.storybook && (
+              <iframe
+                ref={(el) => {
+                  if (el && !frameStart.current.has(key)) frameStart.current.set(key, performance.now());
+                }}
+                onLoad={() => {
+                  const t0 = frameStart.current.get(key);
+                  if (t0 !== undefined && !loaded.has(key))
+                    telemetry.duration('frame_load', performance.now() - t0, { kind: p.dev.kind, selected: isSel });
+                  setTimeout(() => setLoaded((prev) => new Set(prev).add(key)), 250);
+                }}
+                title={`${p.variantName} · ${p.dev.name}`}
+                src={storyFrameUrl(
+                  review.storybook,
+                  p.storyId,
+                  {
+                    mode: 'canvas',
+                    review: review.id,
+                    board: p.boardKey,
+                    story: p.storyId,
+                    device: p.device,
+                    orientation: 'portrait',
+                    shell: canvasShell(p.dev.kind),
+                    kb: 'off',
+                  },
+                  review.bridge,
+                  scheme,
+                )}
+                sandbox="allow-scripts allow-same-origin allow-forms allow-modals allow-pointer-lock allow-popups"
+                // Only the selected frame is interactive; the others are
+                // view-only so apps that autofocus cannot take keys.
+                inert={!isSel || touch}
+                tabIndex={isSel && !touch ? 0 : -1}
+                style={{
+                  position: 'absolute',
+                  left: p.vx,
+                  top: p.vy,
+                  width: p.vw,
+                  height: p.vh,
+                  border: 0,
+                  pointerEvents: isSel && !touch ? 'auto' : 'none',
+                  opacity: loaded.has(key) ? 1 : 0,
+                  transition: 'opacity 200ms ease',
+                }}
+              />
+            )}
+          </Box>
+        );
+      }),
+    [layout, selKey, live, loaded, shotLoaded, scheme, review, snapshotVersion, zoomZ, touch, onSelect, onFullscreen],
+  );
+
   const sel = selected ? cellOf(selected) : undefined;
   const dotSize = 24 * Math.max(0.5, Math.min(1.5, cam.z * 2));
 
@@ -595,117 +740,10 @@ export const Canvas = forwardRef<CanvasHandle, Props>(function Canvas(
           height: layout.height,
           transform: `translate(${cam.x}px, ${cam.y}px) scale(${cam.z})`,
           transformOrigin: '0 0',
+          willChange: moving ? 'transform' : 'auto',
         }}
       >
-        {layout.cells.map((p) => {
-          const key = cellKey(p);
-          const isSel = key === selKey;
-          const isLive = live.has(key);
-          const mobile = p.dev.kind !== 'desktop';
-          const name = snapshotName(p.storyId, p.device, scheme);
-          const src =
-            name && review.buildId
-              ? `/api/snapshots/${review.id}/${review.buildId}/${encodeURIComponent(name)}?v=${snapshotVersion[`${p.storyId}|${p.device}|${scheme}`] ?? 0}`
-              : null;
-          const line = 1 / cam.z;
-          return (
-            <Box
-              key={key}
-              data-frame
-              data-key={key}
-              onClick={(e) => {
-                e.stopPropagation();
-                if (!isSel) onSelect(p);
-              }}
-              onDoubleClick={() => onFullscreen(p)}
-              sx={{
-                position: 'absolute',
-                left: p.x,
-                top: p.y,
-                width: p.w,
-                height: p.h,
-                borderRadius: mobile ? '18px' : '8px',
-                overflow: 'hidden',
-                bgcolor: tokens.frameBg,
-                outline: isSel ? `${2 * line}px solid ${tokens.primary}` : `${line}px solid ${tokens.divider}`,
-                outlineOffset: isSel ? `${2 * line}px` : 0,
-                boxShadow: '0 12px 40px rgba(0,0,0,0.18)',
-                transition: 'outline-color 120ms ease',
-                cursor: isSel ? 'auto' : 'pointer',
-                '&:hover': isSel ? undefined : { outlineColor: tokens.textMuted },
-              }}
-            >
-              {!loaded.has(key) && !shotLoaded.has(key) && <FrameSkeleton zoom={cam.z} />}
-              {src && (
-                <img
-                  alt={`${p.variantName} on ${p.dev.name}`}
-                  src={src}
-                  draggable={false}
-                  style={{ position: 'absolute', left: p.vx, top: p.vy, width: p.vw, height: p.vh, objectFit: 'cover' }}
-                  onError={(e) => {
-                    (e.currentTarget as HTMLImageElement).style.visibility = 'hidden';
-                    setShotLoaded((prev) => {
-                      if (!prev.has(key)) return prev;
-                      const next = new Set(prev);
-                      next.delete(key);
-                      return next;
-                    });
-                  }}
-                  onLoad={(e) => {
-                    (e.currentTarget as HTMLImageElement).style.visibility = 'visible';
-                    setShotLoaded((prev) => (prev.has(key) ? prev : new Set(prev).add(key)));
-                  }}
-                />
-              )}
-              {isLive && review.storybook && (
-                <iframe
-                  ref={(el) => {
-                    if (el && !frameStart.current.has(key)) frameStart.current.set(key, performance.now());
-                  }}
-                  onLoad={() => {
-                    const t0 = frameStart.current.get(key);
-                    if (t0 !== undefined && !loaded.has(key))
-                      telemetry.duration('frame_load', performance.now() - t0, { kind: p.dev.kind, selected: isSel });
-                    setTimeout(() => setLoaded((prev) => new Set(prev).add(key)), 250);
-                  }}
-                  title={`${p.variantName} · ${p.dev.name}`}
-                  src={storyFrameUrl(
-                    review.storybook,
-                    p.storyId,
-                    {
-                      mode: 'canvas',
-                      review: review.id,
-                      board: p.boardKey,
-                      story: p.storyId,
-                      device: p.device,
-                      orientation: 'portrait',
-                      shell: canvasShell(p.dev.kind),
-                      kb: 'off',
-                    },
-                    review.bridge,
-                    scheme,
-                  )}
-                  sandbox="allow-scripts allow-same-origin allow-forms allow-modals allow-pointer-lock allow-popups"
-                  // Only the selected frame is interactive; the others are
-                  // view-only so apps that autofocus cannot take keys.
-                  inert={!isSel || touch}
-                  tabIndex={isSel && !touch ? 0 : -1}
-                  style={{
-                    position: 'absolute',
-                    left: p.vx,
-                    top: p.vy,
-                    width: p.vw,
-                    height: p.vh,
-                    border: 0,
-                    pointerEvents: isSel && !touch ? 'auto' : 'none',
-                    opacity: loaded.has(key) ? 1 : 0,
-                    transition: 'opacity 200ms ease',
-                  }}
-                />
-              )}
-            </Box>
-          );
-        })}
+        {cellsView}
       </Box>
 
       {/* Screen-space labels and the selection toolbar */}

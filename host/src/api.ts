@@ -104,7 +104,10 @@ export function subscribeEvents(onEvent: (e: ServerEvent) => void, onConnect?: (
       } catch (e) {
         failed = true;
         // Navigating away aborts the stream too; that is not a reconnect worth reporting.
-        if (!stopped && !unloading && !(e instanceof DOMException && e.name === 'AbortError'))
+        // Mobile browsers drop connections of backgrounded pages; reconnecting
+        // after that is expected, not a network problem worth a warning.
+        const backgrounded = document.visibilityState === 'hidden' || Date.now() - lastHidden < 30_000;
+        if (!stopped && !unloading && !backgrounded && !(e instanceof DOMException && e.name === 'AbortError'))
           record('warning', 'host.sse_reconnect', {}, e instanceof Error ? e.message : String(e));
       }
       // A cleanly ended long-lived stream reconnects at once; failures back
@@ -122,4 +125,13 @@ export function subscribeEvents(onEvent: (e: ServerEvent) => void, onConnect?: (
     stopped = true;
     ctrl?.abort();
   };
+}
+
+/** Last time the page was hidden (backgrounded PWA / tab switch). */
+let lastHidden = 0;
+if (typeof document !== 'undefined') {
+  // Any visibility change (hide or resume) starts the grace period.
+  document.addEventListener('visibilitychange', () => {
+    lastHidden = Date.now();
+  });
 }

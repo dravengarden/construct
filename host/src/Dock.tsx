@@ -9,8 +9,8 @@ import DragIndicatorIcon from '@mui/icons-material/DragIndicator';
 import MoreHorizIcon from '@mui/icons-material/MoreHoriz';
 import OpacityIcon from '@mui/icons-material/Opacity';
 import { Box, ButtonBase, Popover, Slider, Tooltip, Typography } from '@mui/material';
-import { type ReactNode, useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { profile } from './capability';
+import { type ReactNode, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { profile, safeArea } from './capability';
 import { glassSx, tokens } from './tokens';
 
 const DEFAULT_OPACITY = 0.7;
@@ -71,8 +71,21 @@ function surface(opacity: number, shadow: number) {
   };
 }
 
-/** `styleControl: false` drops the opacity/shadow button (phones: width). */
-export function Dock({ children, styleControl = true }: { children: ReactNode; styleControl?: boolean }) {
+/**
+ * `styleControl: false` drops the opacity/shadow button (phones: width).
+ * `autoCollapse` (ms, phones): the dock opens when shown, then folds into its
+ * handle after that long without interaction so it does not cover the app;
+ * 0 pauses it (e.g. while one of its menus is open).
+ */
+export function Dock({
+  children,
+  styleControl = true,
+  autoCollapse = 0,
+}: {
+  children: ReactNode;
+  styleControl?: boolean;
+  autoCollapse?: number;
+}) {
   const [state, setState] = useState<DockState>(load);
   const [contentW, setContentW] = useState(0);
   const [win, setWin] = useState({ w: window.innerWidth, h: window.innerHeight });
@@ -82,6 +95,19 @@ export function Dock({ children, styleControl = true }: { children: ReactNode; s
   const drag = useRef<{ x: number; y: number; left: number; top: number; moved: boolean } | null>(null);
 
   useEffect(() => localStorage.setItem(KEY, JSON.stringify(state)), [state]);
+  // Auto-collapse: open on first show, fold after idle.
+  const [touched, setTouched] = useState(0);
+  const autoOn = autoCollapse > 0;
+  // biome-ignore lint/correctness/useExhaustiveDependencies: open once per mount.
+  useEffect(() => {
+    if (autoOn) setState((s) => (s.collapsed ? { ...s, collapsed: false } : s));
+  }, []);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: re-arm on every interaction.
+  useEffect(() => {
+    if (!autoOn || state.collapsed) return;
+    const t = setTimeout(() => setState((s) => ({ ...s, collapsed: true })), autoCollapse);
+    return () => clearTimeout(t);
+  }, [autoOn, autoCollapse, state.collapsed, touched]);
   useEffect(() => {
     const on = () => setWin({ w: window.innerWidth, h: window.innerHeight });
     window.addEventListener('resize', on);
@@ -99,10 +125,13 @@ export function Dock({ children, styleControl = true }: { children: ReactNode; s
   const height = HANDLE + PAD * 2;
   const fullW = HANDLE + PAD * 2 + contentW;
   const width = state.collapsed ? height : Math.min(fullW, win.w - MARGIN * 2);
-  const freeX = Math.max(0, win.w - width - MARGIN * 2);
-  const freeY = Math.max(0, win.h - height - MARGIN * 2);
-  const left = MARGIN + state.fx * freeX;
-  const top = MARGIN + state.fy * freeY;
+  // Keep clear of the notch / Dynamic Island / home indicator (installed PWA).
+  // biome-ignore lint/correctness/useExhaustiveDependencies: insets change with the window.
+  const safe = useMemo(() => safeArea(), [win]);
+  const freeX = Math.max(0, win.w - width - MARGIN * 2 - safe.left - safe.right);
+  const freeY = Math.max(0, win.h - height - MARGIN * 2 - safe.top - safe.bottom);
+  const left = MARGIN + safe.left + state.fx * freeX;
+  const top = MARGIN + safe.top + state.fy * freeY;
 
   const onPointerDown = (e: React.PointerEvent<HTMLButtonElement>) => {
     e.currentTarget.setPointerCapture(e.pointerId);
@@ -120,8 +149,8 @@ export function Dock({ children, styleControl = true }: { children: ReactNode; s
     }
     setState((s) => ({
       ...s,
-      fx: freeX ? clamp01((d.left + dx - MARGIN) / freeX) : 0.5,
-      fy: freeY ? clamp01((d.top + dy - MARGIN) / freeY) : 0,
+      fx: freeX ? clamp01((d.left + dx - MARGIN - safe.left) / freeX) : 0.5,
+      fy: freeY ? clamp01((d.top + dy - MARGIN - safe.top) / freeY) : 0,
     }));
   };
   const onPointerUp = () => {
@@ -135,6 +164,7 @@ export function Dock({ children, styleControl = true }: { children: ReactNode; s
   return (
     <Box
       data-dock={state.collapsed ? 'collapsed' : 'open'}
+      onPointerDownCapture={() => setTouched((n) => n + 1)}
       sx={{
         ...surface(state.opacity, state.shadow),
         position: 'fixed',

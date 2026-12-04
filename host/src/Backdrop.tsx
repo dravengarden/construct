@@ -5,6 +5,7 @@
  */
 import { Box } from '@mui/material';
 import { type ReactNode, type RefObject, useCallback, useEffect, useRef, useState } from 'react';
+import { profile } from './capability';
 import { tokens } from './tokens';
 
 const SPOT_MASK = 'radial-gradient(circle 110px at var(--mx, -999px) var(--my, -999px), #000 0%, transparent 100%)';
@@ -46,33 +47,43 @@ export function DotLayers({
   y?: number;
   spotRef: RefObject<HTMLDivElement | null>;
 }) {
-  const grid = { backgroundSize: `${size}px ${size}px`, backgroundPosition: `${x}px ${y}px` };
+  // Panning moves an oversized tile layer with a transform (composited, no
+  // repaint); only a zoom that changes the dot size repaints the pattern.
+  // Moving background-position instead repainted the whole screen per frame,
+  // which phones could not keep up with.
+  const ox = (((x % size) + size) % size) - size;
+  const oy = (((y % size) + size) % size) - size;
+  const layer = {
+    position: 'absolute',
+    left: 0,
+    top: 0,
+    width: `calc(100% + ${2 * size}px)`,
+    height: `calc(100% + ${2 * size}px)`,
+    backgroundSize: `${size}px ${size}px`,
+    transform: `translate3d(${ox}px, ${oy}px, 0)`,
+    pointerEvents: 'none',
+  } as const;
+  const hover = !profile().touch;
   return (
-    <>
-      <Box
-        sx={{
-          position: 'absolute',
-          inset: 0,
-          backgroundImage: `radial-gradient(${tokens.dot} 1.2px, transparent 1.4px)`,
-          ...grid,
-          pointerEvents: 'none',
-        }}
-      />
-      <Box
-        ref={spotRef}
-        sx={{
-          position: 'absolute',
-          inset: 0,
-          opacity: 0,
-          transition: 'opacity 500ms ease',
-          backgroundImage: `radial-gradient(${tokens.dotHot} 1.4px, transparent 1.6px)`,
-          ...grid,
-          WebkitMaskImage: SPOT_MASK,
-          maskImage: SPOT_MASK,
-          pointerEvents: 'none',
-        }}
-      />
-    </>
+    <Box sx={{ position: 'absolute', inset: 0, overflow: 'hidden', pointerEvents: 'none' }}>
+      <Box sx={{ ...layer, backgroundImage: `radial-gradient(${tokens.dot} 1.2px, transparent 1.4px)` }} />
+      {hover && (
+        <Box
+          ref={spotRef}
+          sx={{
+            position: 'absolute',
+            inset: 0,
+            opacity: 0,
+            transition: 'opacity 500ms ease',
+            WebkitMaskImage: SPOT_MASK,
+            maskImage: SPOT_MASK,
+            overflow: 'hidden',
+          }}
+        >
+          <Box sx={{ ...layer, backgroundImage: `radial-gradient(${tokens.dotHot} 1.4px, transparent 1.6px)` }} />
+        </Box>
+      )}
+    </Box>
   );
 }
 

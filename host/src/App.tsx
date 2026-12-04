@@ -34,7 +34,7 @@ import { Backdrop, glowColor, useAmbientColor } from './Backdrop';
 import { browserEnv, HostBridge } from './bridge';
 import { Canvas, type CanvasCellRef, type CanvasHandle, DeviceIcon, navigationOrder } from './Canvas';
 import { FloatingMenu, Glass, Pill, THEMES, ThemePill, ZoomPill } from './Chrome';
-import { useProfile } from './capability';
+import { standalone, useProfile } from './capability';
 import { DeviceStage, SANDBOX, type ScaleMode } from './DeviceStage';
 import { Dock, DockButton, DockDivider } from './Dock';
 import { FALLBACK_DEVICES, geometryFor, KNOWN_LIMITS, resolveDevice } from './devices';
@@ -156,12 +156,16 @@ export function App() {
   // On a phone, a phone story fills the screen: the reviewer's phone *is* the
   // device, so no bezel and the browser shell (Safari already applies safe areas).
   const fullBleed = prof.compact && view.mode === 'page' && device.kind === 'phone';
+  // Installed as a PWA, the Host covers the whole screen (viewport-fit=cover):
+  // the story then runs as a home-screen app with the device's safe areas.
+  // In a Safari tab it stays inside the safe area as a browser page.
+  const pwaHost = fullBleed && standalone();
   const frameUrl =
     view.mode !== 'canvas' && rv?.storybook && storyId
       ? storyFrameUrl(
           rv.storybook,
           storyId,
-          fullBleed ? { ...view, shell: 'browser', orientation: 'portrait' } : view,
+          fullBleed ? { ...view, shell: pwaHost ? 'pwa' : 'browser', orientation: 'portrait' } : view,
           reviewMode,
           hostScheme,
         )
@@ -685,14 +689,28 @@ export function App() {
             onZoom={setZoom}
           />
           {stateBanner && (
-            <Box sx={{ position: 'absolute', top: 64, left: panelInset || 16, right: 16, zIndex: 8 }}>
+            <Box
+              sx={{
+                position: 'absolute',
+                top: 'calc(64px + var(--sat))',
+                left: panelInset ? `calc(${panelInset}px + var(--sal))` : 'calc(16px + var(--sal))',
+                right: 'calc(16px + var(--sar))',
+                zIndex: 8,
+              }}
+            >
               {stateBanner}
             </Box>
           )}
         </>
       ) : inPage && (device.kind === 'desktop' || fullBleed) ? (
-        // Standalone desktop page: the app fills the tab; the dock floats above.
-        <Box sx={{ position: 'absolute', inset: 0 }}>
+        // Standalone page: the app fills the tab (inside the Host's safe area,
+        // except a phone story on an installed Host); the dock floats above.
+        <Box
+          sx={{
+            position: 'absolute',
+            inset: pwaHost ? 0 : 'var(--sat) var(--sar) var(--sab) var(--sal)',
+          }}
+        >
           {banner}
           {frameUrl && (
             <iframe
@@ -717,7 +735,14 @@ export function App() {
         <Backdrop glow={ambient}>
           <Box
             ref={stageRef}
-            sx={{ position: 'absolute', top: inPage ? 0 : 64, left: 0, right: 0, bottom: 0, display: 'flex' }}
+            sx={{
+              position: 'absolute',
+              top: inPage ? 0 : 'calc(64px + var(--sat))',
+              left: 0,
+              right: 0,
+              bottom: 0,
+              display: 'flex',
+            }}
           >
             <DeviceStage
               frameUrl={frameUrl}
@@ -755,8 +780,8 @@ export function App() {
       <Box
         sx={{
           position: 'absolute',
-          top: 16,
-          left: 16,
+          top: 'calc(16px + var(--sat))',
+          left: 'calc(16px + var(--sal))',
           display: inPage ? 'none' : 'flex',
           gap: 1,
           alignItems: 'center',
@@ -802,8 +827,8 @@ export function App() {
       <Box
         sx={{
           position: 'absolute',
-          top: 16,
-          right: 16,
+          top: 'calc(16px + var(--sat))',
+          right: 'calc(16px + var(--sar))',
           display: inPage ? 'none' : 'flex',
           gap: 1,
           alignItems: 'center',
@@ -870,10 +895,10 @@ export function App() {
         <Glass
           sx={{
             position: 'absolute',
-            top: 64,
-            left: 16,
+            top: 'calc(64px + var(--sat))',
+            left: 'calc(16px + var(--sal))',
             maxHeight: prof.compact ? '55%' : 'calc(100% - 80px)',
-            width: prof.compact ? 'calc(100% - 32px)' : 268,
+            width: prof.compact ? 'calc(100% - 32px - var(--sal) - var(--sar))' : 268,
             overflowY: 'auto',
             WebkitOverflowScrolling: 'touch',
             zIndex: 9,
@@ -894,7 +919,9 @@ export function App() {
 
       {/* Bottom right: zoom */}
       {inCanvas && rv && (
-        <Box sx={{ position: 'absolute', right: 16, bottom: 16, zIndex: 10 }}>
+        <Box
+          sx={{ position: 'absolute', right: 'calc(16px + var(--sar))', bottom: 'calc(16px + var(--sab))', zIndex: 10 }}
+        >
           <ZoomPill
             zoom={zoom}
             onZoomIn={() => canvasRef.current?.zoomBy(1.25)}
@@ -926,7 +953,7 @@ export function App() {
 
       {inPage && rv && prof.compact && (
         // Phone dock: navigation and reload up front, the rest in one menu.
-        <Dock styleControl={false}>
+        <Dock styleControl={false} autoCollapse={moreAnchor || variantAnchor || picker ? 0 : 4000}>
           <DockButton label="Back to the canvas" onClick={() => patchView({ mode: 'canvas' })}>
             <GridViewIcon sx={{ fontSize: 18 }} />
           </DockButton>

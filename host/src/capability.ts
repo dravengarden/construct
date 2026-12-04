@@ -179,3 +179,43 @@ export function installProfile(): void {
     t = window.setTimeout(() => set(compute()), 200);
   });
 }
+
+export interface Insets {
+  top: number;
+  right: number;
+  bottom: number;
+  left: number;
+}
+
+let probe: HTMLDivElement | null = null;
+/**
+ * The Host's own safe-area insets (notch, Dynamic Island, home indicator) in
+ * CSS px; non-zero only with `viewport-fit=cover` (installed PWA).
+ */
+export function safeArea(): Insets {
+  if (typeof document === 'undefined' || !document.body) return { top: 0, right: 0, bottom: 0, left: 0 };
+  if (!probe) {
+    probe = document.createElement('div');
+    probe.setAttribute('aria-hidden', 'true');
+    probe.style.cssText =
+      'position:fixed;visibility:hidden;pointer-events:none;top:0;left:0;width:0;height:0;' +
+      'padding:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left)';
+    document.body.appendChild(probe);
+  }
+  const cs = getComputedStyle(probe);
+  return {
+    top: parseFloat(cs.paddingTop) || 0,
+    right: parseFloat(cs.paddingRight) || 0,
+    bottom: parseFloat(cs.paddingBottom) || 0,
+    left: parseFloat(cs.paddingLeft) || 0,
+  };
+}
+
+/** Installed as a home-screen app (no browser chrome). */
+export function standalone(): boolean {
+  return (
+    mq('(display-mode: standalone)') ||
+    mq('(display-mode: fullscreen)') ||
+    (navigator as Navigator & { standalone?: boolean }).standalone === true
+  );
+}
