@@ -18,3 +18,5 @@ contract and lists decisions not to revisit (§15).
 - Build Hawk artifacts on Hawk; build and sign the desktop shell only on the
   Mac; never build on OVH.
 - Activating Hawk routing changes requires explicit user approval.
+- Host UI work follows [`docs/design-language.md`](docs/design-language.md);
+  update it in the same change when the UI language changes.

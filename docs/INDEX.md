@@ -15,3 +15,6 @@ Columbus and Cowboy.
 - [`plan.md`](plan.md) — build contract for the single implementation pass:
   architecture, addon review mode, Host, service, CLI, desktop shell, Hawk
   integration, Cowboy adoption, acceptance, and review record
+- [`design-language.md`](design-language.md) — the Host's design language:
+  principles, surfaces, tokens, type, shape, elevation, motion, components,
+  modes, and do/don't
