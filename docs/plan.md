@@ -819,3 +819,21 @@ Acceptance adds C1–C3 (canvas, snapshots, open/return): 24/24 twice.
   mode) and C6 (appearance). `--host-loopback <url>` serves only the Host
   origin from a candidate service and relays other routes to the live router,
   so a new Host build is checked against live previews.
+
+## 22. Comments removed (2026-12-04)
+
+- Owner decision: no comments or pins. Feedback and decisions happen in the
+  agent chat (as for verdicts in §20). This supersedes the comment, pin,
+  draft, and resolve parts of §7, §8, and §14.
+- Removed: the Host comments panel, composer, drafts, pins, and per-frame
+  open counts; the canvas Comment action; `POST /api/comments`,
+  `GET /api/feedback[.md]`, the `feedback-changed` event; the agent socket's
+  `feedback` and `resolve` ops and the CLI commands; the `comments` and
+  `comment_status` tables (dropped at start-up) and retention. The SQLite file
+  keeps its name (`feedback.sqlite`) and now holds only the review registry.
+- Full screen has no side panel: the stage uses the whole window, and a
+  variant pill next to the review title switches variants of the board.
+- The bridge protocol is unchanged (byte-identical copy in the addon); the
+  Host ignores `pick-result` and never sends `pick-start`/`flash`.
+- Acceptance replaces the pin/comment checks with 6a (variant pill) and 6b
+  (a republish reloads the Host in place, keeps the view, and reconnects).

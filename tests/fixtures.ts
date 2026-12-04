@@ -106,19 +106,3 @@ export function writeReview(dir: string, text = REVIEW_FILE, name = 'storybook-r
 }
 
 export const BOARD_KEY = 'src/stories/Drafts/PromptComposer.stories.tsx';
-
-export function context(storyId = 'drafts-prompt-composer--a-unified') {
-  return {
-    review: REVIEW,
-    buildId: 'b1-aaaa',
-    boardKey: BOARD_KEY,
-    storyId,
-    variantName: 'A · Unified',
-    device: 'iphone18Pro',
-    orientation: 'portrait' as const,
-    shell: 'browser' as const,
-    keyboard: { mode: 'auto' as const, layout: 'ios-en' as const, height: 301, open: false },
-    args: { density: 'compact' },
-    settings: { runState: 'running' },
-  };
-}

@@ -44,7 +44,7 @@ import type { ConfigError, ResolvedBoard } from './reviewConfig';
  * - `invalid`: the file (or its boards/stories) has errors; the last good
  *   version keeps rendering.
  * - `missing`: the registered file no longer exists (e.g. the worktree was
- *   cleaned up); feedback is kept.
+ *   cleaned up).
  * - `unreachable`: the Storybook does not answer (e.g. the preview expired).
  * - `loading`: not read yet.
  */
@@ -65,7 +65,6 @@ export interface ReviewSummary {
   bridgeProtocol: number | null;
   addonVersion: string | null;
   boardCount: number;
-  openComments: number;
   registeredAt: string;
   lastReadAt: string | null;
   missingSince: string | null;
@@ -81,60 +80,6 @@ export interface ReviewDetail extends ReviewSummary {
 export type KeyboardMode = 'auto' | 'pinned' | 'off';
 export type KeyboardLayout = 'ios-en' | 'ios-zh' | 'ipad-docked' | 'ipad-floating' | 'hardware' | 'none';
 
-export interface CommentContext {
-  review: string;
-  buildId: string | null;
-  boardKey: string;
-  storyId: string;
-  variantName: string | null;
-  device: string;
-  orientation: Orientation;
-  shell: Shell;
-  keyboard: { mode: KeyboardMode; layout: KeyboardLayout; height: number; open: boolean };
-  args: Record<string, unknown>;
-  settings: Record<string, unknown>;
-}
-
-export interface CommentTarget {
-  selector: string;
-  component: string | null;
-  text: string;
-  rect: { top: number; left: number; width: number; height: number };
-}
-
-export type CommentStatus = 'open' | 'resolved';
-
-export interface FeedbackComment {
-  id: string;
-  review: string;
-  boardKey: string;
-  storyId: string;
-  buildId: string | null;
-  body: string;
-  context: CommentContext | null;
-  target: CommentTarget | null;
-  createdAt: string;
-  author: string;
-  status: CommentStatus;
-  statusNote: string | null;
-  statusActor: string | null;
-  statusAt: string | null;
-}
-
-export interface FeedbackView {
-  review: string;
-  comments: FeedbackComment[];
-}
-
-export interface NewCommentRequest {
-  review: string;
-  storyId: string;
-  buildId: string | null;
-  body: string;
-  context: CommentContext;
-  target: CommentTarget | null;
-}
-
 export interface NavigateTarget {
   review: string;
   board?: string;
@@ -146,7 +91,6 @@ export interface NavigateTarget {
 
 export type ServerEvent =
   | { type: 'review-changed'; ids: string[] }
-  | { type: 'feedback-changed'; review: string }
   | { type: 'navigate'; target: NavigateTarget; seq: number; at: number }
   | { type: 'snapshot-ready'; review: string; buildId: string; storyId: string; device: string };
 

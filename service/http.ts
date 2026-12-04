@@ -2,22 +2,19 @@
  * Reviewer HTTPS surface (behind Caddy + hawk-routes, overlay-only). Serves
  * the Host and the read/write API. Every `/api/*` request must carry the
  * exact Host `Origin`, `Sec-Fetch-Site: same-origin`, and the CSRF token
- * embedded in the Host HTML. HTTPS cannot resolve comments.
+ * embedded in the Host HTML.
  */
 import { timingSafeEqual } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
-import { feedbackMarkdown, isReviewId, validateNewComment } from '../shared/feedback';
 import { LIMITS } from '../shared/limits';
 import type { ServerEvent } from '../shared/types';
 import type { ReviewRegistry } from './reviews';
 import type { SnapshotService } from './snapshots';
-import { type FeedbackStore, StoreError } from './store';
 
 export interface AppDeps {
   registry: ReviewRegistry;
   snapshots?: SnapshotService;
-  store: FeedbackStore;
   hostDir: string | null;
   hostOrigin: string;
   csrfToken: string;
@@ -119,7 +116,7 @@ export function checkApiRequest(req: Request, hostOrigin: string, csrfToken: str
 }
 
 export function createFetchHandler(deps: AppDeps): (req: Request) => Promise<Response> {
-  const { registry, store, events } = deps;
+  const { registry, events } = deps;
   let inFlight = 0;
 
   const serveHost = (pathname: string): Response => {
@@ -225,49 +222,6 @@ export function createFetchHandler(deps: AppDeps): (req: Request) => Promise<Res
       const hidden = (body as { hidden?: unknown }).hidden;
       if (typeof hidden !== 'boolean') return err(400, 'invalid', 'hidden must be a boolean');
       return registry.setHidden(hideMatch[1]!, hidden) ? json({ ok: true }) : err(404, 'not_found', 'review not found');
-    }
-    if (req.method === 'GET' && (p === '/api/feedback' || p === '/api/feedback.md')) {
-      const review = url.searchParams.get('review');
-      if (!isReviewId(review) || !registry.isKnown(review)) return err(404, 'not_found', 'review not found');
-      const board = url.searchParams.get('board') ?? undefined;
-      const view = store.feedback(review, { boardKey: board, includeResolved: url.searchParams.get('all') === '1' });
-      if (p === '/api/feedback.md') {
-        const detail = registry.detail(review);
-        return new Response(feedbackMarkdown(view, detail?.boards ?? [], { boardKey: board }), {
-          headers: { 'Content-Type': 'text/markdown; charset=utf-8', 'Cache-Control': 'no-store' },
-        });
-      }
-      return json({ feedback: view });
-    }
-    if (req.method === 'POST' && p === '/api/comments') {
-      const body = await readJsonBody(req);
-      if (body instanceof Response) return body;
-      const v = validateNewComment(body);
-      if (typeof v === 'string') return err(400, 'invalid', v);
-      if (!registry.isKnown(v.review)) return err(404, 'not_found', 'review not found');
-      // The board comes from the review's last good resolution; a draft saved
-      // after the file disappeared keeps its captured board.
-      const boardKey = registry.boardOf(v.review, v.storyId) ?? v.context.boardKey;
-      try {
-        const comment = store.addComment({
-          review: v.review,
-          boardKey,
-          storyId: v.storyId,
-          buildId: v.buildId,
-          body: v.body,
-          context: v.context,
-          target: v.target,
-          author: 'reviewer',
-        });
-        events.emit({ type: 'feedback-changed', review: v.review });
-        return json({ comment }, 201);
-      } catch (e) {
-        if (e instanceof StoreError) return err(e.code === 'limit' ? 413 : 400, e.code, e.message);
-        throw e;
-      }
-    }
-    if (/^\/api\/comments\/[^/]+\/(resolve|status)$/.test(p)) {
-      return err(403, 'agent_only', 'comments are resolved only through the agent socket');
     }
     return err(404, 'not_found', 'unknown endpoint');
   };

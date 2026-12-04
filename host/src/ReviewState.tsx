@@ -33,12 +33,10 @@ const TITLES: Record<string, string> = {
 function Actions({
   review,
   onCopyPrompt,
-  onExport,
   onHide,
 }: {
   review: ReviewDetail;
   onCopyPrompt: () => void;
-  onExport: () => void;
   onHide: () => void;
 }) {
   return (
@@ -46,11 +44,6 @@ function Actions({
       <Button size="small" variant="contained" onClick={onCopyPrompt}>
         Copy note for the agent
       </Button>
-      {review.openComments > 0 && (
-        <Button size="small" variant="outlined" onClick={onExport}>
-          Copy {review.openComments} open comment{review.openComments === 1 ? '' : 's'}
-        </Button>
-      )}
       {review.state === 'missing' && (
         <Button size="small" onClick={onHide}>
           Hide from list
@@ -76,12 +69,7 @@ function ErrorList({ review }: { review: ReviewDetail }) {
 }
 
 /** Banner over a still-rendering review (last good version). */
-export function ReviewStateBanner(props: {
-  review: ReviewDetail;
-  onCopyPrompt: () => void;
-  onExport: () => void;
-  onHide: () => void;
-}) {
+export function ReviewStateBanner(props: { review: ReviewDetail; onCopyPrompt: () => void; onHide: () => void }) {
   const r = props.review;
   if (r.state === 'ok' || r.state === 'loading') return null;
   return (
@@ -104,12 +92,7 @@ export function ReviewStateBanner(props: {
 }
 
 /** Full-stage state when nothing can be rendered. */
-export function ReviewStatePanel(props: {
-  review: ReviewDetail;
-  onCopyPrompt: () => void;
-  onExport: () => void;
-  onHide: () => void;
-}) {
+export function ReviewStatePanel(props: { review: ReviewDetail; onCopyPrompt: () => void; onHide: () => void }) {
   const r = props.review;
   return (
     <Box sx={{ flex: 1, display: 'grid', placeItems: 'center', bgcolor: tokens.stage, p: 4 }}>
@@ -120,11 +103,6 @@ export function ReviewStatePanel(props: {
           {r.path}
         </Typography>
         <ErrorList review={r} />
-        {r.openComments > 0 && (
-          <Typography sx={{ fontSize: 13 }}>
-            Your {r.openComments} open comment{r.openComments === 1 ? ' is' : 's are'} kept.
-          </Typography>
-        )}
         <Actions {...props} />
       </Box>
     </Box>

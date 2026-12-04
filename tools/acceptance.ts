@@ -574,18 +574,6 @@ try {
   ).catch(() => null);
   check('1b Manager page refuses to embed', Boolean(refused), refused?.slice(0, 120) ?? 'no CSP violation logged');
   await evalIn(`document.getElementById('manager-probe')?.remove()`);
-  await evalIn(
-    `(() => { const e = [...document.querySelectorAll('p, span, div')].find((x) => x.children.length === 0 && x.textContent === 'B · Docked'); e?.click(); })()`,
-  );
-  const v2 = await waitFor(
-    'variant 2',
-    async () => {
-      const s = await hostState();
-      return s.variant.includes('b-docked') ? s.variant : null;
-    },
-    10_000,
-  ).catch(() => '');
-  check('1c Picking variant B in the panel switches the story', Boolean(v2), v2);
 
   // 2. Live app on iPhone selected with the leader; cold render reads emulated values.
   await openHost({
@@ -758,93 +746,44 @@ try {
   ).catch(() => false);
   check('5b Changing an arg shows the echoed applied value', argOk && argEcho);
 
-  // 6. Pinned comment survives a republish; saves with the original buildId and variant; late pick discarded.
-  const before = await evalIn<{ buildId: string | null }>(
-    `(async () => { const r = await fetch('/api/reviews/${PUB}', { headers: { 'X-SBR-CSRF': document.querySelector('meta[name=sbr-csrf]').content } }); return (await r.json()).review; })()`,
-  );
-  await press('Pin a comment to an element');
-  await sleep(500);
-  const sf6 = await storyFrameId();
-  const tgt = await evalIn<{ x: number; y: number }>(
-    `(() => { const r = document.querySelector('[data-testid="review-composer"]').getBoundingClientRect(); return { x: r.left + 20, y: r.top + 10 }; })()`,
-    sf6,
-  );
-  rect = await iframeRect();
-  await click(rect.left + tgt.x, rect.top + tgt.y);
-  const pinned = await waitFor(
-    'pin target',
-    () => evalIn<boolean>(`document.body.innerText.includes('📌')`),
-    5000,
+  // 6. A republish reloads the open Host in place and the bridge reconnects.
+  // The variant pill switches variants in full screen.
+  await openHost({ review: PUB, story: DRAFT_STORY, device: 'desktop-1512', shell: 'browser', kb: 'auto' });
+  await waitFor('bridge ready', async () => (await hostState()).ready, 30_000);
+  await press('Variant');
+  await pickOption('B · Docked');
+  const viaPill = await waitFor(
+    'variant via pill',
+    async () => ((await hostState()).variant.includes('b-docked') ? true : null),
+    10_000,
   ).catch(() => false);
-  check('6a Pin mode captures a target', pinned);
-  await cdp.send('Input.insertText', { text: 'Composer padding feels tight — survive republish' }, S);
-  // Start a second pick, then republish: the outstanding pick must be discarded.
-  await key('Escape', {}, 'Escape');
-  await press('Pin a comment to an element');
+  check('6a The variant pill switches variants in full screen', viaPill);
   if (REPUBLISH) {
+    const before = await evalIn<string | null>(
+      `(async () => { const r = await fetch('/api/reviews/${PUB}', { headers: { 'X-SBR-CSRF': document.querySelector('meta[name=sbr-csrf]').content } }); return (await r.json()).review.buildId; })()`,
+    );
     console.log('… republishing (this takes a few minutes)');
     await republish();
-    await waitFor(
-      'reload after publication-changed',
+    const reloaded = await waitFor(
+      'reload after a new build',
       () => evalIn<boolean>(`document.body.innerText.includes('Storybook updated')`),
-      60_000,
+      90_000,
     ).catch(() => false);
-    await waitFor('bridge ready', async () => (await hostState()).ready, 60_000);
-  }
-  const draftState = await evalIn<{
-    body: string;
-    pickId: string | null;
-    buildId: string;
-    storyId: string;
-    target: boolean;
-  } | null>(
-    `(() => { const d = JSON.parse(localStorage.getItem('sbr-draft') ?? 'null'); return d && { body: d.body, pickId: d.pickId, buildId: d.context.buildId, storyId: d.context.storyId, target: !!d.target }; })()`,
-  );
-  check(
-    '6b Draft survives republish with the original buildId and variant; outstanding pick discarded',
-    Boolean(
-      draftState?.body.includes('survive') &&
-        draftState.buildId === before.buildId &&
-        draftState.storyId === DRAFT_STORY &&
-        (draftState.pickId === null || !REPUBLISH) &&
-        draftState.target,
-    ),
-    JSON.stringify(draftState),
-  );
-  await evalIn(
-    `(() => { const b = [...document.querySelectorAll('button')].find((x) => x.textContent === 'Save'); b?.click(); })()`,
-  );
-  await sleep(1000);
-
-  // 7. Agent socket: feedback and resolve.
-  const fb = (await agentRequest(SOCKET, { op: 'feedback', id: PUB, all: true })) as {
-    view: {
-      comments: Array<{ id: string; body: string; buildId: string; storyId: string; status: string; target: unknown }>;
-    };
-  };
-  const saved = fb.view.comments.find((c) => c.body.includes('survive republish'));
-  check(
-    '7a feedback over the socket returns the pinned comment',
-    Boolean(saved && saved.buildId === before.buildId && saved.storyId === DRAFT_STORY && saved.target),
-    JSON.stringify(saved ?? null).slice(0, 200),
-  );
-  if (saved) {
-    const r = (await agentRequest(SOCKET, {
-      op: 'resolve',
-      comment: saved.id,
-      note: 'Acceptance: resolved by agent',
-    })) as {
-      statusActor: string;
-      body: string;
-    };
+    const ready = await waitFor('bridge ready', async () => ((await hostState()).ready ? true : null), 60_000).catch(
+      () => false,
+    );
+    const after = await evalIn<string | null>(
+      `(async () => { const r = await fetch('/api/reviews/${PUB}', { headers: { 'X-SBR-CSRF': document.querySelector('meta[name=sbr-csrf]').content } }); return (await r.json()).review.buildId; })()`,
+    );
+    const q = new URLSearchParams(await evalIn<string>('location.search'));
     check(
-      '7b resolve records agent:<uid> and keeps the comment intact',
-      r.statusActor === `agent:${process.getuid!()}` && r.body === saved.body,
-      r.statusActor,
+      '6b A republish reloads the Host in place, keeps the view, and reconnects the bridge',
+      Boolean(reloaded && ready && before !== after && q.get('story')?.includes('b-docked')),
+      `${before} → ${after}`,
     );
   }
 
-  // 8. The agent's `open` switches the open Host.
+  // 7. The agent's `open` switches the open Host.
   await agentRequest(SOCKET, { op: 'open', id: PUB, board: LIVE_BOARD, device: 'iphone18Pro', navigate: true });
   const navigated = await waitFor(
     'navigate',
@@ -854,9 +793,9 @@ try {
     },
     15_000,
   ).catch(() => '');
-  check('8 `storybook-review open` switches the open Host', Boolean(navigated), navigated);
+  check('7 `storybook-review open` switches the open Host', Boolean(navigated), navigated);
 
-  // 9. Deleting the review file: friendly state, last good version, recovery.
+  // 8. Deleting the review file: friendly state, last good version, recovery.
   fs.rmSync(reviewFile);
   const missingShown = await waitFor(
     'missing banner',
@@ -864,14 +803,14 @@ try {
     20_000,
   ).catch(() => false);
   const stillRendering = await evalIn<boolean>(`!!document.querySelector('iframe[title="Story"]')`);
-  check('9a deleted file shows a friendly notice and keeps rendering', missingShown && stillRendering);
+  check('8a deleted file shows a friendly notice and keeps rendering', missingShown && stillRendering);
   fs.writeFileSync(reviewFile, reviewText);
   const recovered = await waitFor(
     'recovered',
     () => evalIn<boolean>(`!document.body.innerText.includes('The review file is gone')`),
     20_000,
   ).catch(() => false);
-  check('9b restoring the file recovers automatically', recovered);
+  check('8b restoring the file recovers automatically', recovered);
   await agentRequest(SOCKET, { op: 'unregister', id: PUB });
 } catch (e) {
   check('acceptance run', false, e instanceof Error ? e.message : String(e));

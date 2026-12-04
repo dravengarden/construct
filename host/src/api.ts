@@ -1,11 +1,4 @@
-import type {
-  FeedbackComment,
-  FeedbackView,
-  NewCommentRequest,
-  ReviewDetail,
-  ReviewSummary,
-  ServerEvent,
-} from '../../shared/types';
+import type { ReviewDetail, ReviewSummary, ServerEvent } from '../../shared/types';
 
 function csrf(): string {
   return document.querySelector('meta[name="sbr-csrf"]')?.getAttribute('content') ?? '';
@@ -41,19 +34,6 @@ export const api = {
       method: 'PUT',
       body: JSON.stringify({ hidden }),
     }),
-  feedback: (id: string, all = false) =>
-    call<{ feedback: FeedbackView }>(`/api/feedback?review=${encodeURIComponent(id)}${all ? '&all=1' : ''}`).then(
-      (r) => r.feedback,
-    ),
-  feedbackMarkdown: (id: string, boardKey?: string) => {
-    const q = new URLSearchParams({ review: id });
-    if (boardKey) q.set('board', boardKey);
-    return call<string>(`/api/feedback.md?${q}`);
-  },
-  addComment: (req: NewCommentRequest) =>
-    call<{ comment: FeedbackComment }>('/api/comments', { method: 'POST', body: JSON.stringify(req) }).then(
-      (r) => r.comment,
-    ),
 };
 
 /**

@@ -1,8 +1,8 @@
 import ArrowBackIcon from '@mui/icons-material/ArrowBack';
+import ExpandMoreIcon from '@mui/icons-material/ExpandMore';
 import KeyboardIcon from '@mui/icons-material/KeyboardOutlined';
 import MenuIcon from '@mui/icons-material/Menu';
 import OpenInNewIcon from '@mui/icons-material/OpenInNew';
-import PushPinOutlinedIcon from '@mui/icons-material/PushPinOutlined';
 import ScreenRotationIcon from '@mui/icons-material/ScreenRotationOutlined';
 import TuneIcon from '@mui/icons-material/Tune';
 import {
@@ -21,32 +21,23 @@ import {
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { canvasShell } from '../../shared/canvas';
 import type { Json, RuntimeSchema, StoryToHost } from '../../shared/protocol';
-import type {
-  Board,
-  FeedbackComment,
-  FeedbackView,
-  KeyboardLayout,
-  ManifestDevice,
-  ReviewDetail,
-  ReviewSummary,
-  Shell,
-} from '../../shared/types';
+import type { Board, KeyboardLayout, ManifestDevice, ReviewDetail, ReviewSummary, Shell } from '../../shared/types';
 import { api, subscribeEvents } from './api';
 import { browserEnv, HostBridge } from './bridge';
 import { Canvas, type CanvasCellRef, type CanvasHandle, navigationOrder } from './Canvas';
-import { Glass, Pill, ThemePill, ZoomPill } from './Chrome';
+import { FloatingMenu, Glass, Pill, ThemePill, ZoomPill } from './Chrome';
 import { DeviceStage, type ScaleMode } from './DeviceStage';
 import { FALLBACK_DEVICES, geometryFor, KNOWN_LIMITS, resolveDevice } from './devices';
 import { defaultLayout, LAYOUTS, requestedHeight } from './keyboard';
 import { ListPicker } from './ListPicker';
 import { PageView } from './PageView';
-import { BoardsPanel, type CommentDraft, CommentsPanel, loadDraft, saveDraft } from './Panels';
+import { BoardsPanel } from './Panels';
 import { agentPrompt, ReviewStateBanner, ReviewStatePanel } from './ReviewState';
 import { tokens } from './tokens';
 import { parseView, serializeView, storyFrameUrl, type ViewState } from './viewState';
 import { Widget, type WidgetHandle, type WidgetItem, widgetItems } from './Widget';
 
-type Picker = null | 'rv' | 'device' | 'shell' | 'keyboard' | 'help';
+type Picker = null | 'rv' | 'device' | 'shell' | 'keyboard';
 
 interface StoryInfo {
   review: { question?: string; summary?: string; devices?: string[] } | null;
@@ -68,16 +59,6 @@ const SHELL_LABEL: Record<Shell, string> = {
   native: 'Native shell',
 };
 
-function _timeAgo(iso: string): string {
-  const t = Date.parse(iso);
-  if (!Number.isFinite(t)) return '';
-  const s = Math.max(0, (Date.now() - t) / 1000);
-  if (s < 60) return 'just now';
-  if (s < 3600) return `${Math.floor(s / 60)}m ago`;
-  if (s < 86400) return `${Math.floor(s / 3600)}h ago`;
-  return `${Math.floor(s / 86400)}d ago`;
-}
-
 function isTypingTarget(el: EventTarget | null): boolean {
   const h = el as HTMLElement | null;
   if (!h) return false;
@@ -88,7 +69,6 @@ export function App() {
   const [view, setView] = useState<ViewState>(() => parseView(location.search));
   const [reviews, setReviews] = useState<ReviewSummary[]>([]);
   const [rv, setRv] = useState<ReviewDetail | null>(null);
-  const [feedback, setFeedback] = useState<FeedbackView | null>(null);
   const [frameNonce, setFrameNonce] = useState(0);
   const [picker, setPicker] = useState<Picker>(null);
   const [scale, _setScale] = useState<ScaleMode>('fit');
@@ -98,7 +78,6 @@ export function App() {
   // Bridge-reported state (only applied values are shown).
   const [ready, setReady] = useState(false);
   const [bridgeMissing, setBridgeMissing] = useState(false);
-  const [readyBuildId, setReadyBuildId] = useState<string | null>(null);
   const [_leader, setLeader] = useState('Control+Backquote');
   const [storyInfo, setStoryInfo] = useState<StoryInfo | null>(null);
   const [runtime, setRuntime] = useState<{ schema: RuntimeSchema | null; applied: Record<string, Json> }>({
@@ -118,12 +97,6 @@ export function App() {
   const desiredSettings = useRef<Record<string, Record<string, Json>>>({});
   const desiredArgs = useRef<Record<string, Record<string, Json>>>({});
 
-  // Comments.
-  const [draft, setDraft] = useState<CommentDraft | null>(() => loadDraft());
-  const [composerOpen, setComposerOpen] = useState(() => loadDraft() !== null);
-  const [saving, setSaving] = useState(false);
-  const [saveError, setSaveError] = useState<string | null>(null);
-
   const iframeRef = useRef<HTMLIFrameElement | null>(null);
   const canvasRef = useRef<CanvasHandle>(null);
   const [snapshotVersion, setSnapshotVersion] = useState<Record<string, number>>({});
@@ -140,7 +113,6 @@ export function App() {
   }
   const bridge = bridgeRef.current;
 
-  useEffect(() => saveDraft(draft), [draft]);
   useEffect(() => {
     history.replaceState(null, '', serializeView(view));
   }, [view]);
@@ -189,22 +161,16 @@ export function App() {
     [notify],
   );
 
-  const loadFeedback = useCallback((label: string) => {
-    api.feedback(label).then(setFeedback, () => setFeedback(null));
-  }, []);
-
   useEffect(refreshReviews, [refreshReviews]);
 
   useEffect(() => {
     if (!view.review) {
       setRv(null);
-      setFeedback(null);
       setPicker('rv');
       return;
     }
     void loadReview(view.review);
-    loadFeedback(view.review);
-  }, [view.review, loadReview, loadFeedback]);
+  }, [view.review, loadReview]);
 
   // Default board/variant when the publication loads or the board disappears.
   useEffect(() => {
@@ -217,7 +183,7 @@ export function App() {
     }
   }, [rv, board, storyId, view.story, patchView]);
 
-  // Server events: publication-changed reloads in place; feedback-changed refetches.
+  // Server events: review-changed reloads in place; navigate follows the agent.
   const viewRef = useRef(view);
   viewRef.current = view;
   const rvRef = useRef(rv);
@@ -240,9 +206,6 @@ export function App() {
           refreshReviews();
           const id = viewRef.current.review;
           if (id && e.ids.includes(id)) refreshCurrent(id);
-        } else if (e.type === 'feedback-changed') {
-          if (rvRef.current?.id === e.review) loadFeedback(e.review);
-          refreshReviews();
         } else if (e.type === 'snapshot-ready') {
           if (viewRef.current.review === e.review) {
             const k = `${e.storyId}|${e.device}`;
@@ -275,11 +238,10 @@ export function App() {
         const id = viewRef.current.review;
         refreshReviews();
         if (!id || rvRef.current?.id !== id) return;
-        loadFeedback(id);
         refreshCurrent(id);
       },
     );
-  }, [refreshReviews, loadReview, loadFeedback, notify]);
+  }, [refreshReviews, loadReview, notify]);
 
   // ---- Bridge -------------------------------------------------------------
   const sendKeyboard = useCallback(
@@ -301,7 +263,6 @@ export function App() {
         if (missingTimer.current) clearTimeout(missingTimer.current);
         setReady(true);
         setBridgeMissing(false);
-        setReadyBuildId(m.buildId);
         setLeader(m.leader);
         if (rv && m.buildId && rv.buildId && m.buildId !== rv.buildId) void loadReview(rv.id);
         // Replay settings (per publication) and args (per story).
@@ -330,19 +291,9 @@ export function App() {
       case 'error':
         notify(`Story ${m.kind}: ${m.message}`, 'error');
         break;
-      case 'pick-result':
-        setDraft((d) => {
-          if (!d || d.pickId !== m.pickId) return d; // stale pick: discard
-          return {
-            ...d,
-            pickId: null,
-            target: { selector: m.selector, component: m.component, text: m.text, rect: m.rect },
-          };
-        });
-        setComposerOpen(true);
-        break;
       case 'leader':
-        // Shortcuts were removed; the leader chord is ignored.
+      case 'pick-result':
+        // Shortcuts and comments were removed; these messages are ignored.
         break;
     }
   };
@@ -353,8 +304,6 @@ export function App() {
     setRuntime({ schema: null, applied: {} });
     setEditableFocus(false);
     setAppliedOverlap(0);
-    // A pick outstanding on the old channel can never complete.
-    setDraft((d) => (d?.pickId ? { ...d, pickId: null } : d));
     if (!rv || !frameUrl) return;
     if (!reviewMode) {
       setBridgeMissing(true);
@@ -414,69 +363,6 @@ export function App() {
     [runtime, storyInfo],
   );
 
-  const captureContext = useCallback(() => {
-    if (!rv || !board || !storyId) return null;
-    return {
-      review: rv.id,
-      buildId: readyBuildId ?? rv.buildId,
-      boardKey: board.key,
-      storyId,
-      variantName: board.stories.find((s) => s.id === storyId)?.name ?? null,
-      device: device.id,
-      orientation: view.orientation,
-      shell: view.shell,
-      keyboard: { mode: view.kb, layout, height: kbHeight, open: kbVisible },
-      args: storyInfo?.appliedArgs ?? {},
-      settings: runtime.applied,
-    };
-  }, [rv, board, storyId, readyBuildId, device.id, view, layout, kbHeight, kbVisible, storyInfo, runtime.applied]);
-
-  const startComment = useCallback(
-    (pin: boolean) => {
-      if (draft && !pin) {
-        setComposerOpen(true);
-        return;
-      }
-      const context = captureContext();
-      if (!context) return;
-      if (pin && !ready) {
-        notify('Pins need the review bridge; the story is not ready.', 'error');
-        return;
-      }
-      const pickId = pin ? crypto.randomUUID().slice(0, 12) : null;
-      // An existing draft keeps its captured context; a pin only adds a target.
-      setDraft((d) => (d ? { ...d, pickId } : { body: '', context, target: null, pickId }));
-      setComposerOpen(true);
-      if (pickId) bridge.send({ type: 'pick-start', pickId });
-    },
-    [draft, captureContext, ready, notify, bridge],
-  );
-
-  const saveComment = useCallback(async () => {
-    if (!draft?.body.trim()) return;
-    setSaving(true);
-    setSaveError(null);
-    try {
-      await api.addComment({
-        review: draft.context.review,
-        storyId: draft.context.storyId,
-        buildId: draft.context.buildId,
-        body: draft.body,
-        context: draft.context,
-        target: draft.target,
-      });
-      setDraft(null);
-      setComposerOpen(false);
-      if (rv) loadFeedback(rv.id);
-      notify('Comment saved', 'success');
-      rootRef.current?.focus();
-    } catch (e) {
-      setSaveError((e as Error).message);
-    } finally {
-      setSaving(false);
-    }
-  }, [draft, rv, loadFeedback, notify]);
-
   const copy = useCallback(
     async (text: string, what: string) => {
       try {
@@ -488,14 +374,6 @@ export function App() {
     },
     [notify],
   );
-
-  const selectComment = (c: FeedbackComment) => {
-    if (c.boardKey !== board?.key || c.storyId !== storyId) {
-      patchView({ board: c.boardKey, story: c.storyId });
-      return;
-    }
-    if (c.target) bridge.send({ type: 'flash', selector: c.target.selector });
-  };
 
   // ---- Canvas -------------------------------------------------------------
   const [selectedOn, setSelectedOn] = useState(true);
@@ -558,13 +436,9 @@ export function App() {
   // ---- Keyboard -----------------------------------------------------------
   const keyHandler = useRef<(e: KeyboardEvent) => void>(() => undefined);
   keyHandler.current = (e: KeyboardEvent) => {
-    // No shortcuts beyond Esc: cancel a pin, or leave full screen.
-    if (picker || isTypingTarget(e.target) || e.key !== 'Escape') return;
-    if (draft?.pickId) {
-      bridge.send({ type: 'pick-cancel' });
-      setDraft((d) => (d ? { ...d, pickId: null } : d));
-    } else if (view.mode === 'focus') backToCanvas();
-    else return;
+    // No shortcuts beyond Esc, which leaves full screen.
+    if (picker || isTypingTarget(e.target) || e.key !== 'Escape' || view.mode !== 'focus') return;
+    backToCanvas();
     e.preventDefault();
   };
   useEffect(() => {
@@ -596,7 +470,6 @@ export function App() {
                 sx={{ height: 18 }}
               />
             )}
-            {r.openComments ? <Chip size="small" color="warning" label={r.openComments} sx={{ height: 18 }} /> : null}
           </Box>
         ),
       })),
@@ -615,21 +488,10 @@ export function App() {
     [devices],
   );
 
-  const openByBoard = useMemo(() => {
-    const m = new Map<string, number>();
-    for (const c of feedback?.comments ?? []) m.set(c.boardKey, (m.get(c.boardKey) ?? 0) + 1);
-    return m;
-  }, [feedback]);
-
   const stateActions = rv
     ? {
         review: rv,
         onCopyPrompt: () => void copy(agentPrompt(rv), 'note for the agent'),
-        onExport: () =>
-          void api.feedbackMarkdown(rv.id).then(
-            (md) => copy(md, 'open comments'),
-            (err: Error) => notify(err.message, 'error'),
-          ),
         onHide: () =>
           void api.setHidden(rv.id, true).then(() => {
             patchView({ review: null, board: null, story: null });
@@ -644,16 +506,17 @@ export function App() {
     (rv && rv.state === 'ok' && (!rv.bridge || bridgeMissing) ? (
       <Alert severity="warning" sx={{ position: 'absolute', top: 12, left: 12, right: 12, zIndex: 10, py: 0 }}>
         {rv.bridge
-          ? 'The story did not answer the review handshake; showing it in plain mode (no shims, controls, or pins).'
-          : 'This Storybook has no review bridge (plain mode: no shims, controls, or pins). Rebuild it with the current addon.'}
+          ? 'The story did not answer the review handshake; showing it in plain mode (no shims or controls).'
+          : 'This Storybook has no review bridge (plain mode: no shims or controls). Rebuild it with the current addon.'}
       </Alert>
     ) : null);
 
   const [customOpen, setCustomOpen] = useState(false);
+  const [variantAnchor, setVariantAnchor] = useState<HTMLElement | null>(null);
 
   // While Host UI owns the keyboard the frame is inert, and focus that is
   // still inside it is pulled back so the app cannot keep receiving keys.
-  const frameInert = picker !== null || customOpen || (composerOpen && !draft?.pickId);
+  const frameInert = picker !== null || customOpen;
   useEffect(() => {
     if (!frameInert) return;
     // Chrome lets a child document re-focus an inert frame (apps that keep a
@@ -663,57 +526,20 @@ export function App() {
       const target =
         document.querySelector<HTMLElement>(
           '[role="dialog"] input:focus-within, [role="dialog"] [tabindex="0"], [role="dialog"] input',
-        ) ??
-        (composerOpen ? document.querySelector<HTMLElement>('textarea') : null) ??
-        rootRef.current;
+        ) ?? rootRef.current;
       target?.focus();
     };
     refocusHost();
     const onBlur = () => setTimeout(refocusHost, 0);
     window.addEventListener('blur', onBlur);
     return () => window.removeEventListener('blur', onBlur);
-  }, [frameInert, composerOpen]);
+  }, [frameInert]);
   const [custom, setCustom] = useState('custom:1024x768:tablet');
 
   if (view.mode === 'page') return <PageView review={rv} view={view} devices={devices} />;
 
   const inCanvas = view.mode === 'canvas';
-  const showComments = Boolean(composerOpen || draft || !inCanvas || canvasSel);
-  const commentsPanel = (
-    <CommentsPanel
-      board={board}
-      storyId={storyId}
-      feedback={feedback}
-      question={storyInfo?.review?.question ?? board?.question ?? null}
-      summary={storyInfo?.review?.summary ?? null}
-      draft={draft}
-      composerOpen={composerOpen}
-      pinning={Boolean(draft?.pickId)}
-      onDraftChange={(body) => setDraft((d) => (d ? { ...d, body } : d))}
-      onSave={() => void saveComment()}
-      onCloseComposer={() => {
-        setComposerOpen(false);
-        rootRef.current?.focus();
-      }}
-      onDiscard={() => {
-        if (draft?.pickId) bridge.send({ type: 'pick-cancel' });
-        setDraft(null);
-        setComposerOpen(false);
-        setSaveError(null);
-        rootRef.current?.focus();
-      }}
-      onSelectVariant={(sid) => {
-        if (inCanvas && board) {
-          const c = { boardKey: board.key, storyId: sid, device: view.device };
-          selectCell(c, true);
-        } else patchView({ story: sid });
-      }}
-      onSelectComment={selectComment}
-      onClose={inCanvas ? () => setSelectedOn(false) : undefined}
-      saving={saving}
-      error={saveError}
-    />
-  );
+  const variantName = board && variantIndex >= 0 ? board.stories[variantIndex]!.name : null;
 
   return (
     <Box
@@ -740,27 +566,22 @@ export function App() {
             ref={canvasRef}
             review={rv}
             devices={devices}
-            feedback={feedback}
             selected={canvasSel}
             snapshotVersion={snapshotVersion}
             insetLeft={boardsOpen ? 300 : 0}
             onSelect={(c) => (c ? selectCell(c) : setSelectedOn(false))}
             onFullscreen={openCell}
             onNewTab={openNewTab}
-            onComment={(c) => {
-              selectCell(c);
-              setTimeout(() => startComment(false), 0);
-            }}
             onZoom={setZoom}
           />
           {stateBanner && (
-            <Box sx={{ position: 'absolute', top: 64, left: boardsOpen ? 300 : 16, right: 352, zIndex: 8 }}>
+            <Box sx={{ position: 'absolute', top: 64, left: boardsOpen ? 300 : 16, right: 16, zIndex: 8 }}>
               {stateBanner}
             </Box>
           )}
         </>
       ) : !inCanvas ? (
-        <Box sx={{ position: 'absolute', inset: 0, display: 'flex', pr: '352px' }}>
+        <Box sx={{ position: 'absolute', inset: 0, display: 'flex' }}>
           <DeviceStage
             frameUrl={frameUrl}
             frameKey={frameKey}
@@ -810,10 +631,30 @@ export function App() {
             </Box>
           )}
         </Pill>
-        {!inCanvas && board && variantIndex >= 0 && (
-          <Typography noWrap sx={{ fontSize: 13, color: tokens.textSecondary, maxWidth: 360 }}>
-            {board.stories[variantIndex]!.name}
-          </Typography>
+        {!inCanvas && board && variantName && (
+          <>
+            <Pill title="Variant" onClick={(e) => setVariantAnchor(e.currentTarget)}>
+              <Typography noWrap sx={{ fontSize: 13, maxWidth: 320 }}>
+                {variantName}
+              </Typography>
+              {board.stories.length > 1 && <ExpandMoreIcon sx={{ fontSize: 18, color: tokens.textSecondary }} />}
+            </Pill>
+            <FloatingMenu anchor={variantAnchor} onClose={() => setVariantAnchor(null)} align="left">
+              {board.stories.map((st) => (
+                <MenuItem
+                  key={st.id}
+                  selected={st.id === storyId}
+                  onClick={() => {
+                    setVariantAnchor(null);
+                    patchView({ story: st.id });
+                  }}
+                  sx={{ fontSize: 13 }}
+                >
+                  {st.name}
+                </MenuItem>
+              ))}
+            </FloatingMenu>
+          </>
         )}
       </Box>
 
@@ -845,9 +686,6 @@ export function App() {
             <Pill title="Controls" active={widgetVisible} onClick={() => setWidgetVisible((x) => !x)} sx={{ px: 1 }}>
               <TuneIcon sx={{ fontSize: 18 }} />
             </Pill>
-            <Pill title="Pin a comment to an element" onClick={() => startComment(true)} sx={{ px: 1 }}>
-              <PushPinOutlinedIcon sx={{ fontSize: 18 }} />
-            </Pill>
             {canvasSel && (
               <Pill title="Open in a new tab" onClick={() => openNewTab(canvasSel)} sx={{ px: 1 }}>
                 <OpenInNewIcon sx={{ fontSize: 18 }} />
@@ -874,32 +712,12 @@ export function App() {
           <BoardsPanel
             boards={rv.boards}
             boardKey={board?.key ?? null}
-            openByBoard={openByBoard}
             onPick={(b) => {
               const c = order.find((x) => x.boardKey === b.key);
               if (c) selectCell(c);
               canvasRef.current?.revealBoard(b.key);
             }}
           />
-        </Glass>
-      )}
-
-      {/* Right: comments for the selection */}
-      {showComments && rv && (
-        <Glass
-          sx={{
-            position: 'absolute',
-            top: 64,
-            right: 16,
-            ...(inCanvas ? { maxHeight: 'calc(100% - 132px)' } : { bottom: 16 }),
-            width: 320,
-            zIndex: 9,
-            display: 'flex',
-            flexDirection: 'column',
-            overflow: 'hidden',
-          }}
-        >
-          {commentsPanel}
         </Glass>
       )}
 

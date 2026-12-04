@@ -19,7 +19,7 @@ import {
   useState,
 } from 'react';
 import { boardDevices, canvasShell, snapshotName } from '../../shared/canvas';
-import type { Board, FeedbackView, ManifestDevice, ReviewDetail } from '../../shared/types';
+import type { Board, ManifestDevice, ReviewDetail } from '../../shared/types';
 import { FrameToolbar } from './Chrome';
 import { geometryFor, resolveDevice } from './devices';
 import { tokens } from './tokens';
@@ -141,7 +141,6 @@ interface Camera {
 interface Props {
   review: ReviewDetail;
   devices: ManifestDevice[];
-  feedback: FeedbackView | null;
   selected: CanvasCellRef | null;
   snapshotVersion: Record<string, number>;
   /** Space reserved by floating panels on the left (px), so fits avoid them. */
@@ -149,7 +148,6 @@ interface Props {
   onSelect: (c: CanvasCellRef | null) => void;
   onFullscreen: (c: CanvasCellRef) => void;
   onNewTab: (c: CanvasCellRef) => void;
-  onComment: (c: CanvasCellRef) => void;
   onZoom: (z: number) => void;
 }
 
@@ -161,19 +159,7 @@ function DeviceIcon({ kind }: { kind: ManifestDevice['kind'] }) {
 }
 
 export const Canvas = forwardRef<CanvasHandle, Props>(function Canvas(
-  {
-    review,
-    devices,
-    feedback,
-    selected,
-    snapshotVersion,
-    insetLeft,
-    onSelect,
-    onFullscreen,
-    onNewTab,
-    onComment,
-    onZoom,
-  },
+  { review, devices, selected, snapshotVersion, insetLeft, onSelect, onFullscreen, onNewTab, onZoom },
   ref,
 ) {
   const hostRef = useRef<HTMLDivElement>(null);
@@ -393,10 +379,6 @@ export const Canvas = forwardRef<CanvasHandle, Props>(function Canvas(
     });
   }, [live]);
 
-  const openCount = (boardKey: string, storyId: string) =>
-    feedback?.comments.filter((c) => c.boardKey === boardKey && c.storyId === storyId && c.status === 'open').length ??
-    0;
-
   const sel = selected ? cellOf(selected) : undefined;
   const dotSize = 24 * Math.max(0.5, Math.min(1.5, cam.z * 2));
 
@@ -596,7 +578,6 @@ export const Canvas = forwardRef<CanvasHandle, Props>(function Canvas(
           })}
         {cam.z >= 0.14 &&
           layout.cells.map((p) => {
-            const n = openCount(p.boardKey, p.storyId);
             const w = p.w * cam.z;
             return (
               <Box
@@ -618,20 +599,6 @@ export const Canvas = forwardRef<CanvasHandle, Props>(function Canvas(
                 <Typography noWrap sx={{ fontSize: 12.5, color: tokens.textSecondary, minWidth: 0 }}>
                   {p.variantName}
                 </Typography>
-                {n > 0 && (
-                  <Box
-                    sx={{
-                      fontSize: 10.5,
-                      px: 0.75,
-                      borderRadius: 8,
-                      bgcolor: tokens.warn,
-                      color: '#000',
-                      flex: 'none',
-                    }}
-                  >
-                    {n}
-                  </Box>
-                )}
               </Box>
             );
           })}
@@ -647,11 +614,7 @@ export const Canvas = forwardRef<CanvasHandle, Props>(function Canvas(
               mt: cam.z >= 0.14 ? `-${LABEL_PX}px` : 0,
             }}
           >
-            <FrameToolbar
-              onFullscreen={() => onFullscreen(sel)}
-              onNewTab={() => onNewTab(sel)}
-              onComment={() => onComment(sel)}
-            />
+            <FrameToolbar onFullscreen={() => onFullscreen(sel)} onNewTab={() => onNewTab(sel)} />
           </Box>
         )}
       </Box>

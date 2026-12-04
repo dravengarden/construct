@@ -7,6 +7,10 @@
  */
 
 export const REVIEW_ID_RE = /^[a-z0-9][a-z0-9-]{0,62}$/;
+
+export function isReviewId(v: unknown): v is string {
+  return typeof v === 'string' && REVIEW_ID_RE.test(v);
+}
 export const STORY_ID_RE = /^[a-z0-9][a-z0-9-]{0,511}$/;
 export const MAX_CONFIG_BYTES = 256 * 1024;
 
@@ -314,7 +318,7 @@ export function validateReviewConfig(value: unknown): { config: ReviewConfig } |
   const id = str(value, 'id', '', errors, {
     required: true,
     re: REVIEW_ID_RE,
-    reHint: 'use lowercase letters, digits, and dashes (≤ 63), e.g. "cowboy-prompt-composer"; feedback is keyed by it',
+    reHint: 'use lowercase letters, digits, and dashes (≤ 63), e.g. "cowboy-prompt-composer"; it is permanent',
   });
   const title = str(value, 'title', '', errors, { required: true, max: 200 });
   const description = str(value, 'description', '', errors, { max: 4000 });

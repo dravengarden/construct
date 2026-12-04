@@ -3,21 +3,19 @@
  * newline-terminated. Authorization and the actor both come from the
  * kernel-attested SO_PEERCRED uid (allowlist; `agent:<uid>`), never from the
  * request or file-group membership (which already-running agent processes
- * would not see until they restart). Only this surface can resolve comments.
+ * would not see until they restart).
  */
 import fs from 'node:fs';
 import net from 'node:net';
-import { isReviewId } from '../shared/feedback';
 import { LIMITS } from '../shared/limits';
+import { isReviewId } from '../shared/reviewConfig';
 import type { ServerEvent } from '../shared/types';
 import { hostUrl, type NavigateTarget, type Shell } from '../shared/types';
 import { type PeerCred, peerCred } from './peercred';
 import { RegistryError, type ReviewRegistry } from './reviews';
-import { type FeedbackStore, StoreError } from './store';
 
 export interface SocketDeps {
   registry: ReviewRegistry;
-  store: FeedbackStore;
   hostOrigin: string;
   emit: (e: ServerEvent) => void;
   /** Switch open Hosts to a view (defaults to emitting a navigate event). */
@@ -41,7 +39,7 @@ const SHELLS = new Set(['browser', 'pwa', 'native']);
 export async function handleAgentRequest(deps: SocketDeps, actor: string, req: unknown): Promise<Reply> {
   if (typeof req !== 'object' || req === null) return fail('invalid', 'request must be an object');
   const r = req as Record<string, unknown>;
-  const { registry, store } = deps;
+  const { registry } = deps;
   const needReview = (): string | Reply => {
     if (!isReviewId(r.id)) return fail('invalid', 'review id required');
     if (!registry.isKnown(r.id)) return fail('not_found', `review "${r.id}" is not registered`);
@@ -112,28 +110,6 @@ export async function handleAgentRequest(deps: SocketDeps, actor: string, req: u
         ok: true,
         result: { url, deepLink: `storybook-review://open${new URL(url).search}`, state: d.state, bridge: d.bridge },
       };
-    }
-    case 'feedback': {
-      const id = needReview();
-      if (typeof id !== 'string') return id;
-      const view = store.feedback(id, {
-        boardKey: typeof r.board === 'string' ? r.board : undefined,
-        includeResolved: r.all === true,
-      });
-      return { ok: true, result: { view, boards: registry.detail(id)?.boards ?? [] } };
-    }
-    case 'resolve': {
-      if (typeof r.comment !== 'string' || !/^c_[A-Za-z0-9_-]{1,32}$/.test(r.comment))
-        return fail('invalid', 'comment id required');
-      if (typeof r.note !== 'string' || !r.note.trim()) return fail('invalid', 'a resolution note is required');
-      try {
-        const c = store.setStatus(r.comment, 'resolved', r.note.trim(), actor);
-        deps.emit({ type: 'feedback-changed', review: c.review });
-        return { ok: true, result: c };
-      } catch (e) {
-        if (e instanceof StoreError) return fail(e.code, e.message);
-        throw e;
-      }
     }
     default:
       return fail('invalid', `unknown op ${String(r.op)}`);

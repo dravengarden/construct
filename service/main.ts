@@ -7,7 +7,7 @@ import { createFetchHandler, EventHub } from './http';
 import { ReviewRegistry } from './reviews';
 import { SnapshotService } from './snapshots';
 import { startAgentSocket } from './socket';
-import { FeedbackStore } from './store';
+import { ReviewStore } from './store';
 
 export interface ServeOptions {
   port: number;
@@ -39,7 +39,8 @@ export function csrfTokenFor(stateDir: string): string {
 export function serve(opts: ServeOptions): { stop(): void } {
   fs.mkdirSync(opts.stateDir, { recursive: true, mode: 0o700 });
   fs.mkdirSync(opts.runtimeDir, { recursive: true });
-  const store = new FeedbackStore(path.join(opts.stateDir, 'feedback.sqlite'));
+  // The file name predates the removal of comments; it now holds the registry.
+  const store = new ReviewStore(path.join(opts.stateDir, 'feedback.sqlite'));
   const events = new EventHub();
   const snapshots = new SnapshotService(path.join(opts.stateDir, 'snapshots'), opts.cdpUrl, (e) => events.emit(e));
   // The callback only runs after construction, so it may refer to `registry`.
@@ -74,19 +75,9 @@ export function serve(opts: ServeOptions): { stop(): void } {
       sbBusy = false;
     }
   };
-  const retention = () => {
-    try {
-      const r = store.applyRetention();
-      if (r.comments) console.log(`retention: removed ${r.comments} resolved comments`);
-    } catch (e) {
-      console.error('retention failed', e);
-    }
-  };
   void pollFiles();
-  retention();
   const poll = setInterval(() => void pollFiles(), LIMITS.filePollMs);
   const sbPoll = setInterval(() => void pollStorybooks(), LIMITS.storybookPollMs);
-  const retain = setInterval(retention, 6 * 3600_000);
 
   const csrfToken = csrfTokenFor(opts.stateDir);
   const server = Bun.serve({
@@ -96,7 +87,6 @@ export function serve(opts: ServeOptions): { stop(): void } {
     idleTimeout: 0,
     fetch: createFetchHandler({
       registry,
-      store,
       snapshots,
       hostDir: opts.hostDir,
       hostOrigin: opts.hostOrigin,
@@ -107,7 +97,6 @@ export function serve(opts: ServeOptions): { stop(): void } {
   const sockPath = path.join(opts.runtimeDir, 'agent.sock');
   const sock = startAgentSocket(sockPath, {
     registry,
-    store,
     hostOrigin: opts.hostOrigin,
     emit: (e) => events.emit(e),
     navigate: (t) => events.navigate(t),
@@ -119,7 +108,6 @@ export function serve(opts: ServeOptions): { stop(): void } {
     stop() {
       clearInterval(poll);
       clearInterval(sbPoll);
-      clearInterval(retain);
       server.stop(true);
       sock.close();
       store.close();

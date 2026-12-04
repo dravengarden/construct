@@ -2,7 +2,6 @@
  * Floating chrome in the style of Google Stitch: frosted pills and panels that
  * hover over a full-bleed canvas.
  */
-import AddCommentOutlinedIcon from '@mui/icons-material/AddCommentOutlined';
 import ContrastIcon from '@mui/icons-material/Contrast';
 import DarkModeOutlinedIcon from '@mui/icons-material/DarkModeOutlined';
 import FullscreenIcon from '@mui/icons-material/Fullscreen';
@@ -100,19 +99,21 @@ export function FloatingMenu({
   onClose,
   children,
   up,
+  align = 'right',
 }: {
   anchor: HTMLElement | null;
   onClose: () => void;
   children: ReactNode;
   up?: boolean;
+  align?: 'left' | 'right';
 }) {
   return (
     <Menu
       anchorEl={anchor}
       open={Boolean(anchor)}
       onClose={onClose}
-      anchorOrigin={{ vertical: up ? 'top' : 'bottom', horizontal: 'right' }}
-      transformOrigin={{ vertical: up ? 'bottom' : 'top', horizontal: 'right' }}
+      anchorOrigin={{ vertical: up ? 'top' : 'bottom', horizontal: align }}
+      transformOrigin={{ vertical: up ? 'bottom' : 'top', horizontal: align }}
       slotProps={{
         paper: {
           sx: { ...glassSx, borderRadius: '16px', mt: up ? -1 : 1, minWidth: 200, py: 0.5 },
@@ -169,15 +170,7 @@ export function ZoomPill({
 }
 
 /** Actions for the selected frame, floating above it. */
-export function FrameToolbar({
-  onFullscreen,
-  onNewTab,
-  onComment,
-}: {
-  onFullscreen: () => void;
-  onNewTab: () => void;
-  onComment: () => void;
-}) {
+export function FrameToolbar({ onFullscreen, onNewTab }: { onFullscreen: () => void; onNewTab: () => void }) {
   const action = (label: string, icon: ReactNode, fn: () => void) => (
     <Tooltip title={label} placement="top">
       <ButtonBase
@@ -199,7 +192,6 @@ export function FrameToolbar({
     >
       {action('Full screen', <FullscreenIcon sx={{ fontSize: 20 }} />, onFullscreen)}
       {action('Open in a new tab', <OpenInNewIcon sx={{ fontSize: 18 }} />, onNewTab)}
-      {action('Comment', <AddCommentOutlinedIcon sx={{ fontSize: 18 }} />, onComment)}
     </Box>
   );
 }

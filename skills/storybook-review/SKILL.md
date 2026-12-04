@@ -1,6 +1,6 @@
 ---
 name: storybook-review
-description: Put UI design directions in front of the user on real device frames with Storybook Review — write and register a review file (JSONC), hand over the link, read the user's comments, resolve them, and clean up. Use when the user should look at Storybook stories (draft variants or the live app) on desktop/iPhone/iPad/Android and give feedback.
+description: Put UI design directions in front of the user on real device frames with Storybook Review — write and register a review file (JSONC), hand over the link, iterate on the user's chat feedback, and clean up. Use when the user should look at Storybook stories (draft variants or the live app) on desktop/iPhone/iPad/Android.
 ---
 
 # Storybook Review
@@ -8,13 +8,13 @@ description: Put UI design directions in front of the user on real device frames
 Storybook Review renders any Storybook built with
 `@columbus/storybook-addon-apple-device` on device frames (desktop, iPhone,
 iPad, Android, custom; browser / home-screen / native shells; software
-keyboard) with a controls widget for app runtime state and story args. The
-user leaves comments and element pins. **You drive it with
+keyboard) on a canvas, with full-screen and standalone-page views and a
+controls widget for app runtime state and story args. **You drive it with
 the `storybook-review` CLI.** It does not know about worktrees, branches, or
 publishing; that is your job.
 
-Design decisions happen in chat. The tool only shows what you registered and
-collects feedback.
+Feedback and design decisions happen in chat; the tool has no comments or
+votes. It only shows what you registered.
 
 ## Loop
 
@@ -30,7 +30,7 @@ collects feedback.
    built with the current addon, otherwise Review runs in plain mode.
 3. **Write the review file** next to your work, e.g.
    `<worktree>/storybook-review.jsonc`. `storybook-review example` prints an
-   annotated template. Keep `id` stable: feedback is keyed by it.
+   annotated template. Keep `id` stable: open Hosts and links use it.
 4. **Check, then register.**
 
    ```bash
@@ -44,17 +44,14 @@ collects feedback.
    prints the HTTPS URL (and a `storybook-review://` deep link) and switches
    the user's open Review window to it. Send the URL with one line of
    rationale per variant.
-6. **Iterate.** When the user says they reviewed:
-   `storybook-review feedback <id>` (Markdown; `--json`, `--all` for resolved,
-   `--board`). Read it together with the chat. Change the stories and
-   republish; edit the review file if boards/variants changed (the service
-   reloads it within seconds, and the Host reloads in place on a new build).
-   For every addressed comment:
-   `storybook-review resolve <comment-id> --note "what changed"`. Only you can
-   resolve; comments are never edited.
+6. **Iterate.** The user answers in chat, naming boards and variants as the
+   Host shows them. Change the stories and republish; edit the review file if
+   boards/variants changed (the service reloads it within seconds, and the
+   Host reloads in place on a new build). `open` again to point the user at
+   what changed.
 7. **Finish.** After the user decides, implement in production code, verify
    via the `Live` variant, then `storybook-review unregister <id>` and delete
-   the review file. Feedback is kept; resolved items expire 180 days later.
+   the review file.
 
 ## States and recovery
 
@@ -72,6 +69,6 @@ shows the same with a copyable note for you.
   another existing file. Changing `id` in a registered file is an error —
   register a new file instead.
 - Plain mode (no `/sbr-build.json`): rebuild the Storybook with the current
-  addon; device shims, the controls widget, and pins need the bridge.
+  addon; device shims and the controls widget need the bridge.
 - The CLI talks to `/run/storybook-review/agent.sock`; if it cannot connect,
   the service is down — report that instead of retrying blindly.

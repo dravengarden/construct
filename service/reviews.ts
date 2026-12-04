@@ -16,7 +16,7 @@ import {
 } from '../shared/reviewConfig';
 import { FetchError, fetchStorybookJson } from '../shared/storybookFetch';
 import type { ManifestDevice, ReviewDetail, ReviewState, ReviewSummary, ServerEvent } from '../shared/types';
-import type { FeedbackStore, ReviewRow } from './store';
+import type { ReviewRow, ReviewStore } from './store';
 
 export interface BuildInfo {
   buildId: string | null;
@@ -81,7 +81,7 @@ export class ReviewRegistry {
   private chains = new Map<string, Promise<void>>();
 
   constructor(
-    private readonly store: FeedbackStore,
+    private readonly store: ReviewStore,
     private readonly emit: (e: ServerEvent) => void,
     private readonly fetcher: Fetcher = fetchStorybookJson,
   ) {}
@@ -177,7 +177,6 @@ export class ReviewRegistry {
       bridgeProtocol: good?.build.bridgeProtocol ?? null,
       addonVersion: good?.build.addonVersion ?? null,
       boardCount: good?.boards.length ?? 0,
-      openComments: this.store.openCount(row.id),
       registeredAt: new Date(row.registered_at).toISOString(),
       lastReadAt: iso(row.last_read_at),
       missingSince: iso(row.missing_since),
@@ -241,7 +240,7 @@ export class ReviewRegistry {
       this.store.markMissing(id);
       this.set(id, {
         state: 'missing',
-        message: `The review file ${row.path} no longer exists (the worktree may have been cleaned up). Existing feedback is kept; ask the agent to re-register it or unregister the review.`,
+        message: `The review file ${row.path} no longer exists (the worktree may have been cleaned up). Ask the agent to re-register it or unregister the review.`,
         errors: [],
         fileKey: null,
       });
@@ -267,7 +266,7 @@ export class ReviewRegistry {
     if (config.id !== id) {
       this.set(id, {
         state: 'invalid',
-        message: 'The review id in the file changed; ids are permanent because feedback is keyed by them.',
+        message: 'The review id in the file changed; ids are permanent (open Hosts and links use them).',
         errors: [
           {
             path: 'id',

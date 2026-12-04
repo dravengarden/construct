@@ -1,14 +1,12 @@
 #!/usr/bin/env bun
 /**
  * storybook-review CLI. Agents drive the tool: write a review file (JSONC),
- * `check` it, `register` it, hand the URL to the reviewer, read `feedback`,
- * `resolve` addressed comments, and `unregister` when done. `serve` runs the
- * service. Every command takes `--json` for machine-readable output.
+ * `check` it, `register` it, hand the URL to the reviewer (feedback comes
+ * back in the chat), and `unregister` when done. `serve` runs the service. Every command takes `--json` for machine-readable output.
  */
 import fs from 'node:fs';
 import net from 'node:net';
 import path from 'node:path';
-import { feedbackMarkdown } from '../shared/feedback';
 import {
   type ConfigError,
   formatErrors,
@@ -17,12 +15,12 @@ import {
   resolveBoards,
 } from '../shared/reviewConfig';
 import { FetchError, fetchStorybookJson } from '../shared/storybookFetch';
-import type { Board, FeedbackView, ReviewDetail, ReviewSummary } from '../shared/types';
+import type { Board, ReviewDetail, ReviewSummary } from '../shared/types';
 
 export const DEFAULT_SOCKET = '/run/storybook-review/agent.sock';
 const DEFAULT_ORIGIN = 'https://storybook-review.columbus.stormbird.xyz';
 
-const USAGE = `storybook-review — review a Storybook on real device frames and collect feedback.
+const USAGE = `storybook-review — review a Storybook on real device frames.
 
 Review files are JSONC; see \`storybook-review example\`.
 
@@ -31,16 +29,12 @@ Usage:
   storybook-review check <file> [--offline]      validate a review file (and its boards/stories
                                                  against the Storybook unless --offline)
   storybook-review register <file>               register (or re-register) a review file by path
-  storybook-review unregister <review-id>        stop showing a review (feedback is kept)
+  storybook-review unregister <review-id>        stop showing a review
   storybook-review list [--all]                  registered reviews and their state
   storybook-review show <review-id>              one review: state, errors, boards, variants
   storybook-review open <review-id> [--board TITLE|FILE] [--story ID] [--device ID]
                         [--landscape] [--shell browser|pwa|native] [--no-navigate]
                                                  print the Host URL and switch an open Host to it
-  storybook-review feedback <review-id> [--board TITLE|FILE] [--all]
-                                                 open comments (Markdown)
-  storybook-review resolve <comment-id> --note TEXT
-                                                 mark a comment addressed (agents only)
   storybook-review serve [--port N] [--listen ADDR] [--host-origin URL] [--state-dir DIR]
                          [--runtime-dir DIR] [--host-dir DIR] [--agent-uids UID,...]
                          [--cdp-url URL]   (canvas snapshots; empty disables)
@@ -56,7 +50,7 @@ export const EXAMPLE = `// storybook-review review file (JSONC: comments and tra
 {
   // Editor completion (optional): the schema ships with the CLI.
   "$schema": "/run/current-system/sw/share/storybook-review/review.schema.json",
-  // Permanent id; feedback is keyed by it. Lowercase letters, digits, dashes.
+  // Permanent id. Lowercase letters, digits, dashes.
   "id": "cowboy-prompt-composer",
   "title": "Prompt composer directions",
   // Storybook origin built with @columbus/storybook-addon-apple-device,
@@ -68,7 +62,7 @@ export const EXAMPLE = `// storybook-review review file (JSONC: comments and tra
     {
       "title": "Drafts/Prompt Composer",          // or "file": "src/stories/Drafts/PromptComposer.stories.tsx"
       "question": "How should Plan, Draft and Queue relate?",
-      "devices": ["desktop-1512", "iphone18Pro"],  // quick-switch devices (keys 1–9)
+      "devices": ["desktop-1512", "iphone18Pro"],  // devices each variant is shown on
       // Omit "variants" to show every story of the board in file order.
       "variants": [
         { "story": "drafts-prompt-composer--a-unified", "note": "One frameless editor; tabs above." },
@@ -241,7 +235,7 @@ function stateLine(r: ReviewSummary): string {
     unreachable: 'UNREACHABLE',
     loading: 'loading',
   }[r.state];
-  return `${r.id}  [${badge}]  ${r.title}  · ${r.openComments} open  · ${r.path}`;
+  return `${r.id}  [${badge}]  ${r.title}  · ${r.path}`;
 }
 
 function resolveBoardArg(boards: Board[], arg: string): Board | undefined {
@@ -327,7 +321,7 @@ export async function runCli(argv: string[], io = { out: console.log, cwd: proce
       const id = positional[0];
       if (!id) throw new CliError('usage: storybook-review unregister <review-id>', 2);
       const r = await agentRequest(sockPath, { op: 'unregister', id });
-      out(`unregistered ${id}; its feedback is kept (resolved items expire 180 days later)`, r);
+      out(`unregistered ${id}`, r);
       return 0;
     }
     case 'list': {
@@ -387,33 +381,6 @@ export async function runCli(argv: string[], io = { out: console.log, cwd: proce
       if (!r.bridge)
         human.push('note: no review bridge in this Storybook (plain mode); rebuild it with the current addon');
       out(human.join('\n'), r);
-      return 0;
-    }
-    case 'feedback': {
-      const id = positional[0];
-      if (!id) throw new CliError('usage: storybook-review feedback <review-id> [--board …] [--all]', 2);
-      const res = (await agentRequest(sockPath, { op: 'feedback', id, all: flags.has('all') })) as {
-        view: FeedbackView;
-        boards: Board[];
-      };
-      const boardArg = flag(flags, 'board');
-      let boardKey: string | undefined;
-      if (boardArg) {
-        boardKey = resolveBoardArg(res.boards, boardArg)?.key ?? boardArg;
-        res.view.comments = res.view.comments.filter((c) => c.boardKey === boardKey);
-      }
-      const questions = Object.fromEntries(res.boards.filter((b) => b.question).map((b) => [b.key, b.question!]));
-      if (asJson) io.out(JSON.stringify(res.view, null, 2));
-      else if (!res.view.comments.length) io.out('No feedback yet.');
-      else io.out(feedbackMarkdown(res.view, res.boards, { boardKey, questions }));
-      return 0;
-    }
-    case 'resolve': {
-      const comment = positional[0];
-      const note = flag(flags, 'note');
-      if (!comment || !note) throw new CliError('usage: storybook-review resolve <comment-id> --note TEXT', 2);
-      const c = (await agentRequest(sockPath, { op: 'resolve', comment, note })) as { id: string; statusActor: string };
-      out(`resolved ${c.id} as ${c.statusActor}`, c);
       return 0;
     }
     default:

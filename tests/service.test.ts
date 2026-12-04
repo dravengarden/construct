@@ -6,10 +6,10 @@ import { createFetchHandler, EventHub } from '../service/http';
 import { ReviewRegistry } from '../service/reviews';
 import { SnapshotService } from '../service/snapshots';
 import { startAgentSocket } from '../service/socket';
-import { FeedbackStore } from '../service/store';
+import { ReviewStore } from '../service/store';
 import { BRIDGE_PROTOCOL } from '../shared/protocol';
 import type { ServerEvent } from '../shared/types';
-import { BOARD_KEY, context, fakeStorybook, REVIEW, REVIEW_FILE, SB, tmpdir, writeReview } from './fixtures';
+import { BOARD_KEY, fakeStorybook, REVIEW, REVIEW_FILE, SB, tmpdir, writeReview } from './fixtures';
 
 const ORIGIN = 'https://storybook-review.columbus.stormbird.xyz';
 const CSRF = 'test-token-1234567890';
@@ -19,7 +19,7 @@ async function setup() {
   const hostDir = path.join(dir, 'host');
   fs.mkdirSync(path.join(hostDir, 'assets'), { recursive: true });
   fs.writeFileSync(path.join(hostDir, 'index.html'), '<html><head><meta name="sbr-csrf" content=""></head></html>');
-  const store = new FeedbackStore(path.join(dir, 'f.sqlite'));
+  const store = new ReviewStore(path.join(dir, 'f.sqlite'));
   const events = new EventHub();
   const seen: ServerEvent[] = [];
   events.subscribe((e) => seen.push(e));
@@ -27,7 +27,7 @@ async function setup() {
   const registry = new ReviewRegistry(store, (e) => events.emit(e), sb.fetcher);
   const file = writeReview(dir);
   await registry.register(file, 'agent:1000');
-  const fetch = createFetchHandler({ registry, store, hostDir, hostOrigin: ORIGIN, csrfToken: CSRF, events });
+  const fetch = createFetchHandler({ registry, hostDir, hostOrigin: ORIGIN, csrfToken: CSRF, events });
   return { dir, store, events, seen, sb, registry, file, fetch };
 }
 
@@ -43,20 +43,6 @@ function apiReq(p: string, init: RequestInit = {}, hdr: Record<string, string> =
     },
   });
 }
-
-const comment = {
-  review: REVIEW,
-  storyId: 'drafts-prompt-composer--a-unified',
-  buildId: 'b1-aaaa',
-  body: 'Composer clipped above the keyboard',
-  context: context(),
-  target: {
-    selector: '#composer',
-    component: 'Composer',
-    text: 'Ask…',
-    rect: { top: 1, left: 2, width: 3, height: 4 },
-  },
-};
 
 describe('review registry', () => {
   test('registers a file and resolves boards from the Storybook', async () => {
@@ -134,12 +120,10 @@ describe('review registry', () => {
     expect(seen.some((e) => e.type === 'review-changed')).toBe(true);
   });
 
-  test('unregister hides the review but keeps its feedback', async () => {
-    const { registry, store } = await setup();
-    store.addComment({ ...comment, review: REVIEW, boardKey: BOARD_KEY, author: 'reviewer' });
+  test('unregister hides the review', async () => {
+    const { registry } = await setup();
     expect(registry.unregister(REVIEW)).toBe(true);
     expect(registry.list()).toHaveLength(0);
-    expect(store.feedback(REVIEW).comments).toHaveLength(1);
   });
 });
 
@@ -152,7 +136,6 @@ describe('canvas snapshots', () => {
     fs.writeFileSync(file, 'png');
     const fetch = createFetchHandler({
       registry: ctx.registry,
-      store: ctx.store,
       snapshots,
       hostDir: null,
       hostOrigin: ORIGIN,
@@ -188,9 +171,9 @@ describe('HTTPS API', () => {
     expect((await fetch(apiReq('/api/reviews', {}, { Origin: 'https://evil.example' }))).status).toBe(403);
     expect((await fetch(apiReq('/api/reviews', {}, { 'Sec-Fetch-Site': 'cross-site' }))).status).toBe(403);
     expect((await fetch(apiReq('/api/reviews', {}, { 'X-SBR-CSRF': 'nope' }))).status).toBe(403);
-    const noOrigin = new Request(`${ORIGIN}/api/comments`, {
-      method: 'POST',
-      body: '{}',
+    const noOrigin = new Request(`${ORIGIN}/api/reviews/${REVIEW}/hidden`, {
+      method: 'PUT',
+      body: '{"hidden":true}',
       headers: { 'Sec-Fetch-Site': 'same-origin', 'X-SBR-CSRF': CSRF },
     });
     expect((await fetch(noOrigin)).status).toBe(403);
@@ -198,36 +181,17 @@ describe('HTTPS API', () => {
     expect(((await ok.json()) as { reviews: Array<{ id: string }> }).reviews.map((r) => r.id)).toEqual([REVIEW]);
   });
 
-  test('creates comments, resolves the board server-side, and cannot resolve them', async () => {
-    const { fetch, store } = await setup();
-    const res = await fetch(apiReq('/api/comments', { method: 'POST', body: JSON.stringify(comment) }));
-    expect(res.status).toBe(201);
-    const { comment: c } = (await res.json()) as { comment: { id: string; boardKey: string; review: string } };
-    expect(c.boardKey).toBe(BOARD_KEY);
-    expect(c.review).toBe(REVIEW);
-    expect((await fetch(apiReq(`/api/comments/${c.id}/resolve`, { method: 'POST', body: '{}' }))).status).toBe(403);
-    expect(store.getComment(c.id)?.status).toBe('open');
-    const unknown = { ...comment, review: 'nope', context: { ...context(), review: 'nope' } };
-    expect((await fetch(apiReq('/api/comments', { method: 'POST', body: JSON.stringify(unknown) }))).status).toBe(404);
-  });
-
-  test('a draft saved after the file disappeared keeps its board', async () => {
-    const { fetch, file, registry } = await setup();
-    fs.rmSync(file);
-    await registry.pollFiles();
-    const res = await fetch(apiReq('/api/comments', { method: 'POST', body: JSON.stringify(comment) }));
-    expect(res.status).toBe(201);
-  });
-
-  test('hiding and feedback markdown (no verdicts)', async () => {
+  test('hiding; verdict and comment endpoints are gone', async () => {
     const { fetch } = await setup();
-    await fetch(apiReq('/api/comments', { method: 'POST', body: JSON.stringify(comment) }));
-    expect((await fetch(apiReq('/api/verdicts', { method: 'PUT', body: '{}' }))).status).toBe(404);
-    const md = await (await fetch(apiReq(`/api/feedback.md?review=${REVIEW}`))).text();
-    expect(md).toContain('## Drafts/Prompt Composer');
-    expect(md).toContain('### A · Unified');
-    expect(md).not.toContain('👍');
-    expect(md).toContain('iphone18Pro portrait · browser');
+    for (const [m, p] of [
+      ['PUT', '/api/verdicts'],
+      ['POST', '/api/comments'],
+      ['GET', `/api/feedback?review=${REVIEW}`],
+      ['GET', `/api/feedback.md?review=${REVIEW}`],
+    ] as const) {
+      const init = m === 'GET' ? {} : { method: m, body: '{}' };
+      expect((await fetch(apiReq(p, init))).status).toBe(404);
+    }
     expect(
       (await fetch(apiReq(`/api/reviews/${REVIEW}/hidden`, { method: 'PUT', body: '{"hidden":true}' }))).status,
     ).toBe(200);
@@ -246,7 +210,6 @@ async function socketSetup(allowedUids?: number[]) {
   const sockPath = path.join(ctx.dir, 'agent.sock');
   const server = startAgentSocket(sockPath, {
     registry: ctx.registry,
-    store: ctx.store,
     hostOrigin: ORIGIN,
     emit: (e) => ctx.events.emit(e),
     allowedUids,
@@ -257,28 +220,12 @@ async function socketSetup(allowedUids?: number[]) {
 }
 
 describe('agent socket and CLI', () => {
-  test('actor comes from SO_PEERCRED; resolve keeps the comment intact', async () => {
-    const { store, sockPath } = await socketSetup();
-    const c = store.addComment({
-      ...comment,
-      review: REVIEW,
-      boardKey: BOARD_KEY,
-      body: 'original body',
-      author: 'reviewer',
-    });
+  test('actor comes from SO_PEERCRED; comment ops are gone', async () => {
+    const { sockPath } = await socketSetup();
     const info = (await agentRequest(sockPath, { op: 'info' })) as { actor: string };
     expect(info.actor).toBe(`agent:${process.getuid!()}`);
-    const res = (await agentRequest(sockPath, {
-      op: 'resolve',
-      comment: c.id,
-      note: 'Fixed in B',
-      actor: 'reviewer',
-    })) as {
-      statusActor: string;
-      body: string;
-    };
-    expect(res.statusActor).toBe(`agent:${process.getuid!()}`);
-    expect(res.body).toBe('original body');
+    await expect(agentRequest(sockPath, { op: 'feedback', id: REVIEW })).rejects.toThrow(/unknown op/);
+    await expect(agentRequest(sockPath, { op: 'resolve', comment: 'c_x', note: 'n' })).rejects.toThrow(/unknown op/);
   });
 
   test('rejects peers outside the uid allowlist', async () => {
@@ -286,7 +233,7 @@ describe('agent socket and CLI', () => {
     await expect(agentRequest(sockPath, { op: 'info' })).rejects.toThrow(/forbidden/);
   });
 
-  test('CLI: check, register, list, show, open (navigates), feedback, unregister', async () => {
+  test('CLI: check, register, list, show, open (navigates), unregister', async () => {
     const { dir, sockPath, seen, file } = await socketSetup();
     process.env.STORYBOOK_REVIEW_SOCKET = sockPath;
     const out: string[] = [];
@@ -320,14 +267,10 @@ describe('agent socket and CLI', () => {
     expect(lines[1]).toStartWith('storybook-review://open?review=');
     expect(seen.some((e) => e.type === 'navigate' && e.target.device === 'iphone18Pro')).toBe(true);
 
-    out.length = 0;
-    await runCli(['feedback', REVIEW], io);
-    expect(out[0]).toBe('No feedback yet.');
-
     await expect(runCli(['open', REVIEW, '--board', 'Nope'], io)).rejects.toThrow(/not in review/);
     out.length = 0;
     await runCli(['unregister', REVIEW], io);
-    expect(out[0]).toContain('feedback is kept');
+    expect(out[0]).toBe(`unregistered ${REVIEW}`);
     await expect(runCli(['show', REVIEW], io)).rejects.toThrow(/not registered/);
   });
 });
