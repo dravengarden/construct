@@ -13,7 +13,7 @@ use tauri::menu::{Menu, MenuItemKind, PredefinedMenuItem, Submenu};
 use tauri::{AppHandle, Manager, Runtime, WebviewUrl, WebviewWindowBuilder};
 use url::Url;
 
-pub const HOST_ORIGIN: &str = "https://sb-review.columbus.stormbird.xyz";
+pub const HOST_ORIGIN: &str = "https://storybook-review.columbus.stormbird.xyz";
 pub const DEEP_LINK_SCHEME: &str = "storybook-review";
 /// Host view parameters a deep link may carry (see the Host's `viewState.ts`).
 pub const ALLOWED_PARAMS: &[&str] = &["pub", "board", "story", "device", "o", "shell", "kb"];
@@ -195,18 +195,18 @@ mod tests {
     fn deep_links_map_to_the_fixed_host_and_drop_unknown_params() {
         let u = deep_link_to_host("storybook-review://open?pub=storybook-cowboy-1-abc&board=cowboy%3Asrc%2Fx.tsx&evil=1&story=a--b").unwrap();
         assert_eq!(u.origin().ascii_serialization(), HOST_ORIGIN);
-        assert_eq!(u.as_str(), "https://sb-review.columbus.stormbird.xyz/?pub=storybook-cowboy-1-abc&board=cowboy%3Asrc%2Fx.tsx&story=a--b");
+        assert_eq!(u.as_str(), "https://storybook-review.columbus.stormbird.xyz/?pub=storybook-cowboy-1-abc&board=cowboy%3Asrc%2Fx.tsx&story=a--b");
         assert!(deep_link_to_host("storybook-review://evil?pub=x").is_none());
         assert!(deep_link_to_host("https://evil.example/open?pub=x").is_none());
-        assert_eq!(deep_link_to_host("storybook-review://open").unwrap().as_str(), "https://sb-review.columbus.stormbird.xyz/");
+        assert_eq!(deep_link_to_host("storybook-review://open").unwrap().as_str(), "https://storybook-review.columbus.stormbird.xyz/");
     }
 
     #[test]
     fn navigation_stays_on_the_host_origin() {
-        assert!(is_host_origin(&Url::parse("https://sb-review.columbus.stormbird.xyz/?pub=x").unwrap()));
-        assert!(!is_host_origin(&Url::parse("http://sb-review.columbus.stormbird.xyz/").unwrap()));
-        assert!(!is_host_origin(&Url::parse("https://sb-review.columbus.stormbird.xyz:8443/").unwrap()));
+        assert!(is_host_origin(&Url::parse("https://storybook-review.columbus.stormbird.xyz/?pub=x").unwrap()));
+        assert!(!is_host_origin(&Url::parse("http://storybook-review.columbus.stormbird.xyz/").unwrap()));
+        assert!(!is_host_origin(&Url::parse("https://storybook-review.columbus.stormbird.xyz:8443/").unwrap()));
         assert!(!is_host_origin(&Url::parse("https://storybook-x.columbus.stormbird.xyz/").unwrap()));
-        assert!(!is_host_origin(&Url::parse("https://sb-review.columbus.stormbird.xyz.evil.example/").unwrap()));
+        assert!(!is_host_origin(&Url::parse("https://storybook-review.columbus.stormbird.xyz.evil.example/").unwrap()));
     }
 }

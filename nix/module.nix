@@ -26,7 +26,7 @@ in
     };
     hostOrigin = lib.mkOption {
       type = lib.types.strMatching "https:/{2}[a-z0-9.-]+(:[0-9]+)?";
-      default = "https:" + "//sb-review.columbus.stormbird.xyz";
+      default = "https:" + "//storybook-review.columbus.stormbird.xyz";
       description = "Exact Host origin; /api requests must carry it.";
     };
     agentUids = lib.mkOption {

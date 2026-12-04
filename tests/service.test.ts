@@ -10,7 +10,7 @@ import { BRIDGE_PROTOCOL } from '../shared/protocol';
 import type { ServerEvent } from '../shared/types';
 import { BOARD_KEY, context, fakeStorybook, REVIEW, REVIEW_FILE, SB, tmpdir, writeReview } from './fixtures';
 
-const ORIGIN = 'https://sb-review.columbus.stormbird.xyz';
+const ORIGIN = 'https://storybook-review.columbus.stormbird.xyz';
 const CSRF = 'test-token-1234567890';
 
 async function setup() {

@@ -20,7 +20,7 @@ import { FetchError, fetchStorybookJson } from '../shared/storybookFetch';
 import type { Board, FeedbackView, ReviewDetail, ReviewSummary } from '../shared/types';
 
 export const DEFAULT_SOCKET = '/run/storybook-review/agent.sock';
-const DEFAULT_ORIGIN = 'https://sb-review.columbus.stormbird.xyz';
+const DEFAULT_ORIGIN = 'https://storybook-review.columbus.stormbird.xyz';
 
 const USAGE = `storybook-review — review a Storybook on real device frames and collect feedback.
 

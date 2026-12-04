@@ -121,7 +121,7 @@ export const Live = meta.story({ name: "Live · production", render: () => <Cowb
 
 ```text
 MacBook: Storybook Review desktop shell (Tauri) or overlay browser
-  Host  https://sb-review.columbus.stormbird.xyz
+  Host  https://storybook-review.columbus.stormbird.xyz
    └─ <iframe sandbox="allow-scripts allow-same-origin allow-forms allow-modals allow-pointer-lock">
         https://storybook-<…>.columbus.stormbird.xyz/iframe.html?id=<story>&viewMode=story&sbr=<view-params>
         ↕ MessageChannel (fresh per load; origin-checked handshake)
@@ -206,7 +206,7 @@ When review mode is active:
    origin.
 2. The bridge accepts `sbr-init` only when `event.source === window.parent`
    and `event.origin` equals the Host origin. The Host origin is a build-time
-   preset option, default `https://sb-review.columbus.stormbird.xyz`.
+   preset option, default `https://storybook-review.columbus.stormbird.xyz`.
 3. The bridge accepts only the first init. After that it uses only the port.
 4. Reloading or navigating the iframe creates a new channel. The Host closes
    the old port and ignores anything from it.
@@ -345,7 +345,7 @@ Follow `machines/hawk/nixos/AGENTS.md` and
 
 1. **Framing.**
    - A `hawk-routes` config option `previewFrameAncestors` (an exact-origin
-     list, here `https://sb-review.columbus.stormbird.xyz`).
+     list, here `https://storybook-review.columbus.stormbird.xyz`).
    - It applies only to `GET`/`HEAD` of `/iframe.html` on `storybook-*`
      preview sites, sending
      `Content-Security-Policy: frame-ancestors 'self' <origins>`.
@@ -356,9 +356,10 @@ Follow `machines/hawk/nixos/AGENTS.md` and
      `Authorization`, or `Set-Cookie` on preview responses.
    - Tests cover path scoping and header values.
 2. **Reserved host.**
-   - `sb-review.columbus.stormbird.xyz` is outside the `storybook-*`
-     namespace. Declare it in the routes config as a reserved port route to
-     the service's loopback port.
+   - `storybook-review.columbus.stormbird.xyz` is declared in the routes
+     config as a reserved port route to the service's loopback port, so it
+     can never be claimed by a `storybook-*` preview site (publisher labels
+     always carry a project, suffix, and hash).
    - The CLI rejects `add`/`publish`/`rm` for this host, and DNS and HTTP
      always serve it.
    - Tests cover reservation.
@@ -653,7 +654,7 @@ Cowboy    §11
   talks to stories.
 - Feedback lives in the service's SQLite store, keyed by worktree and board,
   never in worktrees.
-- The Host name is `sb-review.columbus.stormbird.xyz`, outside `storybook-*`.
+- The Host name is `storybook-review.columbus.stormbird.xyz` (full name, owner decision 2026-12-04; originally `sb-review`). It is a reserved port route, so it can never be published as a `storybook-*` preview site, and the framing exception applies only to static preview sites.
 - Framing is relaxed only for `/iframe.html` on preview sites, only for the
   Host.
 - Agents resolve only through the Unix socket.
@@ -670,7 +671,7 @@ addresses them:
 | 3 | Channel eval bypass | Manager handlers disabled in review mode (§5.2) |
 | 4 | Per-document channel | Fresh `MessageChannel` per load; relay removed (§5.3) |
 | 5 | Storage confinement and limits | SQLite with server-resolved IDs, explicit limits (§7.2) |
-| 6 | Reserved host name | `sb-review` reserved declaratively (§7.1) |
+| 6 | Reserved host name | `storybook-review` reserved declaratively (§7.1) |
 | 7 | Revision labeling | Build manifest; the rendered document reports `buildId` (§5.4) |
 | 8 | Comment context drift | Context captured at start; draft persisted (§6.3) |
 | 9 | Resolution and expiry data loss | Immutable comments, status history, open comments retained (§7.2) |
