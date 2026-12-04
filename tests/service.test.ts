@@ -219,19 +219,14 @@ describe('HTTPS API', () => {
     expect(res.status).toBe(201);
   });
 
-  test('verdicts, hiding, and feedback markdown', async () => {
+  test('hiding and feedback markdown (no verdicts)', async () => {
     const { fetch } = await setup();
     await fetch(apiReq('/api/comments', { method: 'POST', body: JSON.stringify(comment) }));
-    const v = await fetch(
-      apiReq('/api/verdicts', {
-        method: 'PUT',
-        body: JSON.stringify({ review: REVIEW, storyId: comment.storyId, value: 'up' }),
-      }),
-    );
-    expect(v.status).toBe(200);
+    expect((await fetch(apiReq('/api/verdicts', { method: 'PUT', body: '{}' }))).status).toBe(404);
     const md = await (await fetch(apiReq(`/api/feedback.md?review=${REVIEW}`))).text();
     expect(md).toContain('## Drafts/Prompt Composer');
-    expect(md).toContain('### A · Unified 👍');
+    expect(md).toContain('### A · Unified');
+    expect(md).not.toContain('👍');
     expect(md).toContain('iphone18Pro portrait · browser');
     expect(
       (await fetch(apiReq(`/api/reviews/${REVIEW}/hidden`, { method: 'PUT', body: '{"hidden":true}' }))).status,

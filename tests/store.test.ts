@@ -48,28 +48,19 @@ describe('FeedbackStore', () => {
     expect(() => s.addComment({ ...base, body: 'one too many' })).toThrow(/5000/);
   });
 
-  test('verdicts set and clear', () => {
-    const s = store();
-    s.setVerdict({ ...base, value: 'up', actor: 'reviewer' });
-    expect(s.feedback(REVIEW).verdicts.map((v) => v.value)).toEqual(['up']);
-    s.setVerdict({ ...base, value: null, actor: 'reviewer' });
-    expect(s.feedback(REVIEW).verdicts).toHaveLength(0);
-  });
-
-  test('retention starts at unregister, removes resolved items, keeps open comments', () => {
+  test('retention starts at unregister, removes resolved comments, keeps open ones', () => {
     let now = Date.UTC(2026, 0, 1);
     const s = store(() => now);
     s.upsertReview(REVIEW, '/x/storybook-review.jsonc', 'agent:1000');
     const open = s.addComment({ ...base, body: 'still open' });
     const done = s.addComment({ ...base, body: 'done' });
     s.setStatus(done.id, 'resolved', 'fixed', 'agent:1000');
-    s.setVerdict({ ...base, value: 'up', actor: 'reviewer' });
     s.markMissing(REVIEW);
     now += 400 * 86_400_000;
-    expect(s.applyRetention()).toEqual({ comments: 0, verdicts: 0 });
+    expect(s.applyRetention()).toEqual({ comments: 0 });
     s.unregisterReview(REVIEW);
     now += 181 * 86_400_000;
-    expect(s.applyRetention()).toEqual({ comments: 1, verdicts: 1 });
+    expect(s.applyRetention()).toEqual({ comments: 1 });
     expect(s.getComment(open.id)?.status).toBe('open');
     expect(s.getComment(done.id)).toBeNull();
   });

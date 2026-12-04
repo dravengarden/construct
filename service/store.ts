@@ -6,17 +6,12 @@
 import { Database } from 'bun:sqlite';
 import { randomBytes } from 'node:crypto';
 import { LIMITS } from '../shared/limits';
-import type {
-  CommentContext,
-  CommentStatus,
-  CommentTarget,
-  FeedbackComment,
-  FeedbackView,
-  Verdict,
-  VerdictValue,
-} from '../shared/types';
+import type { CommentContext, CommentStatus, CommentTarget, FeedbackComment, FeedbackView } from '../shared/types';
 
 const SCHEMA = `
+-- Verdicts were removed (owner decision 2026-12-04).
+DROP TABLE IF EXISTS verdicts;
+
 CREATE TABLE IF NOT EXISTS reviews (
   id TEXT PRIMARY KEY,
   path TEXT NOT NULL,
@@ -57,15 +52,6 @@ CREATE INDEX IF NOT EXISTS comment_status_comment ON comment_status(comment_id, 
 CREATE TRIGGER IF NOT EXISTS comment_status_append_only BEFORE UPDATE ON comment_status
 BEGIN SELECT RAISE(ABORT, 'status history is append-only'); END;
 
-CREATE TABLE IF NOT EXISTS verdicts (
-  review_id TEXT NOT NULL,
-  board_key TEXT NOT NULL,
-  story_id TEXT NOT NULL,
-  value TEXT NOT NULL CHECK (value IN ('up', 'down')),
-  actor TEXT NOT NULL,
-  updated_at INTEGER NOT NULL,
-  PRIMARY KEY (review_id, board_key, story_id)
-);
 `;
 
 export interface ReviewRow {
@@ -269,29 +255,6 @@ export class FeedbackStore {
     return this.getComment(id)!;
   }
 
-  setVerdict(input: {
-    review: string;
-    boardKey: string;
-    storyId: string;
-    value: VerdictValue | null;
-    actor: string;
-  }): void {
-    this.db.transaction(() => {
-      if (input.value === null) {
-        this.db
-          .prepare('DELETE FROM verdicts WHERE review_id = ? AND board_key = ? AND story_id = ?')
-          .run(input.review, input.boardKey, input.storyId);
-        return;
-      }
-      this.db
-        .prepare(
-          `INSERT INTO verdicts(review_id, board_key, story_id, value, actor, updated_at) VALUES (?, ?, ?, ?, ?, ?)
-           ON CONFLICT(review_id, board_key, story_id) DO UPDATE SET value = excluded.value, actor = excluded.actor, updated_at = excluded.updated_at`,
-        )
-        .run(input.review, input.boardKey, input.storyId, input.value, input.actor, this.now());
-    })();
-  }
-
   feedback(review: string, opts: { boardKey?: string; includeResolved?: boolean } = {}): FeedbackView {
     const params: string[] = [review];
     let where = 'c.review_id = ?';
@@ -307,35 +270,15 @@ export class FeedbackStore {
          ORDER BY CASE COALESCE(s.status, 'open') WHEN 'open' THEN 0 ELSE 1 END, c.board_key, c.created_at`,
       )
       .all(...params);
-    const vParams: string[] = [review];
-    let vWhere = 'review_id = ?';
-    if (opts.boardKey) {
-      vWhere += ' AND board_key = ?';
-      vParams.push(opts.boardKey);
-    }
-    const verdicts = this.db
-      .query<{ board_key: string; story_id: string; value: VerdictValue; actor: string; updated_at: number }, string[]>(
-        `SELECT board_key, story_id, value, actor, updated_at FROM verdicts WHERE ${vWhere} ORDER BY board_key, story_id`,
-      )
-      .all(...vParams)
-      .map(
-        (v): Verdict => ({
-          boardKey: v.board_key,
-          storyId: v.story_id,
-          value: v.value,
-          actor: v.actor,
-          updatedAt: new Date(v.updated_at).toISOString(),
-        }),
-      );
-    return { review, comments: rows.map((r) => this.toComment(r)), verdicts };
+    return { review, comments: rows.map((r) => this.toComment(r)) };
   }
 
   /**
    * Retention: 180 days after a review is unregistered, delete its resolved
-   * comments (and their history) and verdicts. Open comments never expire;
+   * comments (and their history). Open comments never expire;
    * a missing file does not start the clock.
    */
-  applyRetention(): { comments: number; verdicts: number } {
+  applyRetention(): { comments: number } {
     const cutoff = this.now() - LIMITS.retentionDays * 86_400_000;
     const stale = this.db
       .query<{ id: string }, [number]>(
@@ -343,7 +286,6 @@ export class FeedbackStore {
       )
       .all(cutoff);
     let comments = 0;
-    let verdicts = 0;
     this.db.transaction(() => {
       for (const { id: review } of stale) {
         const ids = this.db
@@ -357,10 +299,9 @@ export class FeedbackStore {
           this.db.prepare('DELETE FROM comments WHERE id = ?').run(id);
         }
         comments += ids.length;
-        verdicts += this.db.prepare('DELETE FROM verdicts WHERE review_id = ?').run(review).changes;
       }
     })();
-    return { comments, verdicts };
+    return { comments };
   }
 
   private toComment(r: CommentRow): FeedbackComment {

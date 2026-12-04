@@ -77,8 +77,7 @@ export function serve(opts: ServeOptions): { stop(): void } {
   const retention = () => {
     try {
       const r = store.applyRetention();
-      if (r.comments || r.verdicts)
-        console.log(`retention: removed ${r.comments} resolved comments, ${r.verdicts} verdicts`);
+      if (r.comments) console.log(`retention: removed ${r.comments} resolved comments`);
     } catch (e) {
       console.error('retention failed', e);
     }

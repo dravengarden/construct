@@ -7,7 +7,7 @@
 import { timingSafeEqual } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
-import { feedbackMarkdown, isReviewId, validateNewComment, validateVerdict } from '../shared/feedback';
+import { feedbackMarkdown, isReviewId, validateNewComment } from '../shared/feedback';
 import { LIMITS } from '../shared/limits';
 import type { ServerEvent } from '../shared/types';
 import type { ReviewRegistry } from './reviews';
@@ -265,17 +265,6 @@ export function createFetchHandler(deps: AppDeps): (req: Request) => Promise<Res
         if (e instanceof StoreError) return err(e.code === 'limit' ? 413 : 400, e.code, e.message);
         throw e;
       }
-    }
-    if (req.method === 'PUT' && p === '/api/verdicts') {
-      const body = await readJsonBody(req);
-      if (body instanceof Response) return body;
-      const v = validateVerdict(body);
-      if (typeof v === 'string') return err(400, 'invalid', v);
-      const boardKey = registry.boardOf(v.review, v.storyId);
-      if (!boardKey) return err(404, 'not_found', 'story not found in review');
-      store.setVerdict({ review: v.review, boardKey, storyId: v.storyId, value: v.value, actor: 'reviewer' });
-      events.emit({ type: 'feedback-changed', review: v.review });
-      return json({ ok: true });
     }
     if (/^\/api\/comments\/[^/]+\/(resolve|status)$/.test(p)) {
       return err(403, 'agent_only', 'comments are resolved only through the agent socket');

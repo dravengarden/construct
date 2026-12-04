@@ -1,14 +1,6 @@
 /** Request validation and feedback formatting shared by the service and CLI. */
 import { isJson } from './protocol';
-import type {
-  Board,
-  CommentContext,
-  CommentTarget,
-  FeedbackComment,
-  FeedbackView,
-  NewCommentRequest,
-  VerdictRequest,
-} from './types';
+import type { Board, CommentContext, CommentTarget, FeedbackComment, FeedbackView, NewCommentRequest } from './types';
 
 function rec(v: unknown): v is Record<string, unknown> {
   return typeof v === 'object' && v !== null && !Array.isArray(v);
@@ -99,14 +91,6 @@ export function validateNewComment(v: unknown): NewCommentRequest | string {
   return { review: v.review, storyId: v.storyId, buildId: v.buildId, body: v.body, context, target };
 }
 
-export function validateVerdict(v: unknown): VerdictRequest | string {
-  if (!rec(v)) return 'body must be an object';
-  if (!isReviewId(v.review)) return 'invalid review';
-  if (!isStoryId(v.storyId)) return 'invalid storyId';
-  if (!(v.value === null || v.value === 'up' || v.value === 'down')) return 'invalid value';
-  return { review: v.review, storyId: v.storyId, value: v.value };
-}
-
 function contextLine(c: FeedbackComment): string {
   const ctx = c.context;
   if (!ctx) return '';
@@ -120,8 +104,8 @@ function contextLine(c: FeedbackComment): string {
 }
 
 /**
- * Markdown export: per board, the question, then for each variant its verdict
- * and comments with context. Open comments first within each variant.
+ * Markdown export: per board, the question, then for each variant its
+ * comments with context. Open comments first within each variant.
  */
 export function feedbackMarkdown(
   view: FeedbackView,
@@ -136,8 +120,7 @@ export function feedbackMarkdown(
     list.push(c);
     byBoard.set(c.boardKey, list);
   }
-  const verdictBoards = new Set(view.verdicts.map((v) => v.boardKey));
-  const keys = [...new Set([...byBoard.keys(), ...verdictBoards])].filter((k) => !opts.boardKey || k === opts.boardKey);
+  const keys = [...byBoard.keys()].filter((k) => !opts.boardKey || k === opts.boardKey);
   for (const key of keys) {
     const board = boards.find((b) => b.key === key);
     lines.push(`## ${board?.title ?? key}`);
@@ -145,20 +128,12 @@ export function feedbackMarkdown(
     const q = opts.questions?.[key];
     if (q) lines.push('', `> ${q}`);
     const comments = byBoard.get(key) ?? [];
-    const storyIds = [
-      ...new Set([
-        ...(board?.stories.map((s) => s.id) ?? []),
-        ...comments.map((c) => c.storyId),
-        ...view.verdicts.filter((v) => v.boardKey === key).map((v) => v.storyId),
-      ]),
-    ];
+    const storyIds = [...new Set([...(board?.stories.map((s) => s.id) ?? []), ...comments.map((c) => c.storyId)])];
     for (const storyId of storyIds) {
       const vs = comments.filter((c) => c.storyId === storyId);
-      const verdict = view.verdicts.find((v) => v.boardKey === key && v.storyId === storyId);
-      if (!vs.length && !verdict) continue;
+      if (!vs.length) continue;
       const name = board?.stories.find((s) => s.id === storyId)?.name ?? storyId;
-      const mark = verdict ? (verdict.value === 'up' ? ' 👍' : ' 👎') : '';
-      lines.push('', `### ${name}${mark}`, `Story \`${storyId}\``);
+      lines.push('', `### ${name}`, `Story \`${storyId}\``);
       for (const c of [...vs].sort((a, b) => Number(a.status !== 'open') - Number(b.status !== 'open'))) {
         const head = `- [${c.status === 'open' ? ' ' : 'x'}] \`${c.id}\` ${c.body.replace(/\n/g, '\n  ')}`;
         lines.push(head);

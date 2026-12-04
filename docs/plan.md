@@ -773,3 +773,15 @@ readable at any zoom. The Mac desktop shell and the phone (QR) page are
 deferred.
 
 Acceptance adds C1–C3 (canvas, snapshots, open/return): 24/24 twice.
+
+## 20. Verdicts removed; smooth panning (2026-12-04)
+
+- Owner decision: no 👍/👎 verdicts. Removed from the Host (canvas, focus
+  panel, `y`/`n`), the API (`PUT /api/verdicts` is gone), the store (the
+  `verdicts` table is dropped), Markdown export, the CLI, and the skill.
+  Feedback is comments (optionally pinned) only.
+- Panning no longer flickers: the live-frame set is recomputed only after the
+  camera settles (150 ms) and never while the pointer is down; live frames
+  stay mounted while visible; a frame becoming live fades in over its
+  snapshot after loading; text selection is disabled on the canvas.
+  Acceptance C4 asserts zero iframe mounts/unmounts during a drag.

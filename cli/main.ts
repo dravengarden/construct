@@ -38,7 +38,7 @@ Usage:
                         [--landscape] [--shell browser|pwa|native] [--no-navigate]
                                                  print the Host URL and switch an open Host to it
   storybook-review feedback <review-id> [--board TITLE|FILE] [--all]
-                                                 open comments and verdicts (Markdown)
+                                                 open comments (Markdown)
   storybook-review resolve <comment-id> --note TEXT
                                                  mark a comment addressed (agents only)
   storybook-review serve [--port N] [--listen ADDR] [--host-origin URL] [--state-dir DIR]
@@ -401,11 +401,10 @@ export async function runCli(argv: string[], io = { out: console.log, cwd: proce
       if (boardArg) {
         boardKey = resolveBoardArg(res.boards, boardArg)?.key ?? boardArg;
         res.view.comments = res.view.comments.filter((c) => c.boardKey === boardKey);
-        res.view.verdicts = res.view.verdicts.filter((v) => v.boardKey === boardKey);
       }
       const questions = Object.fromEntries(res.boards.filter((b) => b.question).map((b) => [b.key, b.question!]));
       if (asJson) io.out(JSON.stringify(res.view, null, 2));
-      else if (!res.view.comments.length && !res.view.verdicts.length) io.out('No feedback yet.');
+      else if (!res.view.comments.length) io.out('No feedback yet.');
       else io.out(feedbackMarkdown(res.view, res.boards, { boardKey, questions }));
       return 0;
     }

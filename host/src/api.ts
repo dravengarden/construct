@@ -5,7 +5,6 @@ import type {
   ReviewDetail,
   ReviewSummary,
   ServerEvent,
-  VerdictRequest,
 } from '../../shared/types';
 
 function csrf(): string {
@@ -55,8 +54,6 @@ export const api = {
     call<{ comment: FeedbackComment }>('/api/comments', { method: 'POST', body: JSON.stringify(req) }).then(
       (r) => r.comment,
     ),
-  setVerdict: (req: VerdictRequest) =>
-    call<{ ok: true }>('/api/verdicts', { method: 'PUT', body: JSON.stringify(req) }),
 };
 
 /**

@@ -25,7 +25,6 @@ import type {
   ReviewDetail,
   ReviewSummary,
   Shell,
-  VerdictValue,
 } from '../../shared/types';
 import { api, subscribeEvents } from './api';
 import { browserEnv, HostBridge } from './bridge';
@@ -92,7 +91,6 @@ const CANVAS_HINTS: Array<[string, string]> = [
   ['⏎', 'open'],
   ['f', 'fit'],
   ['+ − 1', 'zoom'],
-  ['y n', 'verdict'],
   ['w', 'review'],
   ['x', 'copy feedback'],
   ['?', 'help'],
@@ -107,7 +105,6 @@ const HINTS: Array<[string, string]> = [
   ['v V', 'keyboard'],
   ['s S', 'controls'],
   ['c C', 'comment · pin'],
-  ['y n', 'verdict'],
   ['x u', 'copy'],
   ['R i ?', 'reload · app · help'],
   ['Esc', 'canvas'],
@@ -119,7 +116,6 @@ const HELP: Array<[string, string]> = [
   ['] / [ · } / {', 'Next / previous variant · board'],
   ['Enter / double-click', 'Open the frame (focus mode)'],
   ['f · + / − · 1', 'Fit all · zoom · 100%'],
-  ['y / n', 'Verdict on the selected variant'],
   ['Drag / wheel · pinch or ⌘-wheel', 'Pan · zoom'],
   ['Focus mode', ''],
   ['Esc', 'Back to the canvas'],
@@ -131,7 +127,6 @@ const HELP: Array<[string, string]> = [
   ['v / V', 'Keyboard toggle / settings'],
   ['s / S', 'Toggle controls / focus controls (j/k, h/l, Enter, Esc)'],
   ['c / C', 'Comment / pin to an element'],
-  ['y / n', 'Verdict up / down (repeat clears)'],
   ['x', 'Copy open feedback as Markdown'],
   ['u', 'Copy standalone story URL'],
   ['z', 'Fit / 100% scale'],
@@ -533,20 +528,6 @@ export function App() {
     }
   }, [draft, rv, loadFeedback, notify]);
 
-  const verdict = useCallback(
-    async (sid: string, value: VerdictValue) => {
-      if (!rv || !board) return;
-      const current = feedback?.verdicts.find((v) => v.boardKey === board.key && v.storyId === sid)?.value;
-      try {
-        await api.setVerdict({ review: rv.id, storyId: sid, value: current === value ? null : value });
-        loadFeedback(rv.id);
-      } catch (e) {
-        notify((e as Error).message, 'error');
-      }
-    },
-    [rv, board, feedback, loadFeedback, notify],
-  );
-
   const copy = useCallback(
     async (text: string, what: string) => {
       try {
@@ -747,12 +728,6 @@ export function App() {
         break;
       case 'C':
         startComment(true);
-        break;
-      case 'y':
-        if (storyId) void verdict(storyId, 'up');
-        break;
-      case 'n':
-        if (storyId) void verdict(storyId, 'down');
         break;
       case 'x':
         if (rv && board) {
@@ -1022,7 +997,6 @@ export function App() {
               snapshotVersion={snapshotVersion}
               onSelect={(c) => selectCell(c)}
               onOpen={openCell}
-              onVerdict={(sid, _bk, v) => void verdict(sid, v)}
             />
           </Box>
         ) : (
@@ -1070,7 +1044,7 @@ export function App() {
             setSaveError(null);
             rootRef.current?.focus();
           }}
-          onVerdict={(sid, v) => void verdict(sid, v)}
+          onSelectVariant={(sid) => patchView({ story: sid })}
           onSelectComment={selectComment}
           saving={saving}
           error={saveError}

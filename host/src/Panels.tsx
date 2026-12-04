@@ -1,15 +1,6 @@
-import ThumbDownIcon from '@mui/icons-material/ThumbDown';
-import ThumbUpIcon from '@mui/icons-material/ThumbUp';
-import { Box, Button, Chip, IconButton, TextField, Tooltip, Typography } from '@mui/material';
+import { Box, Button, Chip, TextField, Tooltip, Typography } from '@mui/material';
 import { useEffect, useRef } from 'react';
-import type {
-  Board,
-  CommentContext,
-  CommentTarget,
-  FeedbackComment,
-  FeedbackView,
-  VerdictValue,
-} from '../../shared/types';
+import type { Board, CommentContext, CommentTarget, FeedbackComment, FeedbackView } from '../../shared/types';
 import { tokens } from './tokens';
 
 export interface CommentDraft {
@@ -112,7 +103,7 @@ export function CommentsPanel({
   onSave,
   onCloseComposer,
   onDiscard,
-  onVerdict,
+  onSelectVariant,
   onSelectComment,
   saving,
   error,
@@ -129,7 +120,7 @@ export function CommentsPanel({
   onSave: () => void;
   onCloseComposer: () => void;
   onDiscard: () => void;
-  onVerdict: (storyId: string, value: VerdictValue) => void;
+  onSelectVariant: (storyId: string) => void;
   onSelectComment: (c: FeedbackComment) => void;
   saving: boolean;
   error: string | null;
@@ -140,8 +131,6 @@ export function CommentsPanel({
   }, [composerOpen]);
 
   const comments = (feedback?.comments ?? []).filter((c) => !board || c.boardKey === board.key);
-  const verdictOf = (id: string) =>
-    feedback?.verdicts.find((v) => v.boardKey === board?.key && v.storyId === id)?.value;
 
   return (
     <Box
@@ -165,30 +154,23 @@ export function CommentsPanel({
       </Box>
       {board && (
         <Box sx={{ px: 1.5, py: 1, borderBottom: `1px solid ${tokens.divider}` }}>
-          {board.stories.map((s) => {
-            const v = verdictOf(s.id);
-            return (
-              <Box key={s.id} sx={{ display: 'flex', alignItems: 'center', gap: 0.5 }}>
-                <Typography
-                  noWrap
-                  sx={{
-                    fontSize: 12,
-                    flex: 1,
-                    fontWeight: s.id === storyId ? 700 : 400,
-                    color: s.id === storyId ? tokens.text : tokens.textSecondary,
-                  }}
-                >
-                  {s.name}
-                </Typography>
-                <IconButton size="small" aria-label="Verdict up" onClick={() => onVerdict(s.id, 'up')}>
-                  <ThumbUpIcon sx={{ fontSize: 14, color: v === 'up' ? tokens.up : tokens.textMuted }} />
-                </IconButton>
-                <IconButton size="small" aria-label="Verdict down" onClick={() => onVerdict(s.id, 'down')}>
-                  <ThumbDownIcon sx={{ fontSize: 14, color: v === 'down' ? tokens.down : tokens.textMuted }} />
-                </IconButton>
-              </Box>
-            );
-          })}
+          {board.stories.map((s) => (
+            <Typography
+              key={s.id}
+              noWrap
+              onClick={() => onSelectVariant(s.id)}
+              sx={{
+                fontSize: 12,
+                py: 0.25,
+                cursor: 'pointer',
+                fontWeight: s.id === storyId ? 700 : 400,
+                color: s.id === storyId ? tokens.text : tokens.textSecondary,
+                '&:hover': { color: tokens.text },
+              }}
+            >
+              {s.name}
+            </Typography>
+          ))}
         </Box>
       )}
       {(composerOpen || draft) && draft && (

@@ -399,6 +399,38 @@ try {
     90_000,
   ).catch(() => 0);
   check('C2 off-screen frames show snapshots', shots > 0, `${shots} snapshot(s) loaded`);
+  // Dragging the canvas must not mount/unmount (reload) frames mid-drag.
+  await evalIn(
+    `(() => { window.__sbrFrameChurn = 0; new MutationObserver((ms) => { for (const m of ms) for (const n of [...m.addedNodes, ...m.removedNodes]) if (n.nodeName === 'IFRAME') window.__sbrFrameChurn++; }).observe(document.body, { childList: true, subtree: true }); })()`,
+  );
+  const stage = await evalIn<{ x: number; y: number }>(
+    `(() => { const r = document.querySelector('[data-frame]').parentElement.parentElement.getBoundingClientRect(); return { x: r.left + 30, y: r.top + 30 }; })()`,
+  );
+  await cdp.send(
+    'Input.dispatchMouseEvent',
+    { type: 'mousePressed', x: stage.x, y: stage.y, button: 'left', clickCount: 1 },
+    S,
+  );
+  for (let i = 1; i <= 30; i++) {
+    await cdp.send(
+      'Input.dispatchMouseEvent',
+      { type: 'mouseMoved', x: stage.x + i * 15, y: stage.y + i * 6, button: 'left', buttons: 1 },
+      S,
+    );
+    await sleep(16);
+  }
+  const churnDuringDrag = await evalIn<number>('window.__sbrFrameChurn');
+  await cdp.send(
+    'Input.dispatchMouseEvent',
+    { type: 'mouseReleased', x: stage.x + 450, y: stage.y + 180, button: 'left', clickCount: 1 },
+    S,
+  );
+  check(
+    'C4 dragging the canvas reloads no frames mid-drag',
+    churnDuringDrag === 0,
+    `${churnDuringDrag} iframe mounts/unmounts during the drag`,
+  );
+
   await key('Enter', {}, 'Enter');
   const opened = await waitFor(
     'focus mode',
@@ -415,8 +447,11 @@ try {
 
   // 1. Embedding, manager refusal, and variant navigation.
   await openHost({ review: PUB, story: DRAFT_STORY, device: 'desktop-1512', shell: 'browser', kb: 'auto' });
-  const sf = await storyFrameId();
-  const sbr = await evalIn<string | null>('document.documentElement.dataset.sbrSurface ?? null', sf);
+  const sbr = await waitFor(
+    'story frame surface',
+    async () => evalIn<string | null>('document.documentElement?.dataset.sbrSurface ?? null', await storyFrameId()),
+    20_000,
+  ).catch(() => null);
   check('1a Host embeds the story iframe in review mode', sbr === 'desktop', `surface=${sbr}`);
   const pubOrigin = (await evalIn<string>(`document.querySelector('iframe[title="Story"]').src`)).replace(
     /\/iframe\.html.*$/,

@@ -1,6 +1,6 @@
 ---
 name: storybook-review
-description: Put UI design directions in front of the user on real device frames with Storybook Review — write and register a review file (JSONC), hand over the link, read the user's comments and verdicts, resolve them, and clean up. Use when the user should look at Storybook stories (draft variants or the live app) on desktop/iPhone/iPad/Android and give feedback.
+description: Put UI design directions in front of the user on real device frames with Storybook Review — write and register a review file (JSONC), hand over the link, read the user's comments, resolve them, and clean up. Use when the user should look at Storybook stories (draft variants or the live app) on desktop/iPhone/iPad/Android and give feedback.
 ---
 
 # Storybook Review
@@ -9,7 +9,7 @@ Storybook Review renders any Storybook built with
 `@columbus/storybook-addon-apple-device` on device frames (desktop, iPhone,
 iPad, Android, custom; browser / home-screen / native shells; software
 keyboard) with a controls widget for app runtime state and story args. The
-user leaves comments, element pins, and 👍/👎 verdicts. **You drive it with
+user leaves comments and element pins. **You drive it with
 the `storybook-review` CLI.** It does not know about worktrees, branches, or
 publishing; that is your job.
 

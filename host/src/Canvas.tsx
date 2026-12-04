@@ -4,8 +4,6 @@
  * variant, one frame per device. Frames near the middle of the viewport (and
  * large enough to use) run the real app; all others show a snapshot.
  */
-import ThumbDownIcon from '@mui/icons-material/ThumbDown';
-import ThumbUpIcon from '@mui/icons-material/ThumbUp';
 import { Box, Typography } from '@mui/material';
 import {
   forwardRef,
@@ -18,7 +16,7 @@ import {
   useState,
 } from 'react';
 import { boardDevices, canvasShell, snapshotName } from '../../shared/canvas';
-import type { Board, FeedbackView, ManifestDevice, ReviewDetail, VerdictValue } from '../../shared/types';
+import type { Board, FeedbackView, ManifestDevice, ReviewDetail } from '../../shared/types';
 import { geometryFor, resolveDevice } from './devices';
 import { tokens } from './tokens';
 import { storyFrameUrl } from './viewState';
@@ -143,11 +141,10 @@ interface Props {
   snapshotVersion: Record<string, number>;
   onSelect: (c: CanvasCellRef) => void;
   onOpen: (c: CanvasCellRef) => void;
-  onVerdict: (storyId: string, boardKey: string, v: VerdictValue) => void;
 }
 
 export const Canvas = forwardRef<CanvasHandle, Props>(function Canvas(
-  { review, devices, feedback, selected, snapshotVersion, onSelect, onOpen, onVerdict },
+  { review, devices, feedback, selected, snapshotVersion, onSelect, onOpen },
   ref,
 ) {
   const hostRef = useRef<HTMLDivElement>(null);
@@ -277,7 +274,6 @@ export const Canvas = forwardRef<CanvasHandle, Props>(function Canvas(
   }, [zoomAt]);
 
   // Drag the background to pan.
-  const drag = useRef<{ x: number; y: number; cx: number; cy: number } | null>(null);
   const onPointerDown = (e: React.PointerEvent) => {
     if ((e.target as HTMLElement).closest('[data-frame]')) return;
     drag.current = { x: e.clientX, y: e.clientY, cx: cam.x, cy: cam.y };
@@ -288,31 +284,60 @@ export const Canvas = forwardRef<CanvasHandle, Props>(function Canvas(
     if (d) setCam((c) => ({ ...c, x: d.cx + e.clientX - d.x, y: d.cy + e.clientY - d.y }));
   };
   const onPointerUp = () => {
+    if (!drag.current) return;
     drag.current = null;
+    setDragEnded((n) => n + 1);
   };
 
   // Which frames run live: visible, big enough on screen, nearest the center.
-  const live = useMemo(() => {
-    const keys = new Set<string>();
-    if (!review.storybook) return keys;
-    const vis = layout.cells
-      .map((p) => {
-        const sx = cam.x + p.x * cam.z;
-        const sy = cam.y + p.y * cam.z;
-        const sw = p.w * cam.z;
-        const sh = p.h * cam.z;
+  // Recomputed only once the camera settles, and sticky: a live frame stays
+  // mounted while it is still visible, so panning never reloads apps.
+  const drag = useRef<{ x: number; y: number; cx: number; cy: number } | null>(null);
+  // Bumped on pointer up so the live set is recomputed once a drag ends.
+  const [dragEnded, setDragEnded] = useState(0);
+  const [live, setLive] = useState<Set<string>>(() => new Set());
+  const camRef = useRef(cam);
+  camRef.current = cam;
+  // biome-ignore lint/correctness/useExhaustiveDependencies: re-arm the settle timer on every camera move.
+  useEffect(() => {
+    const t = setTimeout(() => {
+      // Never while the pointer is down: pausing mid-drag must not reload frames.
+      if (drag.current) return;
+      const c = camRef.current;
+      if (!review.storybook) {
+        setLive(new Set());
+        return;
+      }
+      const scored = layout.cells.map((p) => {
+        const sx = c.x + p.x * c.z;
+        const sy = c.y + p.y * c.z;
+        const sw = p.w * c.z;
+        const sh = p.h * c.z;
         const visible = sx + sw > 0 && sy + sh > 0 && sx < size.w && sy < size.h;
         const dist = Math.hypot(sx + sw / 2 - size.w / 2, sy + sh / 2 - size.h / 2);
-        return { p, visible, big: Math.max(sw, sh) >= MIN_LIVE_PX, dist };
-      })
-      .filter((v) => v.visible && v.big)
-      .sort((a, b) => a.dist - b.dist);
-    for (const v of vis.slice(0, MAX_LIVE)) keys.add(cellKey(v.p));
-    return keys;
-  }, [layout, cam, size, review.storybook]);
+        return { key: cellKey(p), ok: visible && Math.max(sw, sh) >= MIN_LIVE_PX, dist };
+      });
+      setLive((prev) => {
+        const eligible = scored.filter((x) => x.ok).sort((a, b) => a.dist - b.dist);
+        const next = new Set<string>();
+        for (const x of eligible) if (prev.has(x.key) && next.size < MAX_LIVE) next.add(x.key);
+        for (const x of eligible) if (next.size < MAX_LIVE) next.add(x.key);
+        const same = next.size === prev.size && [...next].every((k) => prev.has(k));
+        return same ? prev : next;
+      });
+    }, 150);
+    return () => clearTimeout(t);
+  }, [layout, cam, size, review.storybook, dragEnded]);
 
-  const verdictOf = (boardKey: string, storyId: string) =>
-    feedback?.verdicts.find((v) => v.boardKey === boardKey && v.storyId === storyId)?.value;
+  // Live frames fade in over their snapshot once loaded (no black flash).
+  const [loaded, setLoaded] = useState<Set<string>>(() => new Set());
+  useEffect(() => {
+    setLoaded((prev) => {
+      const next = new Set([...prev].filter((k) => live.has(k)));
+      return next.size === prev.size ? prev : next;
+    });
+  }, [live]);
+
   const openCount = (boardKey: string, storyId: string) =>
     feedback?.comments.filter((c) => c.boardKey === boardKey && c.storyId === storyId && c.status === 'open').length ??
     0;
@@ -336,6 +361,7 @@ export const Canvas = forwardRef<CanvasHandle, Props>(function Canvas(
         backgroundSize: `${24 * cam.z}px ${24 * cam.z}px`,
         backgroundPosition: `${cam.x}px ${cam.y}px`,
         cursor: drag.current ? 'grabbing' : 'grab',
+        userSelect: 'none',
       }}
     >
       <Box
@@ -379,7 +405,7 @@ export const Canvas = forwardRef<CanvasHandle, Props>(function Canvas(
                 cursor: 'pointer',
               }}
             >
-              {!isLive && (
+              {!loaded.has(key) && (
                 <Box
                   sx={{
                     position: 'absolute',
@@ -393,8 +419,24 @@ export const Canvas = forwardRef<CanvasHandle, Props>(function Canvas(
                   capturing snapshot…
                 </Box>
               )}
-              {isLive && review.storybook ? (
+              {src && (
+                <img
+                  alt={`${p.variantName} on ${p.dev.name}`}
+                  src={src}
+                  draggable={false}
+                  style={{ position: 'absolute', left: p.vx, top: p.vy, width: p.vw, height: p.vh, objectFit: 'cover' }}
+                  // Not captured yet (404) until snapshot-ready bumps the URL.
+                  onError={(e) => {
+                    (e.currentTarget as HTMLImageElement).style.visibility = 'hidden';
+                  }}
+                  onLoad={(e) => {
+                    (e.currentTarget as HTMLImageElement).style.visibility = 'visible';
+                  }}
+                />
+              )}
+              {isLive && review.storybook && (
                 <iframe
+                  onLoad={() => setTimeout(() => setLoaded((prev) => new Set(prev).add(key)), 250)}
                   title={`${p.variantName} · ${p.dev.name}`}
                   src={storyFrameUrl(
                     review.storybook,
@@ -424,23 +466,11 @@ export const Canvas = forwardRef<CanvasHandle, Props>(function Canvas(
                     height: p.vh,
                     border: 0,
                     pointerEvents: 'none',
+                    opacity: loaded.has(key) ? 1 : 0,
+                    transition: 'opacity 200ms ease',
                   }}
                 />
-              ) : src ? (
-                <img
-                  alt={`${p.variantName} on ${p.dev.name}`}
-                  src={src}
-                  draggable={false}
-                  style={{ position: 'absolute', left: p.vx, top: p.vy, width: p.vw, height: p.vh, objectFit: 'cover' }}
-                  // Not captured yet (404) until snapshot-ready bumps the URL.
-                  onError={(e) => {
-                    (e.currentTarget as HTMLImageElement).style.visibility = 'hidden';
-                  }}
-                  onLoad={(e) => {
-                    (e.currentTarget as HTMLImageElement).style.visibility = 'visible';
-                  }}
-                />
-              ) : null}
+              )}
               <Box
                 sx={{
                   position: 'absolute',
@@ -460,43 +490,6 @@ export const Canvas = forwardRef<CanvasHandle, Props>(function Canvas(
                 <span>{p.dev.name}</span>
                 {!mobile && <span>{isLive ? 'live preview' : 'snapshot'} · double-click or Enter to use</span>}
               </Box>
-              {isSel && (
-                <Box
-                  sx={{
-                    position: 'absolute',
-                    top: 8 * textScale,
-                    right: 8 * textScale,
-                    display: 'flex',
-                    gap: 0.5 * textScale,
-                  }}
-                  onClick={(e) => e.stopPropagation()}
-                >
-                  {(['up', 'down'] as const).map((v) => (
-                    <Box
-                      key={v}
-                      component="button"
-                      aria-label={v === 'up' ? 'Verdict up' : 'Verdict down'}
-                      onClick={() => onVerdict(p.storyId, p.boardKey, v)}
-                      sx={{
-                        border: 0,
-                        borderRadius: 2,
-                        p: 0.75 * textScale,
-                        bgcolor: 'rgba(10,10,13,0.8)',
-                        color:
-                          verdictOf(p.boardKey, p.storyId) === v ? (v === 'up' ? tokens.up : tokens.down) : tokens.text,
-                        cursor: 'pointer',
-                        display: 'grid',
-                      }}
-                    >
-                      {v === 'up' ? (
-                        <ThumbUpIcon sx={{ fontSize: 18 * textScale }} />
-                      ) : (
-                        <ThumbDownIcon sx={{ fontSize: 18 * textScale }} />
-                      )}
-                    </Box>
-                  ))}
-                </Box>
-              )}
             </Box>
           );
         })}
@@ -532,7 +525,6 @@ export const Canvas = forwardRef<CanvasHandle, Props>(function Canvas(
           })}
         {cam.z >= 0.18 &&
           layout.groups.map((g) => {
-            const v = verdictOf(g.boardKey, g.storyId);
             const n = openCount(g.boardKey, g.storyId);
             const firstCell = layout.cells.find((c) => c.boardKey === g.boardKey && c.storyId === g.storyId);
             if (!firstCell) return null;
@@ -552,12 +544,6 @@ export const Canvas = forwardRef<CanvasHandle, Props>(function Canvas(
                 }}
               >
                 <Typography sx={{ fontSize: 13, fontWeight: 600 }}>{g.name}</Typography>
-                {v &&
-                  (v === 'up' ? (
-                    <ThumbUpIcon sx={{ fontSize: 14, color: tokens.up }} />
-                  ) : (
-                    <ThumbDownIcon sx={{ fontSize: 14, color: tokens.down }} />
-                  ))}
                 {n > 0 && (
                   <Box sx={{ fontSize: 11, px: 0.75, borderRadius: 8, bgcolor: tokens.warn, color: '#000' }}>{n}</Box>
                 )}

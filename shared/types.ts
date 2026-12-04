@@ -121,20 +121,9 @@ export interface FeedbackComment {
   statusAt: string | null;
 }
 
-export type VerdictValue = 'up' | 'down';
-
-export interface Verdict {
-  boardKey: string;
-  storyId: string;
-  value: VerdictValue;
-  actor: string;
-  updatedAt: string;
-}
-
 export interface FeedbackView {
   review: string;
   comments: FeedbackComment[];
-  verdicts: Verdict[];
 }
 
 export interface NewCommentRequest {
@@ -144,12 +133,6 @@ export interface NewCommentRequest {
   body: string;
   context: CommentContext;
   target: CommentTarget | null;
-}
-
-export interface VerdictRequest {
-  review: string;
-  storyId: string;
-  value: VerdictValue | null;
 }
 
 export interface NavigateTarget {
