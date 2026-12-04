@@ -256,7 +256,8 @@ export function DeviceStage({
         minWidth: 0,
         minHeight: 0,
         position: 'relative',
-        overflow: scale === 'fit' ? 'hidden' : 'auto',
+        // On the backdrop the frame's glow must spill past the stage (it is fitted, so nothing scrolls).
+        overflow: caption ? 'visible' : scale === 'fit' ? 'hidden' : 'auto',
         bgcolor: caption ? 'transparent' : tokens.stage,
         display: 'flex',
         alignItems: scale === 'fit' ? 'center' : 'flex-start',
