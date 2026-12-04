@@ -9,6 +9,7 @@ import LightModeOutlinedIcon from '@mui/icons-material/LightModeOutlined';
 import OpenInNewIcon from '@mui/icons-material/OpenInNew';
 import { Box, ButtonBase, Menu, MenuItem, Tooltip, Typography } from '@mui/material';
 import { type ReactNode, useState } from 'react';
+import { DockButton } from './Dock';
 import { type ThemeChoice, useThemeControls } from './theme';
 import { glassSx, tokens } from './tokens';
 
@@ -65,15 +66,21 @@ const THEMES: Array<{ id: ThemeChoice; label: string; icon: ReactNode }> = [
   { id: 'auto', label: 'Match system', icon: <ContrastIcon sx={{ fontSize: 18 }} /> },
 ];
 
-export function ThemePill() {
+export function ThemePill({ dock }: { dock?: boolean } = {}) {
   const { choice, setChoice } = useThemeControls();
   const [anchor, setAnchor] = useState<HTMLElement | null>(null);
   const current = THEMES.find((t) => t.id === choice) ?? THEMES[2]!;
   return (
     <>
-      <Pill title="Appearance" onClick={(e) => setAnchor(e.currentTarget)} sx={{ px: 1 }}>
-        {current.icon}
-      </Pill>
+      {dock ? (
+        <DockButton label="Appearance" onClick={(e) => setAnchor(e.currentTarget)}>
+          {current.icon}
+        </DockButton>
+      ) : (
+        <Pill title="Appearance" onClick={(e) => setAnchor(e.currentTarget)} sx={{ px: 1 }}>
+          {current.icon}
+        </Pill>
+      )}
       <FloatingMenu anchor={anchor} onClose={() => setAnchor(null)}>
         {THEMES.map((t) => (
           <MenuItem

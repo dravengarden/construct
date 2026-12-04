@@ -837,3 +837,22 @@ Acceptance adds C1–C3 (canvas, snapshots, open/return): 24/24 twice.
   Host ignores `pick-result` and never sends `pick-start`/`flash`.
 - Acceptance replaces the pin/comment checks with 6a (variant pill) and 6b
   (a republish reloads the Host in place, keeps the view, and reconnects).
+
+## 23. Standalone page dock (2026-12-04)
+
+- The standalone page (`mode=page`) runs inside the Host App instead of a
+  separate view, so it shares the bridge, pickers, keyboard model, and
+  controls widget with full screen.
+- Desktop variants now load in review mode and fill the tab. The addon's
+  desktop shims emulate only pointer/hover and leave widths native, so the
+  app still sees the real window. "Open the raw story" opens the plain
+  story URL when a completely untouched page is wanted.
+- A floating dock replaces the page chrome: back to the canvas; previous /
+  next variant and a variant menu; device (desktop shows "Desktop", since
+  the app fills the tab), and for phones/tablets rotate, shell, keyboard;
+  reload, controls, open the raw story, copy link, appearance. Drag the
+  grip to move it anywhere; click the grip to collapse it into a small
+  handle. Position (fractions of the free space, so it survives resizes)
+  and collapsed state persist (`sbr-dock`).
+- Acceptance C5 checks the full-tab review-mode page, collapsing and
+  reopening the dock with real mouse input, and the emulated phone page.

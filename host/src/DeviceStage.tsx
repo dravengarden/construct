@@ -17,7 +17,7 @@ export interface StageKeyboard {
 export type ScaleMode = 'fit' | 'actual';
 
 const BEZEL = 14;
-const SANDBOX = 'allow-scripts allow-same-origin allow-forms allow-modals allow-pointer-lock';
+export const SANDBOX = 'allow-scripts allow-same-origin allow-forms allow-modals allow-pointer-lock';
 
 function StatusBar({ height, dark, device }: { height: number; dark: boolean; device: ManifestDevice }) {
   if (height <= 0) return null;

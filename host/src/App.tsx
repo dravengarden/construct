@@ -1,8 +1,14 @@
 import ArrowBackIcon from '@mui/icons-material/ArrowBack';
+import ChevronLeftIcon from '@mui/icons-material/ChevronLeft';
+import ChevronRightIcon from '@mui/icons-material/ChevronRight';
+import ContentCopyIcon from '@mui/icons-material/ContentCopy';
 import ExpandMoreIcon from '@mui/icons-material/ExpandMore';
+import GridViewIcon from '@mui/icons-material/GridViewOutlined';
 import KeyboardIcon from '@mui/icons-material/KeyboardOutlined';
+import LaunchIcon from '@mui/icons-material/Launch';
 import MenuIcon from '@mui/icons-material/Menu';
 import OpenInNewIcon from '@mui/icons-material/OpenInNew';
+import RefreshIcon from '@mui/icons-material/Refresh';
 import ScreenRotationIcon from '@mui/icons-material/ScreenRotationOutlined';
 import TuneIcon from '@mui/icons-material/Tune';
 import {
@@ -26,15 +32,15 @@ import { api, subscribeEvents } from './api';
 import { browserEnv, HostBridge } from './bridge';
 import { Canvas, type CanvasCellRef, type CanvasHandle, navigationOrder } from './Canvas';
 import { FloatingMenu, Glass, Pill, ThemePill, ZoomPill } from './Chrome';
-import { DeviceStage, type ScaleMode } from './DeviceStage';
+import { DeviceStage, SANDBOX, type ScaleMode } from './DeviceStage';
+import { Dock, DockButton, DockDivider } from './Dock';
 import { FALLBACK_DEVICES, geometryFor, KNOWN_LIMITS, resolveDevice } from './devices';
 import { defaultLayout, LAYOUTS, requestedHeight } from './keyboard';
 import { ListPicker } from './ListPicker';
-import { PageView } from './PageView';
 import { BoardsPanel } from './Panels';
 import { agentPrompt, ReviewStateBanner, ReviewStatePanel } from './ReviewState';
 import { tokens } from './tokens';
-import { parseView, serializeView, storyFrameUrl, type ViewState } from './viewState';
+import { parseView, serializeView, standaloneUrl, storyFrameUrl, type ViewState } from './viewState';
 import { Widget, type WidgetHandle, type WidgetItem, widgetItems } from './Widget';
 
 type Picker = null | 'rv' | 'device' | 'shell' | 'keyboard';
@@ -116,6 +122,11 @@ export function App() {
   useEffect(() => {
     history.replaceState(null, '', serializeView(view));
   }, [view]);
+  useEffect(() => {
+    const story = rv?.boards.flatMap((b) => b.stories).find((st) => st.id === view.story);
+    document.title =
+      view.mode === 'page' && story && rv ? `${story.name} · ${rv.title}` : rv ? rv.title : 'Storybook Review';
+  }, [view.mode, view.story, rv]);
 
   const devices: ManifestDevice[] = rv?.devices.length ? rv.devices : FALLBACK_DEVICES;
   const device = resolveDevice(view.device, devices) ?? devices.find((d) => d.kind === 'desktop') ?? devices[0]!;
@@ -125,7 +136,7 @@ export function App() {
   const variantIndex = board && storyId ? board.stories.findIndex((s) => s.id === storyId) : -1;
   const reviewMode = Boolean(rv?.bridge);
   const frameUrl =
-    view.mode === 'focus' && rv?.storybook && storyId ? storyFrameUrl(rv.storybook, storyId, view, reviewMode) : null;
+    view.mode !== 'canvas' && rv?.storybook && storyId ? storyFrameUrl(rv.storybook, storyId, view, reviewMode) : null;
   const frameKey = `${frameUrl ?? ''}#${frameNonce}`;
 
   const layout = kbLayout ?? defaultLayout(device);
@@ -536,9 +547,8 @@ export function App() {
   }, [frameInert]);
   const [custom, setCustom] = useState('custom:1024x768:tablet');
 
-  if (view.mode === 'page') return <PageView review={rv} view={view} devices={devices} />;
-
   const inCanvas = view.mode === 'canvas';
+  const inPage = view.mode === 'page';
   const variantName = board && variantIndex >= 0 ? board.stories[variantIndex]!.name : null;
 
   return (
@@ -580,9 +590,27 @@ export function App() {
             </Box>
           )}
         </>
+      ) : inPage && device.kind === 'desktop' ? (
+        // Standalone desktop page: the app fills the tab; the dock floats above.
+        <Box sx={{ position: 'absolute', inset: 0 }}>
+          {banner}
+          {frameUrl && (
+            <iframe
+              key={frameKey}
+              ref={iframeRef}
+              title="Story"
+              src={frameUrl}
+              sandbox={SANDBOX}
+              inert={frameInert}
+              allow="clipboard-read; clipboard-write"
+              onLoad={onFrameLoad}
+              style={{ position: 'absolute', inset: 0, width: '100%', height: '100%', border: 0 }}
+            />
+          )}
+        </Box>
       ) : !inCanvas ? (
         // The stage starts below the floating top bar so pills never cover the app.
-        <Box sx={{ position: 'absolute', top: 64, left: 0, right: 0, bottom: 0, display: 'flex' }}>
+        <Box sx={{ position: 'absolute', top: inPage ? 0 : 64, left: 0, right: 0, bottom: 0, display: 'flex' }}>
           <DeviceStage
             frameUrl={frameUrl}
             frameKey={frameKey}
@@ -608,7 +636,17 @@ export function App() {
       ) : null}
 
       {/* Top left: boards toggle / back, review title */}
-      <Box sx={{ position: 'absolute', top: 16, left: 16, display: 'flex', gap: 1, alignItems: 'center', zIndex: 10 }}>
+      <Box
+        sx={{
+          position: 'absolute',
+          top: 16,
+          left: 16,
+          display: inPage ? 'none' : 'flex',
+          gap: 1,
+          alignItems: 'center',
+          zIndex: 10,
+        }}
+      >
         {inCanvas ? (
           <Pill
             title={boardsOpen ? 'Hide boards' : 'Show boards'}
@@ -640,27 +678,22 @@ export function App() {
               </Typography>
               {board.stories.length > 1 && <ExpandMoreIcon sx={{ fontSize: 18, color: tokens.textSecondary }} />}
             </Pill>
-            <FloatingMenu anchor={variantAnchor} onClose={() => setVariantAnchor(null)} align="left">
-              {board.stories.map((st) => (
-                <MenuItem
-                  key={st.id}
-                  selected={st.id === storyId}
-                  onClick={() => {
-                    setVariantAnchor(null);
-                    patchView({ story: st.id });
-                  }}
-                  sx={{ fontSize: 13 }}
-                >
-                  {st.name}
-                </MenuItem>
-              ))}
-            </FloatingMenu>
           </>
         )}
       </Box>
 
       {/* Top right: full-screen controls, appearance */}
-      <Box sx={{ position: 'absolute', top: 16, right: 16, display: 'flex', gap: 1, alignItems: 'center', zIndex: 10 }}>
+      <Box
+        sx={{
+          position: 'absolute',
+          top: 16,
+          right: 16,
+          display: inPage ? 'none' : 'flex',
+          gap: 1,
+          alignItems: 'center',
+          zIndex: 10,
+        }}
+      >
         {!inCanvas && (
           <>
             <Pill title="Device" onClick={() => setPicker('device')}>
@@ -734,6 +767,95 @@ export function App() {
             onSelection={canvasSel ? () => canvasRef.current?.zoomToSelection() : null}
           />
         </Box>
+      )}
+
+      {board && (
+        <FloatingMenu anchor={variantAnchor} onClose={() => setVariantAnchor(null)} align="left">
+          {board.stories.map((st) => (
+            <MenuItem
+              key={st.id}
+              selected={st.id === storyId}
+              onClick={() => {
+                setVariantAnchor(null);
+                patchView({ story: st.id });
+              }}
+              sx={{ fontSize: 13 }}
+            >
+              {st.name}
+            </MenuItem>
+          ))}
+        </FloatingMenu>
+      )}
+
+      {inPage && rv && (
+        <Dock>
+          <DockButton label="Back to the canvas" onClick={() => patchView({ mode: 'canvas' })}>
+            <GridViewIcon sx={{ fontSize: 18 }} />
+          </DockButton>
+          <DockDivider />
+          {board && variantName && (
+            <>
+              <DockButton
+                label="Previous variant"
+                disabled={variantIndex <= 0}
+                onClick={() => patchView({ story: board.stories[variantIndex - 1]!.id })}
+              >
+                <ChevronLeftIcon sx={{ fontSize: 20 }} />
+              </DockButton>
+              <DockButton label="Variant" onClick={(e) => setVariantAnchor(e.currentTarget)}>
+                <Box component="span" sx={{ maxWidth: 260, overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                  {variantName}
+                </Box>
+              </DockButton>
+              <DockButton
+                label="Next variant"
+                disabled={variantIndex >= board.stories.length - 1}
+                onClick={() => patchView({ story: board.stories[variantIndex + 1]!.id })}
+              >
+                <ChevronRightIcon sx={{ fontSize: 20 }} />
+              </DockButton>
+              <DockDivider />
+            </>
+          )}
+          <DockButton label="Device" onClick={() => setPicker('device')}>
+            {/* A desktop page fills the tab, so its size is the window's, not the preset's. */}
+            {device.kind === 'desktop' ? 'Desktop' : device.name}
+          </DockButton>
+          {device.kind !== 'desktop' && (
+            <>
+              <DockButton
+                label="Rotate"
+                onClick={() => patchView({ orientation: view.orientation === 'portrait' ? 'landscape' : 'portrait' })}
+              >
+                <ScreenRotationIcon sx={{ fontSize: 18 }} />
+              </DockButton>
+              <DockButton label="Shell" onClick={() => setPicker('shell')}>
+                {SHELL_LABEL[view.shell]}
+              </DockButton>
+              <DockButton label="Software keyboard" active={kbVisible} onClick={() => setPicker('keyboard')}>
+                <KeyboardIcon sx={{ fontSize: 18 }} />
+              </DockButton>
+            </>
+          )}
+          <DockDivider />
+          <DockButton label="Reload the story" onClick={reload}>
+            <RefreshIcon sx={{ fontSize: 18 }} />
+          </DockButton>
+          <DockButton label="Controls" active={widgetVisible} onClick={() => setWidgetVisible((x) => !x)}>
+            <TuneIcon sx={{ fontSize: 18 }} />
+          </DockButton>
+          <DockButton
+            label="Open the raw story"
+            disabled={!rv.storybook || !storyId}
+            onClick={() => window.open(standaloneUrl(rv.storybook!, storyId!), '_blank', 'noopener')}
+          >
+            <LaunchIcon sx={{ fontSize: 18 }} />
+          </DockButton>
+          <DockButton label="Copy link" onClick={() => void copy(location.href, 'link')}>
+            <ContentCopyIcon sx={{ fontSize: 16 }} />
+          </DockButton>
+          <ThemePill dock />
+        </Dock>
       )}
 
       <Widget

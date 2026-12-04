@@ -389,7 +389,39 @@ try {
       const arg = rest.join(':');
       if (kind === 'eval') console.log(JSON.stringify(await evalIn(arg)));
       else if (kind === 'wait') await sleep(Number(arg));
-      else if (kind === 'mouse') {
+      else if (kind === 'clickat' || kind === 'dragat') {
+        // clickat:<selector> | dragat:<selector>@dx,dy — real mouse input at the element's centre.
+        const [sel, delta] = arg.split('@');
+        const r = await evalIn<{ x: number; y: number } | null>(
+          `(() => { const e = document.querySelector(${JSON.stringify(sel)}); if (!e) return null; const b = e.getBoundingClientRect(); return { x: b.left + b.width / 2, y: b.top + b.height / 2 }; })()`,
+        );
+        if (!r) console.log(`missing ${sel}`);
+        else {
+          const [dx, dy] = (delta ?? '0,0').split(',').map(Number);
+          await cdp.send(
+            'Input.dispatchMouseEvent',
+            { type: 'mousePressed', x: r.x, y: r.y, button: 'left', clickCount: 1 },
+            S,
+          );
+          for (let i = 1; kind === 'dragat' && i <= 10; i++)
+            await cdp.send(
+              'Input.dispatchMouseEvent',
+              { type: 'mouseMoved', x: r.x + (dx! * i) / 10, y: r.y + (dy! * i) / 10, button: 'left', buttons: 1 },
+              S,
+            );
+          await cdp.send(
+            'Input.dispatchMouseEvent',
+            {
+              type: 'mouseReleased',
+              x: r.x + (kind === 'dragat' ? dx! : 0),
+              y: r.y + (kind === 'dragat' ? dy! : 0),
+              button: 'left',
+              clickCount: 1,
+            },
+            S,
+          );
+        }
+      } else if (kind === 'mouse') {
         const [x, y] = arg.split(',').map(Number);
         await cdp.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x, y }, S);
       } else if (kind === 'nav') await cdp.send('Page.navigate', { url: `${HOST_ORIGIN}${arg}` }, S);
@@ -490,46 +522,51 @@ try {
   ).catch(() => false);
   check('C3 Full screen opens the selected frame; Back returns to the canvas', Boolean(opened && back));
 
-  // Standalone page: "Open in a new tab" opens mode=page; desktop shows the
-  // plain story (no review mode), phones keep the emulated device.
+  // Standalone page: "Open in a new tab" opens mode=page. Desktop variants fill
+  // the tab in review mode (bridge connected); phones keep the emulated device.
+  // A floating dock controls the page and collapses to a handle.
   await evalIn(`window.open = (u) => { window.__sbrOpened = String(u); return null; }`);
   await press('Open in a new tab');
   const pageUrl = await evalIn<string | null>('window.__sbrOpened ?? null');
-  const pageDesktop = pageUrl
-    ? await (async () => {
-        const u = new URL(pageUrl, HOST_ORIGIN);
-        u.searchParams.set('device', 'desktop-1512');
-        await cdp.send('Page.navigate', { url: u.toString() }, S);
-        return waitFor(
-          'page mode',
-          () =>
-            evalIn<string | null>(
-              `(() => { const f = document.querySelector('iframe'); return f && f.src.includes('/iframe.html') ? f.src : null; })()`,
-            ),
-          15_000,
-        ).catch(() => null);
-      })()
-    : null;
-  const pagePhone = pageUrl
-    ? await (async () => {
-        const u = new URL(pageUrl, HOST_ORIGIN);
-        u.searchParams.set('device', 'iphone18Pro');
-        await cdp.send('Page.navigate', { url: u.toString() }, S);
-        return waitFor(
-          'page mode phone',
-          () =>
-            evalIn<string | null>(
-              `(() => { const f = document.querySelector('iframe'); return f && f.src.includes('sbr=') ? f.src : null; })()`,
-            ),
-          15_000,
-        ).catch(() => null);
-      })()
-    : null;
-  check(
-    'C5 Open in a new tab: standalone page (plain story on desktop, emulated device on phone)',
-    Boolean(pageUrl?.includes('mode=page') && pageDesktop && !pageDesktop.includes('sbr=') && pagePhone),
-    `${pageUrl} | ${pageDesktop?.slice(-60)} | ${pagePhone?.slice(-40)}`,
-  );
+  let pageOk = false;
+  let pageDetail = String(pageUrl);
+  if (pageUrl?.includes('mode=page')) {
+    await evalIn(`localStorage.removeItem('sbr-dock')`);
+    const u = new URL(pageUrl, HOST_ORIGIN);
+    u.searchParams.set('device', 'desktop-1512');
+    await cdp.send('Page.navigate', { url: u.toString() }, S);
+    const desk = await waitFor(
+      'desktop page',
+      () =>
+        evalIn<{ full: boolean; sbr: boolean } | null>(
+          `(() => { const f = document.querySelector('iframe[title="Story"]'); if (!f || document.querySelector('[data-bridge]')?.dataset.bridge !== 'ready') return null; const r = f.getBoundingClientRect(); return { full: r.width === innerWidth && r.height === innerHeight, sbr: f.src.includes('sbr=') }; })()`,
+        ),
+      30_000,
+    ).catch(() => null);
+    const handle = async (label: string) => {
+      const r = await evalIn<{ x: number; y: number }>(
+        `(() => { const b = document.querySelector('[aria-label="${label}"]').getBoundingClientRect(); return { x: b.left + b.width / 2, y: b.top + b.height / 2 }; })()`,
+      );
+      await click(r.x, r.y);
+      await sleep(400);
+      return evalIn<string>(`document.querySelector('[data-dock]').dataset.dock`);
+    };
+    const collapsed = await handle('Collapse controls');
+    const reopened = await handle('Show controls');
+    u.searchParams.set('device', 'iphone18Pro');
+    await cdp.send('Page.navigate', { url: u.toString() }, S);
+    const phone = await waitFor(
+      'phone page',
+      () =>
+        evalIn<string | null>(
+          `(() => { const f = document.querySelector('iframe[title="Story"]'); return f && f.src.includes('iphone18Pro') ? f.src : null; })()`,
+        ),
+      15_000,
+    ).catch(() => null);
+    pageOk = Boolean(desk?.full && desk.sbr && collapsed === 'collapsed' && reopened === 'open' && phone);
+    pageDetail = `${JSON.stringify(desk)} dock=${collapsed}/${reopened} phone=${Boolean(phone)}`;
+  }
+  check('C5 Standalone page: full-tab app in review mode, collapsible dock, emulated phones', pageOk, pageDetail);
 
   // Appearance: light / dark / match system, persisted.
   await cdp.send('Page.navigate', { url: `${HOST_ORIGIN}/?review=${PUB}` }, S);
