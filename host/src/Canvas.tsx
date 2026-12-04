@@ -431,8 +431,18 @@ export const Canvas = forwardRef<CanvasHandle, Props>(function Canvas(
       const dy = (vy * (k - 1)) / Math.log(0.998);
       vx *= k;
       vy *= k;
-      setCam((c) => ({ ...c, x: c.x + dx, y: c.y + dy }));
-      if (Math.hypot(vx, vy) > 0.02) inertia.current = requestAnimationFrame(step);
+      // Soft bounds: momentum stops before the boards leave the screen.
+      // (Computed from the last rendered camera: setState updaters run later.)
+      const c = camRef.current;
+      const m = 96;
+      const tx = c.x + dx;
+      const ty = c.y + dy;
+      const x = Math.min(size.w - m, Math.max(m - layout.width * c.z, tx));
+      const y = Math.min(size.h - m, Math.max(m - layout.height * c.z, ty));
+      const hitEdge = x !== tx || y !== ty;
+      camRef.current = { ...c, x, y };
+      setCam(camRef.current);
+      if (!hitEdge && Math.hypot(vx, vy) > 0.02) inertia.current = requestAnimationFrame(step);
       else {
         inertia.current = 0;
         setDragEnded((n) => n + 1);
@@ -472,7 +482,7 @@ export const Canvas = forwardRef<CanvasHandle, Props>(function Canvas(
         const vx = (b.x - a.x) / (b.t - a.t);
         const vy = (b.y - a.y) / (b.t - a.t);
         const m = Math.hypot(vx, vy);
-        const cap = m > 6 ? 6 / m : 1;
+        const cap = m > 4 ? 4 / m : 1;
         if (m > 0.15) {
           glide(vx * cap, vy * cap);
           return;

@@ -59,7 +59,8 @@ function surface(opacity: number, shadow: number) {
   // Blur fades out with opacity so a nearly clear dock really shows the app.
   const blur = profile().blur ? Math.round(22 * Math.max(0, (opacity - 0.15) / 0.85)) : 0;
   return {
-    bgcolor: `color-mix(in srgb, ${tokens.paper} ${Math.round(opacity * 100)}%, transparent)`,
+    // Without blur (lite tier) a see-through dock is unreadable over the app.
+    bgcolor: `color-mix(in srgb, ${tokens.paper} ${Math.round((blur || profile().blur ? opacity : Math.max(opacity, 0.94)) * 100)}%, transparent)`,
     backdropFilter: blur ? `blur(${blur}px) saturate(150%)` : 'none',
     WebkitBackdropFilter: blur ? `blur(${blur}px) saturate(150%)` : 'none',
     border: `1px solid ${tokens.glassBorder}`,
