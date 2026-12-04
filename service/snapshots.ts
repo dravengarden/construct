@@ -36,11 +36,13 @@ type Msg = {
 
 class Cdp {
   private id = 0;
+  private listeners = new Set<(m: Msg & { params?: Record<string, unknown> }) => void>();
   private pending = new Map<number, { resolve: (v: Record<string, unknown>) => void; reject: (e: Error) => void }>();
 
   private constructor(private ws: WebSocket) {
     ws.addEventListener('message', (ev) => {
-      const m = JSON.parse(String(ev.data)) as Msg;
+      const m = JSON.parse(String(ev.data)) as Msg & { params?: Record<string, unknown> };
+      if (!m.id && m.method) for (const l of this.listeners) l(m);
       if (m.id && this.pending.has(m.id)) {
         const p = this.pending.get(m.id)!;
         this.pending.delete(m.id);
@@ -74,10 +76,24 @@ class Cdp {
     });
   }
 
+  /** Subscribe to protocol events; returns the unsubscribe function. */
+  listen(fn: (m: Msg & { params?: Record<string, unknown> }) => void): () => void {
+    this.listeners.add(fn);
+    return () => this.listeners.delete(fn);
+  }
+
   close(): void {
     this.ws.close();
   }
 }
+
+/** Storybook's error display, if the story failed to render. */
+const ERROR_DISPLAY = `(() => {
+  if (!document.body?.classList.contains('sb-show-errordisplay')) return null;
+  const msg = (document.querySelector('#error-message')?.textContent ?? '').trim();
+  const stack = (document.querySelector('#error-stack')?.textContent ?? '').trim();
+  return { msg: msg || stack.split('\\n')[0] || 'render error', stack: stack.slice(0, 2000) };
+})()`;
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
@@ -278,22 +294,78 @@ export class SnapshotService {
       url.searchParams.set('id', job.storyId);
       url.searchParams.set('viewMode', 'story');
       url.searchParams.set('sbr', job.spec);
+      // Every capture doubles as an integration check: exceptions, console
+      // errors/warnings, and Storybook's error display are recorded.
+      const problems: Array<{ level: 'warning' | 'error'; event: string; msg: string; stack?: string }> = [];
+      const seen = new Set<string>();
+      const note = (level: 'warning' | 'error', event: string, msg: string, stack?: string) => {
+        const key = `${event}|${msg}`;
+        if (seen.has(key) || problems.length >= 8) return;
+        seen.add(key);
+        problems.push({ level, event, msg: msg.slice(0, 500), stack });
+      };
+      const unlisten = cdp.listen((m) => {
+        if (m.sessionId !== sessionId) return;
+        const p = m.params ?? {};
+        if (m.method === 'Runtime.exceptionThrown') {
+          const d = p.exceptionDetails as { text?: string; exception?: { description?: string } } | undefined;
+          const text = d?.exception?.description ?? d?.text ?? 'exception';
+          note('error', 'server.story_exception', text.split('\n')[0]!, text.slice(0, 2000));
+        } else if (m.method === 'Runtime.consoleAPICalled' && (p.type === 'error' || p.type === 'warning')) {
+          const args = (p.args as Array<{ value?: unknown; description?: string }>) ?? [];
+          const text = args.map((a) => String(a.value ?? a.description ?? '')).join(' ');
+          note(p.type === 'error' ? 'error' : 'warning', 'server.story_console', text);
+        }
+      });
+      await cdp.send('Runtime.enable', {}, sessionId);
       await cdp.send('Page.navigate', { url: url.toString() }, sessionId);
       const deadline = Date.now() + RENDER_TIMEOUT_MS;
-      for (;;) {
-        const r = (await cdp.send(
+      try {
+        for (;;) {
+          const r = (await cdp.send(
+            'Runtime.evaluate',
+            {
+              expression: `({ ok: (document.querySelector('#storybook-root')?.innerHTML.length ?? 0) > 80, err: ${ERROR_DISPLAY} })`,
+              returnByValue: true,
+            },
+            sessionId,
+          )) as { result?: { value?: { ok: boolean; err: { msg: string; stack: string } | null } } };
+          const v = r.result?.value;
+          if (v?.err) {
+            note('error', 'server.story_render_error', v.err.msg, v.err.stack);
+            break; // capture the error display: it is what the reviewer sees
+          }
+          if (v?.ok) break;
+          if (Date.now() > deadline) throw new Error('story did not render');
+          await sleep(200);
+        }
+        await sleep(SETTLE_MS);
+        const late = (await cdp.send(
           'Runtime.evaluate',
-          {
-            expression: `(document.querySelector('#storybook-root')?.innerHTML.length ?? 0) > 80`,
-            returnByValue: true,
-          },
+          { expression: ERROR_DISPLAY, returnByValue: true },
           sessionId,
-        )) as { result?: { value?: boolean } };
-        if (r.result?.value) break;
-        if (Date.now() > deadline) throw new Error('story did not render');
-        await sleep(200);
+        )) as {
+          result?: { value?: { msg: string; stack: string } | null };
+        };
+        if (late.result?.value)
+          note('error', 'server.story_render_error', late.result.value.msg, late.result.value.stack);
+      } finally {
+        unlisten();
+        for (const pr of problems)
+          this.telemetry?.record({
+            level: pr.level,
+            source: 'server',
+            event: pr.event,
+            msg: pr.msg,
+            attrs: {
+              review: job.review,
+              story: job.storyId,
+              device: job.device,
+              scheme: job.scheme,
+              ...(pr.stack ? { stack: pr.stack } : {}),
+            },
+          });
       }
-      await sleep(SETTLE_MS);
       const shot = (await cdp.send(
         'Page.captureScreenshot',
         { format: 'png', clip: { x: 0, y: 0, width, height, scale: 1 } },

@@ -1,6 +1,7 @@
 import { Box, Typography } from '@mui/material';
 import { type Ref, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { DeviceGeometry, KeyboardLayout, ManifestDevice, Shell } from '../../shared/types';
+import { FrameSkeleton } from './FrameSkeleton';
 import { ACCESSORY_HEIGHT } from './keyboard';
 import { tokens } from './tokens';
 
@@ -204,6 +205,8 @@ export function DeviceStage({
   glow?: string;
 }) {
   const hostRef = useRef<HTMLDivElement>(null);
+  /** The frame key whose document finished loading (skeleton until then). */
+  const [loadedKey, setLoadedKey] = useState<string | null>(null);
   const [avail, setAvail] = useState({ w: 800, h: 600 });
   useLayoutEffect(() => {
     const el = hostRef.current;
@@ -353,7 +356,10 @@ export function DeviceStage({
                 sandbox={SANDBOX}
                 inert={inert}
                 allow="clipboard-read; clipboard-write"
-                onLoad={onFrameLoad}
+                onLoad={() => {
+                  setLoadedKey(frameKey);
+                  onFrameLoad();
+                }}
                 style={{
                   position: 'absolute',
                   top: geometry.offset.top,
@@ -369,7 +375,21 @@ export function DeviceStage({
               <Box
                 sx={{ position: 'absolute', inset: 0, display: 'grid', placeItems: 'center', color: tokens.textMuted }}
               >
-                <Typography>Choose a publication (w) and a board.</Typography>
+                <Typography>Choose a review and a board.</Typography>
+              </Box>
+            )}
+            {frameUrl && (
+              <Box
+                sx={{
+                  position: 'absolute',
+                  top: geometry.offset.top,
+                  left: geometry.offset.left,
+                  width: geometry.viewport.width,
+                  height: frameHeight,
+                  pointerEvents: loadedKey === frameKey ? 'none' : 'auto',
+                }}
+              >
+                <FrameSkeleton zoom={factor} fade={loadedKey === frameKey} />
               </Box>
             )}
             {shell === 'browser' && mobile && geometry.chrome.bottom > 0 && (

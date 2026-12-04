@@ -23,6 +23,7 @@ import type { Board, ManifestDevice, ReviewDetail } from '../../shared/types';
 import { DotLayers, useSpotlight } from './Backdrop';
 import { FrameToolbar } from './Chrome';
 import { geometryFor, resolveDevice } from './devices';
+import { FrameSkeleton } from './FrameSkeleton';
 import * as telemetry from './telemetry';
 import { useThemeControls } from './theme';
 import { tokens } from './tokens';
@@ -397,6 +398,8 @@ export const Canvas = forwardRef<CanvasHandle, Props>(function Canvas(
 
   // Live frames fade in over their snapshot once loaded (no flash).
   const [loaded, setLoaded] = useState<Set<string>>(() => new Set());
+  /** Frames whose snapshot image is showing (no skeleton needed beneath it). */
+  const [shotLoaded, setShotLoaded] = useState<Set<string>>(() => new Set());
   useEffect(() => {
     setLoaded((prev) => {
       const next = new Set([...prev].filter((k) => live.has(k)));
@@ -473,20 +476,7 @@ export const Canvas = forwardRef<CanvasHandle, Props>(function Canvas(
                 '&:hover': isSel ? undefined : { outlineColor: tokens.textMuted },
               }}
             >
-              {!loaded.has(key) && (
-                <Box
-                  sx={{
-                    position: 'absolute',
-                    inset: 0,
-                    display: 'grid',
-                    placeItems: 'center',
-                    color: tokens.textMuted,
-                    fontSize: 13 / Math.max(cam.z, 0.08),
-                  }}
-                >
-                  Preparing preview…
-                </Box>
-              )}
+              {!loaded.has(key) && !shotLoaded.has(key) && <FrameSkeleton zoom={cam.z} />}
               {src && (
                 <img
                   alt={`${p.variantName} on ${p.dev.name}`}
@@ -495,9 +485,16 @@ export const Canvas = forwardRef<CanvasHandle, Props>(function Canvas(
                   style={{ position: 'absolute', left: p.vx, top: p.vy, width: p.vw, height: p.vh, objectFit: 'cover' }}
                   onError={(e) => {
                     (e.currentTarget as HTMLImageElement).style.visibility = 'hidden';
+                    setShotLoaded((prev) => {
+                      if (!prev.has(key)) return prev;
+                      const next = new Set(prev);
+                      next.delete(key);
+                      return next;
+                    });
                   }}
                   onLoad={(e) => {
                     (e.currentTarget as HTMLImageElement).style.visibility = 'visible';
+                    setShotLoaded((prev) => (prev.has(key) ? prev : new Set(prev).add(key)));
                   }}
                 />
               )}

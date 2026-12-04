@@ -36,6 +36,7 @@ import { FloatingMenu, Glass, Pill, ThemePill, ZoomPill } from './Chrome';
 import { DeviceStage, SANDBOX, type ScaleMode } from './DeviceStage';
 import { Dock, DockButton, DockDivider } from './Dock';
 import { FALLBACK_DEVICES, geometryFor, KNOWN_LIMITS, resolveDevice } from './devices';
+import { FrameSkeleton } from './FrameSkeleton';
 import { defaultLayout, LAYOUTS, requestedHeight } from './keyboard';
 import { ListPicker } from './ListPicker';
 import { BoardsPanel } from './Panels';
@@ -568,6 +569,7 @@ export function App() {
     ) : null);
 
   const [customOpen, setCustomOpen] = useState(false);
+  const [pageLoadedKey, setPageLoadedKey] = useState<string | null>(null);
   const [variantAnchor, setVariantAnchor] = useState<HTMLElement | null>(null);
 
   // While Host UI owns the keyboard the frame is inert, and focus that is
@@ -648,10 +650,14 @@ export function App() {
               sandbox={SANDBOX}
               inert={frameInert}
               allow="clipboard-read; clipboard-write"
-              onLoad={onFrameLoad}
+              onLoad={() => {
+                setPageLoadedKey(frameKey);
+                onFrameLoad();
+              }}
               style={{ position: 'absolute', inset: 0, width: '100%', height: '100%', border: 0 }}
             />
           )}
+          {frameUrl && <FrameSkeleton fade={pageLoadedKey === frameKey} />}
         </Box>
       ) : !inCanvas ? (
         // The stage starts below the floating top bar so pills never cover the app.
@@ -771,6 +777,9 @@ export function App() {
                 </Pill>
               </>
             )}
+            <Pill title="Reload the story" onClick={reload} sx={{ px: 1 }}>
+              <RefreshIcon sx={{ fontSize: 18 }} />
+            </Pill>
             <Pill title="Controls" active={widgetVisible} onClick={() => setWidgetVisible((x) => !x)} sx={{ px: 1 }}>
               <TuneIcon sx={{ fontSize: 18 }} />
             </Pill>

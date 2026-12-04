@@ -51,6 +51,12 @@ export const api = {
  * Server events. EventSource cannot send custom headers, so the stream is
  * read with fetch (same Origin/CSRF gate as every API call) and reconnects.
  */
+let unloading = false;
+if (typeof window !== 'undefined')
+  window.addEventListener('pagehide', () => {
+    unloading = true;
+  });
+
 export function subscribeEvents(onEvent: (e: ServerEvent) => void, onConnect?: () => void): () => void {
   let stopped = false;
   let ctrl: AbortController | null = null;
@@ -97,7 +103,8 @@ export function subscribeEvents(onEvent: (e: ServerEvent) => void, onConnect?: (
         }
       } catch (e) {
         failed = true;
-        if (!stopped && !(e instanceof DOMException && e.name === 'AbortError'))
+        // Navigating away aborts the stream too; that is not a reconnect worth reporting.
+        if (!stopped && !unloading && !(e instanceof DOMException && e.name === 'AbortError'))
           record('warning', 'host.sse_reconnect', {}, e instanceof Error ? e.message : String(e));
       }
       // A cleanly ended long-lived stream reconnects at once; failures back

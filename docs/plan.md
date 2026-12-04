@@ -964,3 +964,25 @@ Acceptance adds C1–C3 (canvas, snapshots, open/return): 24/24 twice.
   [--json]` summarises error and warning groups and perf percentiles; raw
   records via `clio query --dir /var/lib/storybook-canvas/telemetry`. The
   skill documents the workflow.
+
+## 30. Integration checks, loading states, reload (2026-12-04)
+
+- Every snapshot capture is an integration check: the service records
+  Storybook's error display (`server.story_render_error`), uncaught
+  exceptions (`server.story_exception`), and console errors/warnings
+  (`server.story_console`) per story, device, and scheme, so each new build
+  is swept across every variant without a reviewer clicking through it.
+- Cowboy adoption: the Storybook mock answered every unmocked `/api/*` with
+  `{ok:true}`, which crashed components expecting other shapes (opening New
+  Session: `reading 'hawk'`; Settings on phones: `e is not iterable`). The
+  mock now implements project policies/placements, drafts, presence,
+  extensions, delivery options, cache metrics, provider-account usage, usage
+  executors, the `context_rollover` preference path, the current About and
+  session-maintenance shapes, and dataset user ids; unmocked routes are
+  reported as `[cowboy storybook] unmocked API …` (picked up by the sweep).
+- Loading: frames without a snapshot or live render show `FrameSkeleton` (the
+  frame surface, a slow light sweep, and a spinner that keeps its on-screen
+  size at any zoom) instead of scaled text; the stage and the desktop page
+  show it until the iframe loads.
+- Full screen gains a Reload pill. SSE aborts during navigation are no longer
+  reported as reconnects.
