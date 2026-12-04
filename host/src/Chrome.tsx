@@ -3,7 +3,7 @@
  * hover over a full-bleed canvas.
  */
 import AddCommentOutlinedIcon from '@mui/icons-material/AddCommentOutlined';
-import BrightnessAutoIcon from '@mui/icons-material/BrightnessAuto';
+import ContrastIcon from '@mui/icons-material/Contrast';
 import DarkModeOutlinedIcon from '@mui/icons-material/DarkModeOutlined';
 import FullscreenIcon from '@mui/icons-material/Fullscreen';
 import LightModeOutlinedIcon from '@mui/icons-material/LightModeOutlined';
@@ -63,7 +63,7 @@ export function Pill({
 const THEMES: Array<{ id: ThemeChoice; label: string; icon: ReactNode }> = [
   { id: 'light', label: 'Light', icon: <LightModeOutlinedIcon sx={{ fontSize: 18 }} /> },
   { id: 'dark', label: 'Dark', icon: <DarkModeOutlinedIcon sx={{ fontSize: 18 }} /> },
-  { id: 'auto', label: 'Match system', icon: <BrightnessAutoIcon sx={{ fontSize: 18 }} /> },
+  { id: 'auto', label: 'Match system', icon: <ContrastIcon sx={{ fontSize: 18 }} /> },
 ];
 
 export function ThemePill() {
