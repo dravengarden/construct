@@ -20,6 +20,8 @@ export interface SocketDeps {
   store: FeedbackStore;
   hostOrigin: string;
   emit: (e: ServerEvent) => void;
+  /** Switch open Hosts to a view (defaults to emitting a navigate event). */
+  navigate?: (target: NavigateTarget) => void;
   /** Peer uids allowed to use the socket. Empty means only the service's own uid. */
   allowedUids?: number[];
   /** Injected in tests. */
@@ -102,7 +104,10 @@ export async function handleAgentRequest(deps: SocketDeps, actor: string, req: u
       if (typeof r.shell === 'string' && SHELLS.has(r.shell)) target.shell = r.shell as Shell;
       const url = hostUrl(deps.hostOrigin, target);
       // Switch any open Host to this view; harmless when none is open.
-      if (r.navigate !== false) deps.emit({ type: 'navigate', target });
+      if (r.navigate !== false) {
+        if (deps.navigate) deps.navigate(target);
+        else deps.emit({ type: 'navigate', target, seq: 0, at: Date.now() });
+      }
       return {
         ok: true,
         result: { url, deepLink: `storybook-review://open${new URL(url).search}`, state: d.state, bridge: d.bridge },

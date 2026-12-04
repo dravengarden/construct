@@ -68,6 +68,7 @@ export function subscribeEvents(onEvent: (e: ServerEvent) => void, onConnect?: (
   let ctrl: AbortController | null = null;
   const loop = async () => {
     while (!stopped) {
+      let failed = false;
       ctrl = new AbortController();
       try {
         const res = await fetch('/api/events', {
@@ -105,9 +106,10 @@ export function subscribeEvents(onEvent: (e: ServerEvent) => void, onConnect?: (
           }
         }
       } catch {
-        /* reconnect */
+        failed = true;
       }
-      if (!stopped) await new Promise((r) => setTimeout(r, 3000));
+      // A cleanly ended stream reconnects at once; failures back off.
+      if (!stopped && failed) await new Promise((r) => setTimeout(r, 3000));
     }
   };
   void loop();

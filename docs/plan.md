@@ -1,6 +1,6 @@
 # Storybook Review — design and build plan
 
-Status: **Implemented (revision 3 build contract; see §17 for deviations).**
+Status: **Implemented. Revision 4 (§18) supersedes the worktree/publication model of §3, §7.2, and §8; see §17 for earlier deviations.**
 Revision 2 addressed the first high-risk design review (§16). Revision 3 moves
 the tool into this private repository (`dravengarden/storybook-review`,
 registered in Columbus as an `external` project). Work in this repository is
@@ -706,3 +706,46 @@ serves `*.columbus.stormbird.xyz` from a candidate router through CDP Fetch
 interception, so it runs before routing activation. Result on 2026-12-03
 against a regular Cowboy publication (`codex/sbr-adoption`) with an example
 draft board, including a real republish: 17/17 checks passed.
+
+## 18. Revision 4: agent-driven reviews (supersedes §3 publications, §7.2 projection, §8 CLI)
+
+Owner decision (2026-12-04): the tool does not own worktrees or publications.
+It provides a CLI and a skill (no MCP in this version); agents operate it,
+like a browser tool. Reviews are registered by config file; a deleted file is
+shown with a friendly notice.
+
+- **Review file** (JSONC, anywhere; `schema/review.schema.json`, printed by
+  `storybook-review example`): `id` (permanent; feedback key), `title`,
+  `storybook` (https origin), optional `description` and `boards`
+  (`title` or `file`, `question`, `devices`, ordered `variants` with notes).
+  Omitted boards = every board, drafts first.
+- **Validation** for AI repair: JSON path, message, and hint (did-you-mean on
+  unknown keys, boards, and stories); syntax errors carry line/column.
+  `check` resolves boards and stories against the Storybook's `index.json`.
+- **Registry.** `register <file>` stores the absolute path. The service stats
+  registered files every 2 s and re-reads each Storybook's `/sbr-build.json`
+  every 5 s; it keeps the last good resolution. States: `ok`, `invalid`
+  (last good keeps rendering), `missing` (file deleted; feedback kept),
+  `unreachable` (Storybook down). A second file claiming a registered id is
+  refused; changing the id inside a registered file is an error.
+- **Build manifest** now comes from the addon itself (preset staticDir +
+  `sbr-build` meta), so any Storybook built or served with the addon works;
+  `storybook-preview` only builds the addon and passes `SBR_ADDON_VERSION`.
+- **Feedback** is keyed by `(review id, board key = CSF path, story id)`.
+  Retention starts when a review is unregistered.
+- **CLI**: `example`, `check [--offline]`, `register`, `unregister`, `list`,
+  `show`, `open` (prints URL and deep link and switches open Hosts via a
+  replayable `navigate` event), `feedback`, `resolve`, `serve`; `--json`
+  everywhere; exit 2 for usage or invalid files.
+- **Host**: review picker with state badges; banner (last good version) or
+  full-stage panel per state with "copy note for the agent", comment export,
+  and hiding of reviews whose file is gone.
+- **Service** runs as a configured user (`services.storybook-review.user`)
+  so it can read review files; Storybooks under routed zones are fetched via
+  the local router with the site Host header.
+- **Skill**: `skills/storybook-review/SKILL.md`, installed on Hawk from the
+  package; MCP (lazy, Cowboy-style) can wrap the CLI's JSON later.
+
+Acceptance 2026-12-04 (`tools/acceptance.ts --storybook <origin>`): 21/21,
+including registration, a real republish, `open` navigation, and file
+deletion and recovery.

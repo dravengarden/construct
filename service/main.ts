@@ -96,6 +96,7 @@ export function serve(opts: ServeOptions): { stop(): void } {
     store,
     hostOrigin: opts.hostOrigin,
     emit: (e) => events.emit(e),
+    navigate: (t) => events.navigate(t),
     allowedUids: opts.agentUids,
   });
   console.log(`storybook-review serving ${opts.hostOrigin} on ${opts.listen}:${server.port}; agent socket ${sockPath}`);

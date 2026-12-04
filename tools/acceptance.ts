@@ -9,10 +9,13 @@
  * live routing. Without it the live HTTPS routes are used.
  *
  * Usage:
- *   bun tools/acceptance.ts --pub <label> --socket <agent.sock> [--loopback URL]
+ *   bun tools/acceptance.ts --storybook <https origin> --socket <agent.sock> [--loopback URL]
  *       [--republish "<command>"] [--draft-story <id>] [--live-story <id>]
  */
 import { spawn } from 'node:child_process';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
 import { agentRequest, parseArgs } from '../cli/main';
 
 const { flags } = parseArgs(process.argv.slice(2));
@@ -20,7 +23,7 @@ const opt = (k: string, d?: string) => {
   const v = flags.get(k);
   return typeof v === 'string' ? v : d;
 };
-const PUB = opt('pub');
+const STORYBOOK = opt('storybook');
 const SOCKET = opt('socket', '/run/storybook-review/agent.sock')!;
 const LOOPBACK = opt('loopback');
 const CDP = opt('cdp', 'http://127.0.0.1:9222')!;
@@ -28,10 +31,28 @@ const HOST_ORIGIN = opt('host-origin', 'https://sb-review.columbus.stormbird.xyz
 const REPUBLISH = opt('republish');
 const DRAFT_STORY = opt('draft-story', 'drafts-review-example--a-floating')!;
 const LIVE_STORY = opt('live-story', 'app-cowboy-live-app--mobile-live-workspace')!;
-if (!PUB) {
-  console.error('--pub <label> is required');
+if (!STORYBOOK) {
+  console.error('--storybook <https origin> is required');
   process.exit(2);
 }
+const REVIEW = 'sbr-acceptance';
+const LIVE_BOARD = 'src/stories/App/CowboyLiveApp.stories.tsx';
+// The agent's side of the loop: write a review file and register it.
+const reviewDir = fs.mkdtempSync(path.join(process.env.TMPDIR ?? os.tmpdir(), 'sbr-acceptance-'));
+const reviewFile = path.join(reviewDir, 'storybook-review.jsonc');
+const reviewText = `// acceptance review
+{
+  "id": "${REVIEW}",
+  "title": "Acceptance",
+  "storybook": "${STORYBOOK}",
+  "boards": [
+    { "title": "Drafts/Review Example", "question": "How should the composer sit above the keyboard?", "devices": ["desktop-1512", "iphone18Pro"] },
+    { "file": "${LIVE_BOARD}" },
+  ],
+}
+`;
+fs.writeFileSync(reviewFile, reviewText);
+const PUB = REVIEW;
 
 // ---------------------------------------------------------------------------
 // Minimal CDP client (flattened sessions)
@@ -321,8 +342,15 @@ async function republish(): Promise<void> {
 }
 
 try {
+  // 0. Register the review file through the agent socket.
+  const reg = (await agentRequest(SOCKET, { op: 'register', path: reviewFile })) as {
+    state: string;
+    errors: unknown[];
+  };
+  check('0 register a review file', reg.state === 'ok', `${reg.state} ${JSON.stringify(reg.errors).slice(0, 160)}`);
+
   // 1. Embedding, manager refusal, and variant navigation.
-  await openHost({ pub: PUB!, story: DRAFT_STORY, device: 'desktop-1512', shell: 'browser', kb: 'auto' });
+  await openHost({ review: PUB, story: DRAFT_STORY, device: 'desktop-1512', shell: 'browser', kb: 'auto' });
   const sf = await storyFrameId();
   const sbr = await evalIn<string | null>('document.documentElement.dataset.sbrSurface ?? null', sf);
   check('1a Host embeds the story iframe in review mode', sbr === 'desktop', `surface=${sbr}`);
@@ -354,9 +382,9 @@ try {
 
   // 2. Live app on iPhone selected with the leader; cold render reads emulated values.
   await openHost({
-    pub: PUB!,
+    review: PUB,
     story: LIVE_STORY,
-    board: 'cowboy:src/stories/App/CowboyLiveApp.stories.tsx',
+    board: LIVE_BOARD,
     device: 'desktop-1512',
     shell: 'browser',
     kb: 'auto',
@@ -407,9 +435,9 @@ try {
   // 3. Safari shell keyboard: composer focus opens the keyboard; Host draws exactly the applied overlap.
   for (const orientation of ['p', 'l'] as const) {
     await openHost({
-      pub: PUB!,
+      review: PUB,
       story: LIVE_STORY,
-      board: 'cowboy:src/stories/App/CowboyLiveApp.stories.tsx',
+      board: LIVE_BOARD,
       device: 'iphone18Pro',
       o: orientation,
       shell: 'browser',
@@ -456,9 +484,9 @@ try {
 
   // 4. Native shell: the iframe shrinks and --kb-inset is 0.
   await openHost({
-    pub: PUB!,
+    review: PUB,
     story: LIVE_STORY,
-    board: 'cowboy:src/stories/App/CowboyLiveApp.stories.tsx',
+    board: LIVE_BOARD,
     device: 'iphone18Pro',
     o: 'p',
     shell: 'native',
@@ -479,9 +507,9 @@ try {
 
   // 5. Widget: runtime setting and arg echo.
   await openHost({
-    pub: PUB!,
+    review: PUB,
     story: LIVE_STORY,
-    board: 'cowboy:src/stories/App/CowboyLiveApp.stories.tsx',
+    board: LIVE_BOARD,
     device: 'desktop-1512',
     shell: 'browser',
     kb: 'auto',
@@ -522,7 +550,7 @@ try {
     setOk && echoed && Boolean(runningUi),
     `running control: ${runningUi}`,
   );
-  await openHost({ pub: PUB!, story: DRAFT_STORY, device: 'desktop-1512', shell: 'browser', kb: 'auto' });
+  await openHost({ review: PUB, story: DRAFT_STORY, device: 'desktop-1512', shell: 'browser', kb: 'auto' });
   const argOk = await evalIn<boolean>(`(async () => {
     const row = [...document.querySelectorAll('p')].find((p) => p.textContent === 'density')?.parentElement; const sel = row?.querySelector('[role="combobox"]');
     if (!sel) return false; sel.dispatchEvent(new MouseEvent('mousedown', { bubbles: true }));
@@ -540,7 +568,7 @@ try {
 
   // 6. Pinned comment survives a republish; saves with the original buildId and variant; late pick discarded.
   const before = await evalIn<{ buildId: string | null }>(
-    `(async () => { const r = await fetch('/api/publications/${PUB}', { headers: { 'X-SBR-CSRF': document.querySelector('meta[name=sbr-csrf]').content } }); return (await r.json()).publication; })()`,
+    `(async () => { const r = await fetch('/api/reviews/${PUB}', { headers: { 'X-SBR-CSRF': document.querySelector('meta[name=sbr-csrf]').content } }); return (await r.json()).review; })()`,
   );
   await key('C', { shift: true });
   await sleep(500);
@@ -566,7 +594,7 @@ try {
     await republish();
     await waitFor(
       'reload after publication-changed',
-      () => evalIn<boolean>(`document.body.innerText.includes('Publication updated')`),
+      () => evalIn<boolean>(`document.body.innerText.includes('Storybook updated')`),
       60_000,
     ).catch(() => false);
     await waitFor('bridge ready', async () => (await hostState()).ready, 60_000);
@@ -597,7 +625,7 @@ try {
   await sleep(1000);
 
   // 7. Agent socket: feedback and resolve.
-  const fb = (await agentRequest(SOCKET, { op: 'feedback', label: PUB, all: true })) as {
+  const fb = (await agentRequest(SOCKET, { op: 'feedback', id: PUB, all: true })) as {
     view: {
       comments: Array<{ id: string; body: string; buildId: string; storyId: string; status: string; target: unknown }>;
     };
@@ -609,7 +637,11 @@ try {
     JSON.stringify(saved ?? null).slice(0, 200),
   );
   if (saved) {
-    const r = (await agentRequest(SOCKET, { op: 'resolve', id: saved.id, note: 'Acceptance: resolved by agent' })) as {
+    const r = (await agentRequest(SOCKET, {
+      op: 'resolve',
+      comment: saved.id,
+      note: 'Acceptance: resolved by agent',
+    })) as {
       statusActor: string;
       body: string;
     };
@@ -619,6 +651,36 @@ try {
       r.statusActor,
     );
   }
+
+  // 8. The agent's `open` switches the open Host.
+  await agentRequest(SOCKET, { op: 'open', id: PUB, board: LIVE_BOARD, device: 'iphone18Pro', navigate: true });
+  const navigated = await waitFor(
+    'navigate',
+    async () => {
+      const q = new URLSearchParams(await evalIn<string>('location.search'));
+      return q.get('board') === LIVE_BOARD && q.get('device') === 'iphone18Pro' ? q.toString() : null;
+    },
+    15_000,
+  ).catch(() => '');
+  check('8 `storybook-review open` switches the open Host', Boolean(navigated), navigated);
+
+  // 9. Deleting the review file: friendly state, last good version, recovery.
+  fs.rmSync(reviewFile);
+  const missingShown = await waitFor(
+    'missing banner',
+    () => evalIn<boolean>(`document.body.innerText.includes('The review file is gone')`),
+    20_000,
+  ).catch(() => false);
+  const stillRendering = await evalIn<boolean>(`!!document.querySelector('iframe[title="Story"]')`);
+  check('9a deleted file shows a friendly notice and keeps rendering', missingShown && stillRendering);
+  fs.writeFileSync(reviewFile, reviewText);
+  const recovered = await waitFor(
+    'recovered',
+    () => evalIn<boolean>(`!document.body.innerText.includes('The review file is gone')`),
+    20_000,
+  ).catch(() => false);
+  check('9b restoring the file recovers automatically', recovered);
+  await agentRequest(SOCKET, { op: 'unregister', id: PUB });
 } catch (e) {
   check('acceptance run', false, e instanceof Error ? e.message : String(e));
   if (flags.has('debug')) {
@@ -630,6 +692,7 @@ try {
     );
   }
 } finally {
+  fs.rmSync(reviewDir, { recursive: true, force: true });
   await cdp.send('Target.disposeBrowserContext', { browserContextId }).catch(() => undefined);
   cdp.close();
 }

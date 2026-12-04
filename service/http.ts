@@ -24,6 +24,18 @@ export interface AppDeps {
 
 export class EventHub {
   private clients = new Set<(e: ServerEvent) => void>();
+  private navSeq = 0;
+  private lastNav: Extract<ServerEvent, { type: 'navigate' }> | null = null;
+
+  /** Navigate open Hosts; the latest one is replayed to Hosts that connect within 30 s. */
+  navigate(target: Extract<ServerEvent, { type: 'navigate' }>['target']): void {
+    this.lastNav = { type: 'navigate', target, seq: ++this.navSeq, at: Date.now() };
+    this.emit(this.lastNav);
+  }
+
+  recentNavigate(now = Date.now()): ServerEvent | null {
+    return this.lastNav && now - this.lastNav.at < 30_000 ? this.lastNav : null;
+  }
 
   get size(): number {
     return this.clients.size;
@@ -149,6 +161,8 @@ export function createFetchHandler(deps: AppDeps): (req: Request) => Promise<Res
         };
         controller.enqueue(enc.encode('retry: 3000\n\n'));
         unsubscribe = events.subscribe(send);
+        const nav = events.recentNavigate();
+        if (nav) send(nav);
         ping = setInterval(() => {
           try {
             controller.enqueue(enc.encode(': ping\n\n'));

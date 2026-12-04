@@ -271,7 +271,13 @@ export function App() {
           if (rvRef.current?.id === e.review) loadFeedback(e.review);
           refreshReviews();
         } else if (e.type === 'navigate') {
-          // An agent ran `storybook-review open`: switch this Host to it.
+          // An agent ran `storybook-review open`: switch this Host to it
+          // (once per navigate, even when replayed after a reconnect).
+          const key = 'sbr-nav-seen';
+          const seen = sessionStorage.getItem(key);
+          const id = `${e.seq}@${e.at}`;
+          if (seen === id) return;
+          sessionStorage.setItem(key, id);
           const t = e.target;
           setView((v) => ({
             ...v,
