@@ -18,3 +18,5 @@ Columbus and Cowboy.
 - [`design-language.md`](design-language.md) — the Host's design language:
   principles, surfaces, tokens, type, shape, elevation, motion, components,
   modes, and do/don't
+- [`../brand/README.md`](../brand/README.md) — the ray-traced logo: physics,
+  composition, files, and how to regenerate

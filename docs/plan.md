@@ -886,3 +886,11 @@ Acceptance adds C1–C3 (canvas, snapshots, open/return): 24/24 twice.
   Host origin (308) so existing links keep working.
 - Internal identifiers stay: the `sbr` URL parameter and protocol prefix,
   `SBR_*` environment variables, and `sbr-*` local storage keys.
+
+## 26. Logo (2026-12-04)
+
+- Owner choice after nine rounds: the ray-traced glowing screen on a satin
+  floor (lavender tint, slightly high camera), with the screen and its
+  reflection centred as a group. Hand-drawn reflections were rejected as
+  physically wrong, so the mark is rendered (`brand/`), and the Host ships the
+  favicon, Apple touch icon, 192/512 and maskable icons, and a web manifest.

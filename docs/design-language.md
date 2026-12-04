@@ -156,6 +156,17 @@ mid-drag. Respect stability over flourish: if an effect flickers, remove it.
 
 ## 11. Brand
 
-The name is **Storybook Canvas**. The logo is being chosen (see the plan's
-latest section); once fixed, its mark, colours, and minimum sizes are recorded
-here and the Host favicon/app icon use it.
+- Name: **Storybook Canvas**.
+- Mark: a self-lit 16:10 screen with a faint lavender tint, standing on a dark
+  satin floor, seen from slightly above; its reflection is physically correct
+  (mirrored about the floor, Fresnel-dimmed downward, blurred by roughness).
+  It is ray-traced by `brand/render.py`, never hand-drawn; see
+  [`../brand/README.md`](../brand/README.md).
+- Tile: rounded square (radius 15/64 of the side) on a near-black studio
+  backdrop with a 1.3 % white rim; the screen and reflection are centred as a
+  group, screen width 56 % of the tile.
+- Colour comes from light: violet appears only as the screen's tint carried
+  by its bloom and reflection. No dots, no painted glows, no outlines.
+- Sizes: the full render down to 32 px; at 16 px the favicon keeps the same
+  image (screen plus a dimmer reflection). Platform-masked icons (Apple touch,
+  maskable) use the full-bleed square.
