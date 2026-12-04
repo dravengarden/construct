@@ -41,6 +41,7 @@ import { defaultLayout, LAYOUTS, requestedHeight } from './keyboard';
 import { ListPicker } from './ListPicker';
 import { BoardsPanel } from './Panels';
 import { agentPrompt, ReviewStateBanner, ReviewStatePanel } from './ReviewState';
+import { buzz, TouchControl, useTouchSettings } from './Touch';
 import * as telemetry from './telemetry';
 import { useThemeControls } from './theme';
 import { tokens } from './tokens';
@@ -89,6 +90,10 @@ export function App() {
 
   // Bridge-reported state (only applied values are shown).
   const [ready, setReady] = useState(false);
+  // Touch input preferences (phone/tablet frames); null = story not connected.
+  const [touch, patchTouch] = useTouchSettings();
+  const [touchSupported, setTouchSupported] = useState<boolean | null>(null);
+  const stageRef = useRef<HTMLDivElement | null>(null);
   const [bridgeMissing, setBridgeMissing] = useState(false);
   const [_leader, setLeader] = useState('Control+Backquote');
   const [storyInfo, setStoryInfo] = useState<StoryInfo | null>(null);
@@ -295,6 +300,11 @@ export function App() {
         setReady(true);
         setBridgeMissing(false);
         setLeader(m.leader);
+        {
+          const hasTouch = (m.features ?? []).includes('touch');
+          setTouchSupported(device.kind === 'desktop' ? null : hasTouch);
+          if (hasTouch) bridge.send({ type: 'touch', enabled: touch.enabled, show: touch.show });
+        }
         if (rv && m.buildId && rv.buildId && m.buildId !== rv.buildId) void loadReview(rv.id);
         // Replay settings (per publication) and args (per story).
         const settings = rv ? desiredSettings.current[rv.id] : undefined;
@@ -323,6 +333,9 @@ export function App() {
         notify(`Story ${m.kind}: ${m.message}`, 'error');
         telemetry.record('error', 'host.story_error', { kind: m.kind, device: device.kind }, m.message);
         break;
+      case 'haptic':
+        buzz(stageRef.current, m.ms);
+        break;
       case 'leader':
       case 'pick-result':
         // Shortcuts and comments were removed; these messages are ignored.
@@ -332,6 +345,7 @@ export function App() {
 
   const onFrameLoad = useCallback(() => {
     setReady(false);
+    setTouchSupported(null);
     setStoryInfo(null);
     setRuntime({ schema: null, applied: {} });
     setEditableFocus(false);
@@ -368,6 +382,12 @@ export function App() {
   useEffect(() => {
     if (ready) sendKeyboard(true);
   }, [ready, sendKeyboard]);
+
+  useEffect(() => {
+    if (ready && touchSupported) bridge.send({ type: 'touch', enabled: touch.enabled, show: touch.show });
+  }, [bridge, ready, touchSupported, touch.enabled, touch.show]);
+
+  const touchPlatform = device.platform === 'android' ? 'android' : 'ios';
 
   // ---- Actions ------------------------------------------------------------
   const reload = useCallback(() => setFrameNonce((n) => n + 1), []);
@@ -662,7 +682,10 @@ export function App() {
       ) : !inCanvas ? (
         // The stage starts below the floating top bar so pills never cover the app.
         <Backdrop glow={ambient}>
-          <Box sx={{ position: 'absolute', top: inPage ? 0 : 64, left: 0, right: 0, bottom: 0, display: 'flex' }}>
+          <Box
+            ref={stageRef}
+            sx={{ position: 'absolute', top: inPage ? 0 : 64, left: 0, right: 0, bottom: 0, display: 'flex' }}
+          >
             <DeviceStage
               frameUrl={frameUrl}
               frameKey={frameKey}
@@ -775,6 +798,12 @@ export function App() {
                 <Pill title="Software keyboard" active={kbVisible} onClick={() => setPicker('keyboard')} sx={{ px: 1 }}>
                   <KeyboardIcon sx={{ fontSize: 18 }} />
                 </Pill>
+                <TouchControl
+                  settings={touch}
+                  onChange={patchTouch}
+                  supported={touchSupported}
+                  platform={touchPlatform}
+                />
               </>
             )}
             <Pill title="Reload the story" onClick={reload} sx={{ px: 1 }}>
@@ -898,6 +927,13 @@ export function App() {
               <DockButton label="Software keyboard" active={kbVisible} onClick={() => setPicker('keyboard')}>
                 <KeyboardIcon sx={{ fontSize: 18 }} />
               </DockButton>
+              <TouchControl
+                settings={touch}
+                onChange={patchTouch}
+                supported={touchSupported}
+                platform={touchPlatform}
+                dock
+              />
             </>
           )}
           <DockDivider />

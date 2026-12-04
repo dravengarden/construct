@@ -986,3 +986,44 @@ Acceptance adds C1–C3 (canvas, snapshots, open/return): 24/24 twice.
   show it until the iframe loads.
 - Full screen gains a Reload pill. SSE aborts during navigation are no longer
   reported as reconnects.
+
+## 31. Touch input (2026-12-04)
+
+Phone and tablet frames turn the reviewer's mouse into a finger. Research:
+the iOS Simulator (click = tap, Option shows two fingers mirrored about the
+screen centre, Option-drag pinches/rotates, Option+Shift pans the pair, "Show
+touches" draws fingertips) and Chrome DevTools device mode (mouse emitted as
+touch, round cursor, Shift-drag pinch, mouse-only events suppressed). Scroll
+physics follow UIScrollView: v(t) = v0·0.998^t, rubber band
+f(x) = (1 − 1/(x·0.55/d + 1))·d, critically damped spring back.
+
+- **Where it runs.** Inside the story document (addon early shims), not in the
+  Host: trusted mouse/pointer events are hidden from the app at window
+  capture; the app receives touch `PointerEvent`s and `TouchEvent`s in mobile
+  order and, after a tap, compatibility mouse events and the browser's own
+  trusted `click` (links, labels, user activation keep working). Focus and
+  caret placement (snapped to word boundaries) happen on release, like iOS.
+- **Scrolling.** An unclaimed drag (no `preventDefault`, `touch-action`
+  allows it) scrolls the nearest scroller that can move, with fling, rubber
+  band and bounce (Android: stretch), honouring `overscroll-behavior` and
+  scroll snapping (the fling is projected and the engine picks the snap
+  point). The app gets `pointercancel` when scrolling takes over, like a
+  phone. Transient scroll indicators replace classic scrollbars.
+- **More gestures.** Long press (iOS selects a word; Android `contextmenu`),
+  Option-drag pinch/rotate, Option+Shift two-finger pan, trackpad pinch
+  (ctrl+wheel) around the cursor, iOS `gesturestart/change/end`, the edge back
+  swipe (Safari left edge with a sliding page; Android either edge with the
+  arrow) when the frame has its own history (`navigation.canGoBack`).
+- **Realism details.** `:hover` is rewritten to an attribute so hover is iOS
+  sticky hover; stylesheet `@media (hover|pointer|prefers-color-scheme|
+  display-mode)` are rewritten in the CSSOM too (previously only
+  `matchMedia`); `-webkit-tap-highlight-color` is drawn; fingertip circles and
+  the Option preview are drawn in a closed shadow root on `<html>`; Android
+  `navigator.vibrate` buzzes the device frame in the Host, iOS has no
+  `vibrate`.
+- **Controls.** A Touch menu (top bar and page dock) toggles *Touch input* and
+  *Show touches* (stored per browser) and lists the gestures; with an older
+  addon it explains that a republish is needed. Protocol additions are
+  backwards compatible: `ready.features`, `haptic`, `touch`.
+- **Not emulated.** Browser pinch-zoom of non-zoomable app content.
+- The addon's `Review/Touch Lab` story exercises every gesture.

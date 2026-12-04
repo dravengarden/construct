@@ -68,7 +68,7 @@ export function geometryFor(device: ManifestDevice, orientation: Orientation, sh
 }
 
 export const KNOWN_LIMITS = [
-  'Stylesheet @media (hover) / (pointer) follow the desktop browser unless the project matches data-sbr-* attributes.',
-  'Touch gestures arrive as mouse events.',
+  'Touch input needs a Storybook built with the current addon; older builds get mouse events.',
+  'Browser pinch-zoom of the page is not emulated (the gesture still reaches the app).',
   'Browser chrome heights are a simplified model (status bar + toolbar).',
 ];

@@ -62,7 +62,15 @@ export interface PickRect {
 }
 
 export type StoryToHost =
-  | { type: 'ready'; buildId: string | null; storyId: string; protocol: number; leader: string }
+  | {
+      type: 'ready';
+      buildId: string | null;
+      storyId: string;
+      protocol: number;
+      leader: string;
+      /** Optional capabilities (absent on older addons), e.g. `touch`. */
+      features?: string[];
+    }
   | {
       type: 'story';
       review: ReviewParams | null;
@@ -82,7 +90,8 @@ export type StoryToHost =
       text: string;
       rect: PickRect;
     }
-  | { type: 'leader' };
+  | { type: 'leader' }
+  | { type: 'haptic'; ms: number };
 
 export type HostToStory =
   | { type: 'args'; patch: Record<string, Json> }
@@ -91,7 +100,8 @@ export type HostToStory =
   | { type: 'keyboard'; height: number; accessory: number; animating: boolean }
   | { type: 'pick-start'; pickId: string }
   | { type: 'pick-cancel' }
-  | { type: 'flash'; selector: string };
+  | { type: 'flash'; selector: string }
+  | { type: 'touch'; enabled: boolean; show: boolean };
 
 export interface InitMessage {
   type: 'sbr-init';
@@ -215,7 +225,12 @@ export function parseStoryMessage(data: unknown): StoryToHost | null {
   const d = data;
   switch (d.type) {
     case 'ready':
-      return (d.buildId === null || str(d.buildId, 128)) && str(d.storyId, 512) && num(d.protocol) && str(d.leader, 64)
+      return (d.buildId === null || str(d.buildId, 128)) &&
+        str(d.storyId, 512) &&
+        num(d.protocol) &&
+        str(d.leader, 64) &&
+        (d.features === undefined ||
+          (Array.isArray(d.features) && d.features.length <= 32 && d.features.every((f) => str(f, 64))))
         ? (d as StoryToHost)
         : null;
     case 'story':
@@ -248,6 +263,8 @@ export function parseStoryMessage(data: unknown): StoryToHost | null {
         : null;
     case 'leader':
       return d as StoryToHost;
+    case 'haptic':
+      return num(d.ms) && d.ms >= 0 && d.ms <= 5000 ? (d as StoryToHost) : null;
     default:
       return null;
   }
@@ -279,6 +296,8 @@ export function parseHostMessage(data: unknown): HostToStory | null {
       return d as HostToStory;
     case 'flash':
       return str(d.selector, 1024) ? (d as HostToStory) : null;
+    case 'touch':
+      return typeof d.enabled === 'boolean' && typeof d.show === 'boolean' ? (d as HostToStory) : null;
     default:
       return null;
   }

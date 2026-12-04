@@ -33,6 +33,11 @@ votes. It only shows what you registered.
    `storybook-preview publish --project <id> [--pre-plan --base origin/main]`
    (prints the URL), or a dev server exposed with `hawk route`. It must be
    built with the current addon, otherwise Review runs in plain mode.
+   Phone and tablet frames take touch input (tap, drag-scroll with momentum,
+   long press, Option-drag pinch, edge back swipe): stories should handle
+   touch/pointer events like on a phone, and `@media (hover|pointer)` in CSS
+   now answers for the device. Do not add mouse-only affordances to mobile
+   variants.
 3. **Write the review file** next to your work, e.g.
    `<worktree>/storybook-canvas.jsonc`. `storybook-canvas example` prints an
    annotated template. Keep `id` stable: open Hosts and links use it.
