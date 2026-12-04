@@ -1027,3 +1027,34 @@ f(x) = (1 − 1/(x·0.55/d + 1))·d, critically damped spring back.
   backwards compatible: `ready.features`, `haptic`, `touch`.
 - **Not emulated.** Browser pinch-zoom of non-zoomable app content.
 - The addon's `Review/Touch Lab` story exercises every gesture.
+
+## 32. Phones and tablets as the Host (2026-12-04)
+
+The Host itself runs on recent phones and iPads (iPhone 17 class and newer;
+weaker devices are not a goal). `host/src/capability.ts` picks a tier:
+
+| Tier | When | Live frames | Glass |
+|---|---|---|---|
+| `full` | mouse/trackpad desktop | 6 | blur |
+| `balanced` | tablet, or one penalty | 3 | blur |
+| `lite` | phone, `Save-Data`, or two penalties | 2 | opaque, no blur |
+
+`deviceMemory ≤ 4` (where exposed) also steps down. The tier degrades at
+runtime (persisted a week): two janky pans in a session (p95 frame gap
+> 34 ms or ≥ 4 frames > 50 ms), or a previous page lifetime that never
+reached `pagehide` (iOS discarding the tab under memory pressure; tracked per
+tab in `sessionStorage`). Telemetry: `host.profile`, `host.tier_degraded`,
+`host.killed_previous_run`.
+
+On touch screens the canvas is an overview: one finger pans anywhere (with
+momentum), two fingers pinch-zoom around their midpoint, a tap selects, a tap
+on the selected frame opens it; frames are view-only there so gestures never
+fight an app. Phones (short side < 600 px) get a compact layout: the boards
+panel is a sheet that closes after a pick, full screen becomes the page view,
+and a phone story fills the screen without a bezel (browser shell spec:
+Safari already applies the real safe areas). The phone dock keeps back,
+previous/next variant, reload and a More menu (device, controls, raw story,
+copy link, appearance) at 44 px targets. Touch hosts hide the software
+keyboard and touch-input emulation (real keyboard, real fingers); the addon
+gives real taps sticky hover and keeps real Android vibration. The Host page
+itself never rubber-bands or double-tap-zooms.

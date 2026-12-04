@@ -22,6 +22,7 @@ import { canvasShell, snapshotName, storyDevices } from '../../shared/canvas';
 import type { Board, ManifestDevice, ReviewDetail } from '../../shared/types';
 import { DotLayers, useSpotlight } from './Backdrop';
 import { FrameToolbar } from './Chrome';
+import { notePan } from './capability';
 import { geometryFor, resolveDevice } from './devices';
 import { FrameSkeleton } from './FrameSkeleton';
 import * as telemetry from './telemetry';
@@ -79,7 +80,6 @@ const FRAME_GAP = 28;
 const GROUP_GAP = 120;
 const ROW_GAP = 300;
 const LABEL_PX = 22;
-const MAX_LIVE = 6;
 const MIN_LIVE_PX = 240;
 
 export function layoutCanvas(boards: Board[], devices: ManifestDevice[]) {
@@ -157,6 +157,14 @@ interface Props {
   onFullscreen: (c: CanvasCellRef) => void;
   onNewTab: (c: CanvasCellRef) => void;
   onZoom: (z: number) => void;
+  /** Live app frames allowed at once (capability tier). */
+  maxLive: number;
+  /**
+   * Touch screen: the canvas is an overview (frames are view-only so fingers
+   * always pan and pinch); tapping the selected frame opens it full screen,
+   * where the app is interactive.
+   */
+  touch: boolean;
 }
 
 export function DeviceIcon({ kind }: { kind: ManifestDevice['kind'] }) {
@@ -167,7 +175,7 @@ export function DeviceIcon({ kind }: { kind: ManifestDevice['kind'] }) {
 }
 
 export const Canvas = forwardRef<CanvasHandle, Props>(function Canvas(
-  { review, devices, selected, snapshotVersion, insetLeft, onSelect, onFullscreen, onNewTab, onZoom },
+  { review, devices, selected, snapshotVersion, insetLeft, onSelect, onFullscreen, onNewTab, onZoom, maxLive, touch },
   ref,
 ) {
   const hostRef = useRef<HTMLDivElement>(null);
@@ -304,8 +312,24 @@ export const Canvas = forwardRef<CanvasHandle, Props>(function Canvas(
   // Dot spotlight that follows the pointer and fades when it rests (Stitch).
   const { spotRef, move: moveSpot, hide: hideSpot } = useSpotlight(hostRef);
 
-  // Drag the background to pan.
-  const drag = useRef<{ x: number; y: number; cx: number; cy: number; moved: boolean } | null>(null);
+  // Pointer input. Mouse: drag the background to pan (frames take their own
+  // clicks). Touch: one finger pans anywhere outside the live selected app
+  // (with momentum), two fingers pinch-zoom around their midpoint, a tap
+  // selects, a double tap opens full screen.
+  type Gesture = {
+    x: number;
+    y: number;
+    cx: number;
+    cy: number;
+    moved: boolean;
+    touch: boolean;
+    frameKey: string | null;
+    pinch: null | { d0: number; z0: number; mx: number; my: number; cx: number; cy: number };
+  };
+  const drag = useRef<Gesture | null>(null);
+  const pts = useRef(new Map<number, { x: number; y: number }>());
+  const samples = useRef<Array<{ t: number; x: number; y: number }>>([]);
+  const inertia = useRef(0);
   const [dragEnded, setDragEnded] = useState(0);
   /** When each live frame was mounted, for load timing. */
   const frameStart = useRef(new Map<string, number>());
@@ -328,34 +352,141 @@ export const Canvas = forwardRef<CanvasHandle, Props>(function Canvas(
     cancelAnimationFrame(m.raf);
     if (!moved || m.gaps.length < 10) return;
     const s = [...m.gaps].sort((a, b) => a - b);
-    telemetry.duration('pan_frame', s[Math.floor(s.length * 0.95)]!, {
-      kind: 'p95',
-      frames: s.length,
-      long_frames: s.filter((g) => g > 50).length,
-      live: live.size,
-    });
+    const p95 = s[Math.floor(s.length * 0.95)]!;
+    const longFrames = s.filter((g) => g > 50).length;
+    telemetry.duration('pan_frame', p95, { kind: 'p95', frames: s.length, long_frames: longFrames, live: live.size });
+    notePan(p95, longFrames);
+  };
+  const stopInertia = () => {
+    if (inertia.current) cancelAnimationFrame(inertia.current);
+    inertia.current = 0;
+  };
+  const pinchOf = () => {
+    const [a, b] = [...pts.current.values()] as [{ x: number; y: number }, { x: number; y: number }];
+    return { d: Math.max(1, Math.hypot(b.x - a.x, b.y - a.y)), mx: (a.x + b.x) / 2, my: (a.y + b.y) / 2 };
+  };
+  const localPoint = (e: { clientX: number; clientY: number }) => {
+    const r = hostRef.current?.getBoundingClientRect();
+    return { x: e.clientX - (r?.left ?? 0), y: e.clientY - (r?.top ?? 0) };
   };
   const onPointerDown = (e: React.PointerEvent) => {
-    if ((e.target as HTMLElement).closest('[data-frame],[data-chrome]')) return;
-    drag.current = { x: e.clientX, y: e.clientY, cx: cam.x, cy: cam.y, moved: false };
+    const t = e.target as HTMLElement;
+    const isTouch = e.pointerType !== 'mouse';
+    if (t.closest('[data-chrome]')) return;
+    const frameEl = t.closest<HTMLElement>('[data-frame]');
+    if (frameEl && !isTouch) return;
+    stopInertia();
+    const p = localPoint(e);
+    pts.current.set(e.pointerId, p);
     (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
-    startFrameMeter();
+    if (pts.current.size === 1) {
+      samples.current = [{ t: performance.now(), x: e.clientX, y: e.clientY }];
+      drag.current = {
+        x: e.clientX,
+        y: e.clientY,
+        cx: cam.x,
+        cy: cam.y,
+        moved: false,
+        touch: isTouch,
+        frameKey: frameEl?.dataset.key ?? null,
+        pinch: null,
+      };
+      startFrameMeter();
+    } else if (pts.current.size === 2 && drag.current) {
+      const q = pinchOf();
+      drag.current.moved = true;
+      drag.current.pinch = { d0: q.d, z0: cam.z, mx: q.mx, my: q.my, cx: cam.x, cy: cam.y };
+    }
   };
   const onPointerMove = (e: React.PointerEvent) => {
-    moveSpot(e);
+    if (e.pointerType === 'mouse') moveSpot(e);
     const d = drag.current;
-    if (!d) return;
-    if (Math.abs(e.clientX - d.x) + Math.abs(e.clientY - d.y) > 3) d.moved = true;
+    if (!d || !pts.current.has(e.pointerId)) return;
+    pts.current.set(e.pointerId, localPoint(e));
+    if (d.pinch && pts.current.size >= 2) {
+      const q = pinchOf();
+      const pz = d.pinch;
+      const z = Math.min(2, Math.max(0.02, (pz.z0 * q.d) / pz.d0));
+      // Keep the canvas point under the first midpoint under the fingers.
+      const wx = (pz.mx - pz.cx) / pz.z0;
+      const wy = (pz.my - pz.cy) / pz.z0;
+      setCam({ z, x: q.mx - wx * z, y: q.my - wy * z });
+      return;
+    }
+    if (Math.abs(e.clientX - d.x) + Math.abs(e.clientY - d.y) > (d.touch ? 8 : 3)) d.moved = true;
+    if (!d.moved) return;
+    const now = performance.now();
+    samples.current.push({ t: now, x: e.clientX, y: e.clientY });
+    while (samples.current.length > 2 && now - samples.current[0]!.t > 100) samples.current.shift();
     setCam((c) => ({ ...c, x: d.cx + e.clientX - d.x, y: d.cy + e.clientY - d.y }));
   };
-  const onPointerUp = () => {
+  const glide = (vx: number, vy: number) => {
+    // Momentum like a scroll view: v·0.998^ms, stop below 0.02 px/ms.
+    let last = performance.now();
+    const step = (t: number) => {
+      const dt = Math.min(32, t - last);
+      last = t;
+      const k = 0.998 ** dt;
+      const dx = (vx * (k - 1)) / Math.log(0.998);
+      const dy = (vy * (k - 1)) / Math.log(0.998);
+      vx *= k;
+      vy *= k;
+      setCam((c) => ({ ...c, x: c.x + dx, y: c.y + dy }));
+      if (Math.hypot(vx, vy) > 0.02) inertia.current = requestAnimationFrame(step);
+      else {
+        inertia.current = 0;
+        setDragEnded((n) => n + 1);
+      }
+    };
+    inertia.current = requestAnimationFrame(step);
+  };
+  const onPointerUp = (e: React.PointerEvent) => {
     const d = drag.current;
-    if (!d) return;
+    if (!pts.current.delete(e.pointerId) || !d) return;
+    if (pts.current.size === 1) {
+      // Pinch → pan with the remaining finger, from where things are now.
+      const [rest] = [...pts.current.values()] as [{ x: number; y: number }];
+      const r = hostRef.current?.getBoundingClientRect();
+      d.pinch = null;
+      d.x = rest.x + (r?.left ?? 0);
+      d.y = rest.y + (r?.top ?? 0);
+      d.cx = camRef.current.x;
+      d.cy = camRef.current.y;
+      samples.current = [];
+      return;
+    }
+    if (pts.current.size > 0) return;
     drag.current = null;
     stopFrameMeter(d.moved);
-    if (!d.moved) onSelect(null); // a click on empty canvas clears the selection
+    if (!d.moved) {
+      if (d.touch && d.frameKey) {
+        const cell = layout.cells.find((x) => cellKey(x) === d.frameKey);
+        if (cell && d.frameKey === selKey) onFullscreen(cell);
+        else if (cell) onSelect(cell);
+      } else onSelect(null); // a tap/click on empty canvas clears the selection
+    } else if (d.touch && e.type !== 'pointercancel') {
+      const s = samples.current;
+      const a = s[0];
+      const b = s[s.length - 1];
+      if (a && b && b.t > a.t && performance.now() - b.t < 60) {
+        const vx = (b.x - a.x) / (b.t - a.t);
+        const vy = (b.y - a.y) / (b.t - a.t);
+        const m = Math.hypot(vx, vy);
+        const cap = m > 6 ? 6 / m : 1;
+        if (m > 0.15) {
+          glide(vx * cap, vy * cap);
+          return;
+        }
+      }
+    }
     setDragEnded((n) => n + 1);
   };
+  useEffect(
+    () => () => {
+      if (inertia.current) cancelAnimationFrame(inertia.current);
+    },
+    [],
+  );
 
   // Live frames: visible, large enough, nearest the middle; the selection is
   // always live. Recomputed when the camera settles (never mid-drag) and
@@ -367,7 +498,7 @@ export const Canvas = forwardRef<CanvasHandle, Props>(function Canvas(
   // biome-ignore lint/correctness/useExhaustiveDependencies: re-arm the settle timer on every camera move.
   useEffect(() => {
     const t = setTimeout(() => {
-      if (drag.current) return;
+      if (drag.current || inertia.current) return;
       const c = camRef.current;
       if (!review.storybook) {
         setLive(new Set());
@@ -387,14 +518,14 @@ export const Canvas = forwardRef<CanvasHandle, Props>(function Canvas(
         const sel = scored.find((x) => x.key === selKey && x.visible);
         if (sel) next.add(sel.key);
         const eligible = scored.filter((x) => x.ok).sort((a, b) => a.dist - b.dist);
-        for (const x of eligible) if (prev.has(x.key) && next.size < MAX_LIVE) next.add(x.key);
-        for (const x of eligible) if (next.size < MAX_LIVE) next.add(x.key);
+        for (const x of eligible) if (prev.has(x.key) && next.size < maxLive) next.add(x.key);
+        for (const x of eligible) if (next.size < maxLive) next.add(x.key);
         const same = next.size === prev.size && [...next].every((k) => prev.has(k));
         return same ? prev : next;
       });
     }, 150);
     return () => clearTimeout(t);
-  }, [layout, cam, size, review.storybook, dragEnded, selKey]);
+  }, [layout, cam, size, review.storybook, dragEnded, selKey, maxLive]);
 
   // Live frames fade in over their snapshot once loaded (no flash).
   const [loaded, setLoaded] = useState<Set<string>>(() => new Set());
@@ -416,6 +547,7 @@ export const Canvas = forwardRef<CanvasHandle, Props>(function Canvas(
       onPointerDown={onPointerDown}
       onPointerMove={onPointerMove}
       onPointerUp={onPointerUp}
+      onPointerCancel={onPointerUp}
       onPointerLeave={hideSpot}
       sx={{
         position: 'absolute',
@@ -424,6 +556,10 @@ export const Canvas = forwardRef<CanvasHandle, Props>(function Canvas(
         bgcolor: tokens.canvas,
         cursor: drag.current ? 'grabbing' : 'default',
         userSelect: 'none',
+        WebkitUserSelect: 'none',
+        WebkitTouchCallout: 'none',
+        // The canvas owns every touch gesture (no browser pan or zoom).
+        touchAction: 'none',
       }}
     >
       {/* Dot grid + pointer spotlight */}
@@ -454,6 +590,7 @@ export const Canvas = forwardRef<CanvasHandle, Props>(function Canvas(
             <Box
               key={key}
               data-frame
+              data-key={key}
               onClick={(e) => {
                 e.stopPropagation();
                 if (!isSel) onSelect(p);
@@ -529,8 +666,8 @@ export const Canvas = forwardRef<CanvasHandle, Props>(function Canvas(
                   sandbox="allow-scripts allow-same-origin allow-forms allow-modals allow-pointer-lock allow-popups"
                   // Only the selected frame is interactive; the others are
                   // view-only so apps that autofocus cannot take keys.
-                  inert={!isSel}
-                  tabIndex={isSel ? 0 : -1}
+                  inert={!isSel || touch}
+                  tabIndex={isSel && !touch ? 0 : -1}
                   style={{
                     position: 'absolute',
                     left: p.vx,
@@ -538,7 +675,7 @@ export const Canvas = forwardRef<CanvasHandle, Props>(function Canvas(
                     width: p.vw,
                     height: p.vh,
                     border: 0,
-                    pointerEvents: isSel ? 'auto' : 'none',
+                    pointerEvents: isSel && !touch ? 'auto' : 'none',
                     opacity: loaded.has(key) ? 1 : 0,
                     transition: 'opacity 200ms ease',
                   }}

@@ -2,6 +2,7 @@ import { CssBaseline, ThemeProvider } from '@mui/material';
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { App } from './App';
+import { installProfile } from './capability';
 import { ErrorBoundary } from './ErrorBoundary';
 import { installTelemetry } from './telemetry';
 import { ThemeChoiceContext, useThemeChoice } from './theme';
@@ -21,6 +22,7 @@ function Root() {
 }
 
 installTelemetry();
+installProfile();
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>

@@ -10,6 +10,10 @@
     <link rel="icon" type="image/png" href="/icon-192.png" sizes="192x192" />
     <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
     <link rel="manifest" href="/manifest.webmanifest" />
+    <style>
+      /* The Host is an app surface: no page rubber-band, no double-tap zoom. */
+      html, body { overscroll-behavior: none; touch-action: manipulation; -webkit-text-size-adjust: 100%; }
+    </style>
   </head>
   <body>
     <div id="root"></div>

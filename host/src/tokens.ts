@@ -32,9 +32,10 @@ export const tokens = {
 
 /** Frosted floating surface (panels, pills, menus). */
 export const glassSx = {
-  bgcolor: tokens.glass,
-  backdropFilter: 'blur(22px) saturate(150%)',
-  WebkitBackdropFilter: 'blur(22px) saturate(150%)',
+  // capability.ts swaps blur for an opaque fill on the `lite` tier.
+  bgcolor: `var(--sbr-glass-bg, ${tokens.glass})`,
+  backdropFilter: 'var(--sbr-glass-filter, blur(22px) saturate(150%))',
+  WebkitBackdropFilter: 'var(--sbr-glass-filter, blur(22px) saturate(150%))',
   border: `1px solid ${tokens.glassBorder}`,
   boxShadow: tokens.shadow,
 } as const;

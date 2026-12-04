@@ -60,7 +60,7 @@ export function Pill({
   );
 }
 
-const THEMES: Array<{ id: ThemeChoice; label: string; icon: ReactNode }> = [
+export const THEMES: Array<{ id: ThemeChoice; label: string; icon: ReactNode }> = [
   { id: 'light', label: 'Light', icon: <LightModeOutlinedIcon sx={{ fontSize: 18 }} /> },
   { id: 'dark', label: 'Dark', icon: <DarkModeOutlinedIcon sx={{ fontSize: 18 }} /> },
   { id: 'auto', label: 'Match system', icon: <ContrastIcon sx={{ fontSize: 18 }} /> },

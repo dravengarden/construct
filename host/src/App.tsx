@@ -7,6 +7,7 @@ import GridViewIcon from '@mui/icons-material/GridViewOutlined';
 import KeyboardIcon from '@mui/icons-material/KeyboardOutlined';
 import LaunchIcon from '@mui/icons-material/Launch';
 import MenuIcon from '@mui/icons-material/Menu';
+import MoreIcon from '@mui/icons-material/MoreHoriz';
 import OpenInNewIcon from '@mui/icons-material/OpenInNew';
 import RefreshIcon from '@mui/icons-material/Refresh';
 import ScreenRotationIcon from '@mui/icons-material/ScreenRotationOutlined';
@@ -32,7 +33,8 @@ import { api, subscribeEvents } from './api';
 import { Backdrop, glowColor, useAmbientColor } from './Backdrop';
 import { browserEnv, HostBridge } from './bridge';
 import { Canvas, type CanvasCellRef, type CanvasHandle, DeviceIcon, navigationOrder } from './Canvas';
-import { FloatingMenu, Glass, Pill, ThemePill, ZoomPill } from './Chrome';
+import { FloatingMenu, Glass, Pill, THEMES, ThemePill, ZoomPill } from './Chrome';
+import { useProfile } from './capability';
 import { DeviceStage, SANDBOX, type ScaleMode } from './DeviceStage';
 import { Dock, DockButton, DockDivider } from './Dock';
 import { FALLBACK_DEVICES, geometryFor, KNOWN_LIMITS, resolveDevice } from './devices';
@@ -148,9 +150,21 @@ export function App() {
   const storyId = board?.stories.some((s) => s.id === view.story) ? view.story : (board?.stories[0]?.id ?? null);
   const variantIndex = board && storyId ? board.stories.findIndex((s) => s.id === storyId) : -1;
   const reviewMode = Boolean(rv?.bridge);
+  // Capability profile: phones get a compact layout, real touch, fewer live
+  // frames and no backdrop blur (capability.ts).
+  const prof = useProfile();
+  // On a phone, a phone story fills the screen: the reviewer's phone *is* the
+  // device, so no bezel and the browser shell (Safari already applies safe areas).
+  const fullBleed = prof.compact && view.mode === 'page' && device.kind === 'phone';
   const frameUrl =
     view.mode !== 'canvas' && rv?.storybook && storyId
-      ? storyFrameUrl(rv.storybook, storyId, view, reviewMode, hostScheme)
+      ? storyFrameUrl(
+          rv.storybook,
+          storyId,
+          fullBleed ? { ...view, shell: 'browser', orientation: 'portrait' } : view,
+          reviewMode,
+          hostScheme,
+        )
       : null;
   const frameKey = `${frameUrl ?? ''}#${frameNonce}`;
   const snap = rv?.buildId && storyId && view.mode !== 'canvas' ? snapshotName(storyId, device.id, hostScheme) : null;
@@ -159,12 +173,24 @@ export function App() {
   );
 
   const layout = kbLayout ?? defaultLayout(device);
+  // A real touch device brings its own keyboard.
   const kbVisible =
-    device.kind !== 'desktop' && layout !== 'none' && (view.kb === 'pinned' || (view.kb === 'auto' && editableFocus));
+    !prof.touch &&
+    device.kind !== 'desktop' &&
+    layout !== 'none' &&
+    (view.kb === 'pinned' || (view.kb === 'auto' && editableFocus));
   const kbHeight = requestedHeight(layout, geometry.keyboardHeight, kbOverride);
   const kbAccessoryOn = kbAccessory && layout !== 'hardware' && layout !== 'ipad-floating';
 
   const patchView = useCallback((p: Partial<ViewState>) => setView((v) => ({ ...v, ...p })), []);
+  const [moreAnchor, setMoreAnchor] = useState<HTMLElement | null>(null);
+  const { choice: themeChoice, setChoice: setThemeChoice } = useThemeControls();
+  const profileCompact = useRef(prof.compact);
+  profileCompact.current = prof.compact;
+  // The full-screen stage with its top bar does not fit a phone: use the page view.
+  useEffect(() => {
+    if (prof.compact && view.mode === 'focus') patchView({ mode: 'page' });
+  }, [prof.compact, view.mode, patchView]);
   const notify = useCallback(
     (msg: string, severity: 'info' | 'error' | 'success' = 'info') => setToast({ msg, severity }),
     [],
@@ -441,8 +467,13 @@ export function App() {
   const canvasSel: CanvasCellRef | null =
     selectedOn && board && storyId ? { boardKey: board.key, storyId, device: view.device } : null;
   const [zoom, setZoom] = useState(1);
-  const [boardsOpen, setBoardsOpen] = useState(() => localStorage.getItem('sbr-boards-open') !== '0');
-  useEffect(() => localStorage.setItem('sbr-boards-open', boardsOpen ? '1' : '0'), [boardsOpen]);
+  // Phones start with the boards sheet closed; it covers the canvas there.
+  const boardsKey = prof.compact ? 'sbr-boards-open-compact' : 'sbr-boards-open';
+  const [boardsOpen, setBoardsOpen] = useState(
+    () => localStorage.getItem(boardsKey) === '1' || (!prof.compact && localStorage.getItem(boardsKey) !== '0'),
+  );
+  useEffect(() => localStorage.setItem(boardsKey, boardsOpen ? '1' : '0'), [boardsOpen, boardsKey]);
+  const panelInset = boardsOpen && !prof.compact ? 300 : 0;
   const openNewTab = useCallback(
     (c: CanvasCellRef) => {
       const kind = resolveDevice(c.device, devices)?.kind;
@@ -479,7 +510,7 @@ export function App() {
     (c: CanvasCellRef) => {
       const kind = resolveDevice(c.device, devices)?.kind;
       patchView({
-        mode: 'focus',
+        mode: profileCompact.current ? 'page' : 'focus',
         board: c.boardKey,
         story: c.storyId,
         device: c.device,
@@ -645,19 +676,21 @@ export function App() {
             devices={devices}
             selected={canvasSel}
             snapshotVersion={snapshotVersion}
-            insetLeft={boardsOpen ? 300 : 0}
+            insetLeft={panelInset}
+            maxLive={prof.maxLive}
+            touch={prof.touch}
             onSelect={(c) => (c ? selectCell(c) : setSelectedOn(false))}
             onFullscreen={openCell}
             onNewTab={openNewTab}
             onZoom={setZoom}
           />
           {stateBanner && (
-            <Box sx={{ position: 'absolute', top: 64, left: boardsOpen ? 300 : 16, right: 16, zIndex: 8 }}>
+            <Box sx={{ position: 'absolute', top: 64, left: panelInset || 16, right: 16, zIndex: 8 }}>
               {stateBanner}
             </Box>
           )}
         </>
-      ) : inPage && device.kind === 'desktop' ? (
+      ) : inPage && (device.kind === 'desktop' || fullBleed) ? (
         // Standalone desktop page: the app fills the tab; the dock floats above.
         <Box sx={{ position: 'absolute', inset: 0 }}>
           {banner}
@@ -744,7 +777,7 @@ export function App() {
           </Pill>
         )}
         <Pill onClick={() => setPicker('rv')} title="Switch review">
-          <Typography noWrap sx={{ fontSize: 13.5, fontWeight: 600, maxWidth: 360 }}>
+          <Typography noWrap sx={{ fontSize: 13.5, fontWeight: 600, maxWidth: prof.compact ? '52vw' : 360 }}>
             {rv?.title ?? 'Choose a review'}
           </Typography>
           {rv && rv.state !== 'ok' && (
@@ -795,15 +828,25 @@ export function App() {
                 <Pill title="Shell" onClick={() => setPicker('shell')}>
                   {SHELL_LABEL[view.shell]}
                 </Pill>
-                <Pill title="Software keyboard" active={kbVisible} onClick={() => setPicker('keyboard')} sx={{ px: 1 }}>
-                  <KeyboardIcon sx={{ fontSize: 18 }} />
-                </Pill>
-                <TouchControl
-                  settings={touch}
-                  onChange={patchTouch}
-                  supported={touchSupported}
-                  platform={touchPlatform}
-                />
+                {/* A real touch screen has its own keyboard and fingers. */}
+                {!prof.touch && (
+                  <>
+                    <Pill
+                      title="Software keyboard"
+                      active={kbVisible}
+                      onClick={() => setPicker('keyboard')}
+                      sx={{ px: 1 }}
+                    >
+                      <KeyboardIcon sx={{ fontSize: 18 }} />
+                    </Pill>
+                    <TouchControl
+                      settings={touch}
+                      onChange={patchTouch}
+                      supported={touchSupported}
+                      platform={touchPlatform}
+                    />
+                  </>
+                )}
               </>
             )}
             <Pill title="Reload the story" onClick={reload} sx={{ px: 1 }}>
@@ -829,9 +872,10 @@ export function App() {
             position: 'absolute',
             top: 64,
             left: 16,
-            maxHeight: 'calc(100% - 80px)',
-            width: 268,
+            maxHeight: prof.compact ? '55%' : 'calc(100% - 80px)',
+            width: prof.compact ? 'calc(100% - 32px)' : 268,
             overflowY: 'auto',
+            WebkitOverflowScrolling: 'touch',
             zIndex: 9,
           }}
         >
@@ -842,6 +886,7 @@ export function App() {
               const c = order.find((x) => x.boardKey === b.key);
               if (c) selectCell(c);
               canvasRef.current?.revealBoard(b.key);
+              if (prof.compact) setBoardsOpen(false);
             }}
           />
         </Glass>
@@ -879,7 +924,98 @@ export function App() {
         </FloatingMenu>
       )}
 
-      {inPage && rv && (
+      {inPage && rv && prof.compact && (
+        // Phone dock: navigation and reload up front, the rest in one menu.
+        <Dock styleControl={false}>
+          <DockButton label="Back to the canvas" onClick={() => patchView({ mode: 'canvas' })}>
+            <GridViewIcon sx={{ fontSize: 18 }} />
+          </DockButton>
+          {board && variantName && (
+            <>
+              <DockButton
+                label="Previous variant"
+                disabled={variantIndex <= 0}
+                onClick={() => selectVariant(board.stories[variantIndex - 1]!.id)}
+              >
+                <ChevronLeftIcon sx={{ fontSize: 20 }} />
+              </DockButton>
+              <DockButton label="Variant" onClick={(e) => setVariantAnchor(e.currentTarget)}>
+                <Box component="span" sx={{ maxWidth: 96, overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                  {variantName}
+                </Box>
+              </DockButton>
+              <DockButton
+                label="Next variant"
+                disabled={variantIndex >= board.stories.length - 1}
+                onClick={() => selectVariant(board.stories[variantIndex + 1]!.id)}
+              >
+                <ChevronRightIcon sx={{ fontSize: 20 }} />
+              </DockButton>
+            </>
+          )}
+          <DockButton label="Reload the story" onClick={reload}>
+            <RefreshIcon sx={{ fontSize: 18 }} />
+          </DockButton>
+          <DockButton label="More" active={Boolean(moreAnchor)} onClick={(e) => setMoreAnchor(e.currentTarget)}>
+            <MoreIcon sx={{ fontSize: 20 }} />
+          </DockButton>
+        </Dock>
+      )}
+      <FloatingMenu anchor={moreAnchor} onClose={() => setMoreAnchor(null)} up>
+        <MenuItem
+          onClick={() => {
+            setMoreAnchor(null);
+            setPicker('device');
+          }}
+          sx={{ fontSize: 14, minHeight: 44 }}
+        >
+          Device · {device.kind === 'desktop' ? 'Desktop' : device.name}
+        </MenuItem>
+        <MenuItem
+          onClick={() => {
+            setMoreAnchor(null);
+            setWidgetVisible((x) => !x);
+          }}
+          sx={{ fontSize: 14, minHeight: 44 }}
+        >
+          {widgetVisible ? 'Hide controls' : 'Controls'}
+        </MenuItem>
+        <MenuItem
+          disabled={!rv?.storybook || !storyId}
+          onClick={() => {
+            setMoreAnchor(null);
+            if (rv?.storybook && storyId) window.open(standaloneUrl(rv.storybook, storyId), '_blank', 'noopener');
+          }}
+          sx={{ fontSize: 14, minHeight: 44 }}
+        >
+          Open the raw story
+        </MenuItem>
+        <MenuItem
+          onClick={() => {
+            setMoreAnchor(null);
+            void copy(location.href, 'link');
+          }}
+          sx={{ fontSize: 14, minHeight: 44 }}
+        >
+          Copy link
+        </MenuItem>
+        {THEMES.map((t) => (
+          <MenuItem
+            key={t.id}
+            selected={t.id === themeChoice}
+            onClick={() => {
+              setMoreAnchor(null);
+              setThemeChoice(t.id);
+            }}
+            sx={{ fontSize: 14, minHeight: 44, gap: 1.5 }}
+          >
+            {t.icon}
+            {t.label}
+          </MenuItem>
+        ))}
+      </FloatingMenu>
+
+      {inPage && rv && !prof.compact && (
         <Dock>
           <DockButton label="Back to the canvas" onClick={() => patchView({ mode: 'canvas' })}>
             <GridViewIcon sx={{ fontSize: 18 }} />
@@ -924,16 +1060,20 @@ export function App() {
               <DockButton label="Shell" onClick={() => setPicker('shell')}>
                 {SHELL_LABEL[view.shell]}
               </DockButton>
-              <DockButton label="Software keyboard" active={kbVisible} onClick={() => setPicker('keyboard')}>
-                <KeyboardIcon sx={{ fontSize: 18 }} />
-              </DockButton>
-              <TouchControl
-                settings={touch}
-                onChange={patchTouch}
-                supported={touchSupported}
-                platform={touchPlatform}
-                dock
-              />
+              {!prof.touch && (
+                <>
+                  <DockButton label="Software keyboard" active={kbVisible} onClick={() => setPicker('keyboard')}>
+                    <KeyboardIcon sx={{ fontSize: 18 }} />
+                  </DockButton>
+                  <TouchControl
+                    settings={touch}
+                    onChange={patchTouch}
+                    supported={touchSupported}
+                    platform={touchPlatform}
+                    dock
+                  />
+                </>
+              )}
             </>
           )}
           <DockDivider />

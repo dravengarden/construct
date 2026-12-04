@@ -1,0 +1,181 @@
+/**
+ * Device capability profile and adaptive quality tier for the Host itself.
+ *
+ * Targets: desktops, iPads, and recent phones (iPhone 17 class). Older,
+ * weaker devices are not a goal; the tiers exist so a phone or tablet never
+ * runs the desktop budget (six live app frames, heavy backdrop blur).
+ *
+ * - `full` (desktop): 6 live frames, all effects.
+ * - `balanced` (tablet, or a desktop that stuttered): 3 live frames.
+ * - `lite` (phone, or a tablet that stuttered / was killed): 2 live frames,
+ *   no backdrop blur (opaque glass), no pointer spotlight.
+ *
+ * The tier steps down at runtime when panning measures sustained long frames
+ * or when the previous page lifetime ended without `pagehide` (the OS killed
+ * the tab, typically for memory). Penalties persist for a week.
+ */
+import { useSyncExternalStore } from 'react';
+import * as telemetry from './telemetry';
+
+export type Tier = 'full' | 'balanced' | 'lite';
+const ORDER: Tier[] = ['full', 'balanced', 'lite'];
+
+export interface Profile {
+  /** Primary input is a finger (phones, tablets without a trackpad). */
+  touch: boolean;
+  /** Phone-sized viewport: compact layout. */
+  compact: boolean;
+  tier: Tier;
+  /** Live app frames on the canvas at once. */
+  maxLive: number;
+  /** Backdrop blur on floating surfaces. */
+  blur: boolean;
+  reasons: string[];
+}
+
+const PENALTY_KEY = 'sbr-tier-penalty';
+const RUN_KEY = 'sbr-run';
+const WEEK = 7 * 24 * 3600 * 1000;
+
+function mq(q: string): boolean {
+  return typeof matchMedia === 'function' && matchMedia(q).matches;
+}
+
+function readPenalty(): number {
+  try {
+    const p = JSON.parse(localStorage.getItem(PENALTY_KEY) ?? 'null') as { steps: number; until: number } | null;
+    if (p && p.until > Date.now()) return Math.max(0, Math.min(2, p.steps));
+  } catch {
+    /* none */
+  }
+  return 0;
+}
+
+function writePenalty(steps: number): void {
+  try {
+    localStorage.setItem(PENALTY_KEY, JSON.stringify({ steps, until: Date.now() + WEEK }));
+  } catch {
+    /* private mode */
+  }
+}
+
+function compute(): Profile {
+  const touch = mq('(pointer: coarse)');
+  const short = Math.min(window.innerWidth, window.innerHeight);
+  const compact = short < 600;
+  const reasons: string[] = [];
+  let step = compact ? 2 : touch ? 1 : 0;
+  if (compact) reasons.push('phone');
+  else if (touch) reasons.push('tablet');
+  const nav = navigator as Navigator & { deviceMemory?: number; connection?: { saveData?: boolean } };
+  if (typeof nav.deviceMemory === 'number' && nav.deviceMemory <= 4) {
+    step++;
+    reasons.push(`memory ${nav.deviceMemory} GB`);
+  }
+  if (nav.connection?.saveData) {
+    step = 2;
+    reasons.push('save-data');
+  }
+  const penalty = readPenalty();
+  if (penalty) reasons.push(`penalty ${penalty}`);
+  step = Math.min(2, step + penalty);
+  const tier = ORDER[step]!;
+  const transparencyOff = mq('(prefers-reduced-transparency: reduce)');
+  return {
+    touch,
+    compact,
+    tier,
+    maxLive: tier === 'full' ? 6 : tier === 'balanced' ? 3 : 2,
+    blur: tier !== 'lite' && !transparencyOff,
+    reasons,
+  };
+}
+
+let current: Profile | null = null;
+const listeners = new Set<() => void>();
+
+function apply(p: Profile): void {
+  const root = document.documentElement;
+  root.dataset.sbrTier = p.tier;
+  root.dataset.sbrTouch = p.touch ? '1' : '0';
+  // Glass surfaces read these; opaque glass replaces blur on `lite`.
+  root.style.setProperty('--sbr-glass-filter', p.blur ? 'blur(22px) saturate(150%)' : 'none');
+  root.style.setProperty('--sbr-glass-bg', p.blur ? 'var(--sbr-glass)' : 'var(--sbr-glass-solid)');
+}
+
+function set(p: Profile): void {
+  const prev = current;
+  current = p;
+  apply(p);
+  if (!prev || prev.tier !== p.tier || prev.compact !== p.compact || prev.touch !== p.touch) {
+    for (const l of listeners) l();
+  }
+}
+
+export function profile(): Profile {
+  if (!current) set(compute());
+  return current!;
+}
+
+/** React binding; re-renders on tier or layout class changes. */
+export function useProfile(): Profile {
+  return useSyncExternalStore(
+    (l) => {
+      listeners.add(l);
+      return () => listeners.delete(l);
+    },
+    profile,
+    profile,
+  );
+}
+
+/** Step down one tier (persisted) and tell the telemetry why. */
+export function degrade(reason: string): void {
+  const p = profile();
+  if (p.tier === 'lite') return;
+  writePenalty(readPenalty() + 1);
+  const next = compute();
+  telemetry.record('warning', 'host.tier_degraded', { from: p.tier, to: next.tier, reason });
+  set(next);
+}
+
+let slowPans = 0;
+/** Feed panning smoothness; two janky pans in a session step the tier down. */
+export function notePan(p95: number, longFrames: number): void {
+  if (p95 > 34 || longFrames >= 4) slowPans++;
+  if (slowPans >= 2) {
+    slowPans = 0;
+    degrade(`pan p95 ${Math.round(p95)} ms`);
+  }
+}
+
+/** Call once at boot: crash detection, resize tracking, boot telemetry. */
+export function installProfile(): void {
+  // A page lifetime that never reached pagehide was killed (memory pressure
+  // on iOS/iPadOS discards the tab and reloads it on return). Per tab:
+  // sessionStorage survives that reload but is not shared across tabs.
+  try {
+    const prev = Number(sessionStorage.getItem(RUN_KEY) ?? 0);
+    if (prev && Date.now() - prev < 30 * 60 * 1000 && mq('(pointer: coarse)')) {
+      writePenalty(readPenalty() + 1);
+      telemetry.record('warning', 'host.killed_previous_run', { age_s: Math.round((Date.now() - prev) / 1000) });
+    }
+    sessionStorage.setItem(RUN_KEY, String(Date.now()));
+    addEventListener('pagehide', () => sessionStorage.removeItem(RUN_KEY));
+    addEventListener('pageshow', () => sessionStorage.setItem(RUN_KEY, String(Date.now())));
+  } catch {
+    /* storage unavailable */
+  }
+  const p = profile();
+  telemetry.record('info', 'host.profile', {
+    tier: p.tier,
+    touch: p.touch,
+    compact: p.compact,
+    reasons: p.reasons.join(','),
+  });
+  let t = 0;
+  addEventListener('resize', () => {
+    clearTimeout(t);
+    t = window.setTimeout(() => set(compute()), 200);
+  });
+}

@@ -10,6 +10,7 @@ import MoreHorizIcon from '@mui/icons-material/MoreHoriz';
 import OpacityIcon from '@mui/icons-material/Opacity';
 import { Box, ButtonBase, Popover, Slider, Tooltip, Typography } from '@mui/material';
 import { type ReactNode, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { profile } from './capability';
 import { glassSx, tokens } from './tokens';
 
 const DEFAULT_OPACITY = 0.7;
@@ -17,7 +18,8 @@ const DEFAULT_SHADOW = 0.5;
 
 const KEY = 'sbr-dock';
 const MARGIN = 12;
-const HANDLE = 36;
+// 44 px touch targets on touch screens (Apple HIG), 36 px for a mouse.
+const HANDLE = profile().touch ? 44 : 36;
 const PAD = 4;
 const EASE = '260ms cubic-bezier(0.2, 0.8, 0.2, 1)';
 
@@ -55,7 +57,7 @@ function clamp01(n: number): number {
 /** Surface styles for an opacity and shadow strength. */
 function surface(opacity: number, shadow: number) {
   // Blur fades out with opacity so a nearly clear dock really shows the app.
-  const blur = Math.round(22 * Math.max(0, (opacity - 0.15) / 0.85));
+  const blur = profile().blur ? Math.round(22 * Math.max(0, (opacity - 0.15) / 0.85)) : 0;
   return {
     bgcolor: `color-mix(in srgb, ${tokens.paper} ${Math.round(opacity * 100)}%, transparent)`,
     backdropFilter: blur ? `blur(${blur}px) saturate(150%)` : 'none',
@@ -68,7 +70,8 @@ function surface(opacity: number, shadow: number) {
   };
 }
 
-export function Dock({ children }: { children: ReactNode }) {
+/** `styleControl: false` drops the opacity/shadow button (phones: width). */
+export function Dock({ children, styleControl = true }: { children: ReactNode; styleControl?: boolean }) {
   const [state, setState] = useState<DockState>(load);
   const [contentW, setContentW] = useState(0);
   const [win, setWin] = useState({ w: window.innerWidth, h: window.innerHeight });
@@ -187,10 +190,14 @@ export function Dock({ children }: { children: ReactNode }) {
         }}
       >
         {children}
-        <DockDivider />
-        <DockButton label="Dock opacity and shadow" onClick={(e) => setStyleAnchor(e.currentTarget)}>
-          <OpacityIcon sx={{ fontSize: 18 }} />
-        </DockButton>
+        {styleControl && (
+          <>
+            <DockDivider />
+            <DockButton label="Dock opacity and shadow" onClick={(e) => setStyleAnchor(e.currentTarget)}>
+              <OpacityIcon sx={{ fontSize: 18 }} />
+            </DockButton>
+          </>
+        )}
       </Box>
       <Popover
         open={Boolean(styleAnchor)}
