@@ -7,14 +7,14 @@
 import { timingSafeEqual } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
-import { feedbackMarkdown, isPublicationLabel, validateNewComment, validateVerdict } from '../shared/feedback';
+import { feedbackMarkdown, isReviewId, validateNewComment, validateVerdict } from '../shared/feedback';
 import { LIMITS } from '../shared/limits';
 import type { ServerEvent } from '../shared/types';
-import type { PublicationIndex } from './publications';
+import type { ReviewRegistry } from './reviews';
 import { type FeedbackStore, StoreError } from './store';
 
 export interface AppDeps {
-  index: PublicationIndex;
+  registry: ReviewRegistry;
   store: FeedbackStore;
   hostDir: string | null;
   hostOrigin: string;
@@ -105,8 +105,7 @@ export function checkApiRequest(req: Request, hostOrigin: string, csrfToken: str
 }
 
 export function createFetchHandler(deps: AppDeps): (req: Request) => Promise<Response> {
-  const { index, store, events } = deps;
-  const openCount = (p: string, w: string) => store.openCount(p, w);
+  const { registry, store, events } = deps;
   let inFlight = 0;
 
   const serveHost = (pathname: string): Response => {
@@ -132,17 +131,6 @@ export function createFetchHandler(deps: AppDeps): (req: Request) => Promise<Res
     }
     headers['Cache-Control'] = rel.startsWith('assets/') ? 'public, max-age=31536000, immutable' : 'no-cache';
     return new Response(Bun.file(file), { headers });
-  };
-
-  const resolveIds = (label: string, storyId: string, boardKeyHint?: string) => {
-    if (index.summaries().some((x) => x.label === label)) return index.resolveStory(label, storyId);
-    // Expired publication (e.g. a draft saved after expiry): fall back to the
-    // last-seen worktree and the captured board key, scoped to its project.
-    const seen = store.lookupPublication(label);
-    if (seen && boardKeyHint?.startsWith(`${seen.project}:`)) {
-      return { project: seen.project, worktreeKey: seen.worktreeKey, boardKey: boardKeyHint };
-    }
-    return null;
   };
 
   const sse = (): Response => {
@@ -188,27 +176,30 @@ export function createFetchHandler(deps: AppDeps): (req: Request) => Promise<Res
     if (denied) return denied;
     const p = url.pathname;
     if (req.method === 'GET' && p === '/api/events') return sse();
-    if (req.method === 'GET' && p === '/api/publications') return json({ publications: index.list(openCount) });
-    const pubMatch = /^\/api\/publications\/([a-z0-9-]{1,80})$/.exec(p);
-    if (req.method === 'GET' && pubMatch) {
-      const detail = index.get(pubMatch[1]!, openCount);
-      return detail ? json({ publication: detail }) : err(404, 'not_found', 'publication not found');
+    if (req.method === 'GET' && p === '/api/reviews') {
+      return json({ reviews: registry.list(url.searchParams.get('all') === '1') });
+    }
+    const reviewMatch = /^\/api\/reviews\/([a-z0-9-]{1,63})$/.exec(p);
+    if (req.method === 'GET' && reviewMatch) {
+      const detail = registry.detail(reviewMatch[1]!);
+      return detail ? json({ review: detail }) : err(404, 'not_found', 'review not found');
+    }
+    const hideMatch = /^\/api\/reviews\/([a-z0-9-]{1,63})\/hidden$/.exec(p);
+    if (req.method === 'PUT' && hideMatch) {
+      const body = await readJsonBody(req);
+      if (body instanceof Response) return body;
+      const hidden = (body as { hidden?: unknown }).hidden;
+      if (typeof hidden !== 'boolean') return err(400, 'invalid', 'hidden must be a boolean');
+      return registry.setHidden(hideMatch[1]!, hidden) ? json({ ok: true }) : err(404, 'not_found', 'review not found');
     }
     if (req.method === 'GET' && (p === '/api/feedback' || p === '/api/feedback.md')) {
-      const label = url.searchParams.get('pub');
-      if (!isPublicationLabel(label)) return err(400, 'invalid', 'pub is required');
-      const detail = index.get(label, openCount);
-      const owner = detail ?? store.lookupPublication(label);
-      if (!owner) return err(404, 'not_found', 'publication not found');
+      const review = url.searchParams.get('review');
+      if (!isReviewId(review) || !registry.isKnown(review)) return err(404, 'not_found', 'review not found');
       const board = url.searchParams.get('board') ?? undefined;
-      const view = store.feedback(owner.project, owner.worktreeKey, {
-        boardKey: board,
-        includeResolved: url.searchParams.get('all') === '1',
-      });
+      const view = store.feedback(review, { boardKey: board, includeResolved: url.searchParams.get('all') === '1' });
       if (p === '/api/feedback.md') {
-        const questions: Record<string, string> = {};
-        for (const [k, v] of url.searchParams) if (k.startsWith('q.')) questions[k.slice(2)] = v.slice(0, 4096);
-        return new Response(feedbackMarkdown(view, detail?.boards ?? [], { questions, boardKey: board }), {
+        const detail = registry.detail(review);
+        return new Response(feedbackMarkdown(view, detail?.boards ?? [], { boardKey: board }), {
           headers: { 'Content-Type': 'text/markdown; charset=utf-8', 'Cache-Control': 'no-store' },
         });
       }
@@ -219,11 +210,14 @@ export function createFetchHandler(deps: AppDeps): (req: Request) => Promise<Res
       if (body instanceof Response) return body;
       const v = validateNewComment(body);
       if (typeof v === 'string') return err(400, 'invalid', v);
-      const ids = resolveIds(v.publication, v.storyId, v.context.boardKey);
-      if (!ids) return err(404, 'not_found', 'story not found in publication');
+      if (!registry.isKnown(v.review)) return err(404, 'not_found', 'review not found');
+      // The board comes from the review's last good resolution; a draft saved
+      // after the file disappeared keeps its captured board.
+      const boardKey = registry.boardOf(v.review, v.storyId) ?? v.context.boardKey;
       try {
         const comment = store.addComment({
-          ...ids,
+          review: v.review,
+          boardKey,
           storyId: v.storyId,
           buildId: v.buildId,
           body: v.body,
@@ -231,7 +225,7 @@ export function createFetchHandler(deps: AppDeps): (req: Request) => Promise<Res
           target: v.target,
           author: 'reviewer',
         });
-        events.emit({ type: 'feedback-changed', project: ids.project, worktreeKey: ids.worktreeKey });
+        events.emit({ type: 'feedback-changed', review: v.review });
         return json({ comment }, 201);
       } catch (e) {
         if (e instanceof StoreError) return err(e.code === 'limit' ? 413 : 400, e.code, e.message);
@@ -243,10 +237,10 @@ export function createFetchHandler(deps: AppDeps): (req: Request) => Promise<Res
       if (body instanceof Response) return body;
       const v = validateVerdict(body);
       if (typeof v === 'string') return err(400, 'invalid', v);
-      const ids = index.resolveStory(v.publication, v.storyId);
-      if (!ids) return err(404, 'not_found', 'story not found in publication');
-      store.setVerdict({ ...ids, storyId: v.storyId, value: v.value, actor: 'reviewer' });
-      events.emit({ type: 'feedback-changed', project: ids.project, worktreeKey: ids.worktreeKey });
+      const boardKey = registry.boardOf(v.review, v.storyId);
+      if (!boardKey) return err(404, 'not_found', 'story not found in review');
+      store.setVerdict({ review: v.review, boardKey, storyId: v.storyId, value: v.value, actor: 'reviewer' });
+      events.emit({ type: 'feedback-changed', review: v.review });
       return json({ ok: true });
     }
     if (/^\/api\/comments\/[^/]+\/(resolve|status)$/.test(p)) {

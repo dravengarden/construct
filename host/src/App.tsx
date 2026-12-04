@@ -21,8 +21,8 @@ import type {
   FeedbackView,
   KeyboardLayout,
   ManifestDevice,
-  Publication,
-  PublicationDetail,
+  ReviewDetail,
+  ReviewSummary,
   Shell,
   VerdictValue,
 } from '../../shared/types';
@@ -33,17 +33,26 @@ import { FALLBACK_DEVICES, geometryFor, KNOWN_LIMITS, resolveDevice } from './de
 import { defaultLayout, LAYOUTS, requestedHeight } from './keyboard';
 import { ListPicker } from './ListPicker';
 import { BoardsPanel, type CommentDraft, CommentsPanel, loadDraft, saveDraft } from './Panels';
+import { agentPrompt, ReviewStateBanner, ReviewStatePanel } from './ReviewState';
 import { tokens } from './tokens';
 import { parseView, serializeView, standaloneUrl, storyFrameUrl, type ViewState } from './viewState';
 import { Widget, type WidgetHandle, type WidgetItem, widgetItems } from './Widget';
 
-type Picker = null | 'pub' | 'device' | 'shell' | 'keyboard' | 'help';
+type Picker = null | 'rv' | 'device' | 'shell' | 'keyboard' | 'help';
 
 interface StoryInfo {
   review: { question?: string; summary?: string; devices?: string[] } | null;
   argTypes: Record<string, import('../../shared/protocol').ArgTypeLite>;
   appliedArgs: Record<string, Json>;
 }
+
+const STATE_LABEL: Record<ReviewSummary['state'], string> = {
+  ok: 'ok',
+  invalid: 'file has errors',
+  missing: 'file missing',
+  unreachable: 'Storybook unreachable',
+  loading: 'loading',
+};
 
 const SHELL_LABEL: Record<Shell, string> = {
   browser: 'Browser (Safari)',
@@ -58,7 +67,7 @@ function leaderLabel(raw: string): string {
   return [c.ctrl && 'Ctrl', c.alt && 'Alt', c.shift && 'Shift', c.meta && 'Cmd', key].filter(Boolean).join('+');
 }
 
-function timeAgo(iso: string): string {
+function _timeAgo(iso: string): string {
   const t = Date.parse(iso);
   if (!Number.isFinite(t)) return '';
   const s = Math.max(0, (Date.now() - t) / 1000);
@@ -77,7 +86,7 @@ function isTypingTarget(el: EventTarget | null): boolean {
 const HINTS: Array<[string, string]> = [
   ['] [', 'variant'],
   ['} {', 'board'],
-  ['w', 'publication'],
+  ['w', 'review'],
   ['d r', 'device · rotate'],
   ['e', 'shell'],
   ['v V', 'keyboard'],
@@ -91,7 +100,7 @@ const HINTS: Array<[string, string]> = [
 const HELP: Array<[string, string]> = [
   ['] / [', 'Next / previous variant'],
   ['} / {', 'Next / previous board'],
-  ['w', 'Publication picker (j/k, l/Enter, Esc, /)'],
+  ['w', 'Review picker (j/k, l/Enter, Esc, /)'],
   ['d · r · 1–9', 'Device picker · rotate · board devices'],
   ['e', 'Shell picker'],
   ['v / V', 'Keyboard toggle / settings'],
@@ -106,8 +115,8 @@ const HELP: Array<[string, string]> = [
 
 export function App() {
   const [view, setView] = useState<ViewState>(() => parseView(location.search));
-  const [pubs, setPubs] = useState<Publication[]>([]);
-  const [pub, setPub] = useState<PublicationDetail | null>(null);
+  const [reviews, setReviews] = useState<ReviewSummary[]>([]);
+  const [rv, setRv] = useState<ReviewDetail | null>(null);
   const [feedback, setFeedback] = useState<FeedbackView | null>(null);
   const [frameNonce, setFrameNonce] = useState(0);
   const [picker, setPicker] = useState<Picker>(null);
@@ -164,14 +173,14 @@ export function App() {
     history.replaceState(null, '', serializeView(view));
   }, [view]);
 
-  const devices: ManifestDevice[] = pub?.devices.length ? pub.devices : FALLBACK_DEVICES;
+  const devices: ManifestDevice[] = rv?.devices.length ? rv.devices : FALLBACK_DEVICES;
   const device = resolveDevice(view.device, devices) ?? devices.find((d) => d.kind === 'desktop') ?? devices[0]!;
   const geometry = geometryFor(device, view.orientation, view.shell);
-  const board: Board | null = pub?.boards.find((b) => b.key === view.board) ?? null;
+  const board: Board | null = rv?.boards.find((b) => b.key === view.board) ?? null;
   const storyId = board?.stories.some((s) => s.id === view.story) ? view.story : (board?.stories[0]?.id ?? null);
   const variantIndex = board && storyId ? board.stories.findIndex((s) => s.id === storyId) : -1;
-  const reviewMode = Boolean(pub?.bridge);
-  const frameUrl = pub && storyId ? storyFrameUrl(pub.url, storyId, view, reviewMode) : null;
+  const reviewMode = Boolean(rv?.bridge);
+  const frameUrl = rv?.storybook && storyId ? storyFrameUrl(rv.storybook, storyId, view, reviewMode) : null;
   const frameKey = `${frameUrl ?? ''}#${frameNonce}`;
 
   const layout = kbLayout ?? defaultLayout(device);
@@ -187,20 +196,20 @@ export function App() {
   );
 
   // ---- Data loading -------------------------------------------------------
-  const refreshPubs = useCallback(() => {
-    api.publications().then(setPubs, (e: Error) => notify(`Publications: ${e.message}`, 'error'));
+  const refreshReviews = useCallback(() => {
+    api.reviews().then(setReviews, (e: Error) => notify(`Reviews: ${e.message}`, 'error'));
   }, [notify]);
 
-  const loadPub = useCallback(
-    async (label: string) => {
+  const loadReview = useCallback(
+    async (id: string) => {
       try {
-        const detail = await api.publication(label);
+        const detail = await api.review(id);
         // Keep the same object when nothing changed so dependents stay stable.
-        setPub((prev) => (prev && JSON.stringify(prev) === JSON.stringify(detail) ? prev : detail));
+        setRv((prev) => (prev && JSON.stringify(prev) === JSON.stringify(detail) ? prev : detail));
         return detail;
       } catch (e) {
-        notify(`Publication ${label}: ${(e as Error).message}`, 'error');
-        setPub(null);
+        notify(`Review ${id}: ${(e as Error).message}`, 'error');
+        setRv(null);
         return null;
       }
     },
@@ -211,67 +220,82 @@ export function App() {
     api.feedback(label).then(setFeedback, () => setFeedback(null));
   }, []);
 
-  useEffect(refreshPubs, [refreshPubs]);
+  useEffect(refreshReviews, [refreshReviews]);
 
   useEffect(() => {
-    if (!view.pub) {
-      setPub(null);
+    if (!view.review) {
+      setRv(null);
       setFeedback(null);
-      setPicker('pub');
+      setPicker('rv');
       return;
     }
-    void loadPub(view.pub);
-    loadFeedback(view.pub);
-  }, [view.pub, loadPub, loadFeedback]);
+    void loadReview(view.review);
+    loadFeedback(view.review);
+  }, [view.review, loadReview, loadFeedback]);
 
   // Default board/variant when the publication loads or the board disappears.
   useEffect(() => {
-    if (!pub) return;
+    if (!rv) return;
     if (!board) {
-      const first = pub.boards.find((b) => b.draft) ?? pub.boards[0];
+      const first = rv.boards.find((b) => b.draft) ?? rv.boards[0];
       if (first) patchView({ board: first.key, story: first.stories[0]?.id ?? null });
     } else if (storyId !== view.story) {
       patchView({ story: storyId });
     }
-  }, [pub, board, storyId, view.story, patchView]);
+  }, [rv, board, storyId, view.story, patchView]);
 
   // Server events: publication-changed reloads in place; feedback-changed refetches.
   const viewRef = useRef(view);
   viewRef.current = view;
-  const pubRef = useRef(pub);
-  pubRef.current = pub;
+  const rvRef = useRef(rv);
+  rvRef.current = rv;
   useEffect(() => {
-    const reloadInPlace = (label: string, onlyIfChanged: boolean) => {
-      const before = pubRef.current?.buildId ?? null;
-      void loadPub(label).then((d) => {
-        if (!d || (onlyIfChanged && d.buildId === before)) return;
-        setFrameNonce((n) => n + 1);
-        notify('Publication updated — reloaded in place');
+    // Reload the frame only when the rendered bytes changed (new build or URL).
+    const refreshCurrent = (id: string) => {
+      const before = rvRef.current;
+      void loadReview(id).then((d) => {
+        if (!d || !before) return;
+        if (d.buildId !== before.buildId || d.storybook !== before.storybook) {
+          setFrameNonce((n) => n + 1);
+          notify('Storybook updated — reloaded in place');
+        }
       });
     };
     return subscribeEvents(
       (e) => {
-        if (e.type === 'publication-changed') {
-          refreshPubs();
-          const label = viewRef.current.pub;
-          if (label && e.labels.includes(label)) reloadInPlace(label, false);
+        if (e.type === 'review-changed') {
+          refreshReviews();
+          const id = viewRef.current.review;
+          if (id && e.ids.includes(id)) refreshCurrent(id);
         } else if (e.type === 'feedback-changed') {
-          const p = pubRef.current;
-          if (p && p.project === e.project && p.worktreeKey === e.worktreeKey) loadFeedback(p.label);
-          refreshPubs();
+          if (rvRef.current?.id === e.review) loadFeedback(e.review);
+          refreshReviews();
+        } else if (e.type === 'navigate') {
+          // An agent ran `storybook-review open`: switch this Host to it.
+          const t = e.target;
+          setView((v) => ({
+            ...v,
+            review: t.review,
+            board: t.board ?? (t.review === v.review ? v.board : null),
+            story: t.story ?? (t.board ? null : t.review === v.review ? v.story : null),
+            device: t.device ?? v.device,
+            orientation: t.o ? (t.o === 'l' ? 'landscape' : 'portrait') : v.orientation,
+            shell: t.shell ?? v.shell,
+          }));
+          notify(`Opened by agent: ${t.review}`);
+          window.focus();
         }
       },
       () => {
         // (Re)connected: resync anything an outage may have hidden.
-        const label = viewRef.current.pub;
-        const p = pubRef.current;
-        if (!label || !p || p.label !== label) return;
-        refreshPubs();
-        loadFeedback(label);
-        reloadInPlace(label, true);
+        const id = viewRef.current.review;
+        refreshReviews();
+        if (!id || rvRef.current?.id !== id) return;
+        loadFeedback(id);
+        refreshCurrent(id);
       },
     );
-  }, [refreshPubs, loadPub, loadFeedback, notify]);
+  }, [refreshReviews, loadReview, loadFeedback, notify]);
 
   // ---- Bridge -------------------------------------------------------------
   const sendKeyboard = useCallback(
@@ -295,9 +319,9 @@ export function App() {
         setBridgeMissing(false);
         setReadyBuildId(m.buildId);
         setLeader(m.leader);
-        if (pub && m.buildId && pub.buildId && m.buildId !== pub.buildId) void loadPub(pub.label);
+        if (rv && m.buildId && rv.buildId && m.buildId !== rv.buildId) void loadReview(rv.id);
         // Replay settings (per publication) and args (per story).
-        const settings = pub ? desiredSettings.current[pub.label] : undefined;
+        const settings = rv ? desiredSettings.current[rv.id] : undefined;
         if (settings && Object.keys(settings).length) bridge.send({ type: 'runtime-settings', patch: settings });
         const args = storyId ? desiredArgs.current[storyId] : undefined;
         if (args && Object.keys(args).length) bridge.send({ type: 'args', patch: args });
@@ -348,15 +372,15 @@ export function App() {
     setAppliedOverlap(0);
     // A pick outstanding on the old channel can never complete.
     setDraft((d) => (d?.pickId ? { ...d, pickId: null } : d));
-    if (!pub || !frameUrl) return;
+    if (!rv || !frameUrl) return;
     if (!reviewMode) {
       setBridgeMissing(true);
       return;
     }
-    bridge.connect(new URL(pub.url).origin);
+    bridge.connect(new URL(rv.storybook!).origin);
     if (missingTimer.current) clearTimeout(missingTimer.current);
     missingTimer.current = setTimeout(() => setBridgeMissing(true), 8000);
-  }, [bridge, pub, frameUrl, reviewMode]);
+  }, [bridge, rv, frameUrl, reviewMode]);
 
   useEffect(() => () => bridge.disconnect(), [bridge]);
 
@@ -377,11 +401,11 @@ export function App() {
 
   const setSetting = useCallback(
     (key: string, value: Json) => {
-      if (!pub) return;
-      desiredSettings.current[pub.label] = { ...(desiredSettings.current[pub.label] ?? {}), [key]: value };
+      if (!rv) return;
+      desiredSettings.current[rv.id] = { ...(desiredSettings.current[rv.id] ?? {}), [key]: value };
       bridge.send({ type: 'runtime-settings', patch: { [key]: value } });
     },
-    [bridge, pub],
+    [bridge, rv],
   );
 
   const setArg = useCallback(
@@ -408,10 +432,10 @@ export function App() {
   );
 
   const captureContext = useCallback(() => {
-    if (!pub || !board || !storyId) return null;
+    if (!rv || !board || !storyId) return null;
     return {
-      publication: pub.label,
-      buildId: readyBuildId ?? pub.buildId,
+      review: rv.id,
+      buildId: readyBuildId ?? rv.buildId,
       boardKey: board.key,
       storyId,
       variantName: board.stories.find((s) => s.id === storyId)?.name ?? null,
@@ -422,7 +446,7 @@ export function App() {
       args: storyInfo?.appliedArgs ?? {},
       settings: runtime.applied,
     };
-  }, [pub, board, storyId, readyBuildId, device.id, view, layout, kbHeight, kbVisible, storyInfo, runtime.applied]);
+  }, [rv, board, storyId, readyBuildId, device.id, view, layout, kbHeight, kbVisible, storyInfo, runtime.applied]);
 
   const startComment = useCallback(
     (pin: boolean) => {
@@ -451,7 +475,7 @@ export function App() {
     setSaveError(null);
     try {
       await api.addComment({
-        publication: draft.context.publication,
+        review: draft.context.review,
         storyId: draft.context.storyId,
         buildId: draft.context.buildId,
         body: draft.body,
@@ -460,7 +484,7 @@ export function App() {
       });
       setDraft(null);
       setComposerOpen(false);
-      if (pub) loadFeedback(pub.label);
+      if (rv) loadFeedback(rv.id);
       notify('Comment saved', 'success');
       rootRef.current?.focus();
     } catch (e) {
@@ -468,20 +492,20 @@ export function App() {
     } finally {
       setSaving(false);
     }
-  }, [draft, pub, loadFeedback, notify]);
+  }, [draft, rv, loadFeedback, notify]);
 
   const verdict = useCallback(
     async (sid: string, value: VerdictValue) => {
-      if (!pub || !board) return;
+      if (!rv || !board) return;
       const current = feedback?.verdicts.find((v) => v.boardKey === board.key && v.storyId === sid)?.value;
       try {
-        await api.setVerdict({ publication: pub.label, storyId: sid, value: current === value ? null : value });
-        loadFeedback(pub.label);
+        await api.setVerdict({ review: rv.id, storyId: sid, value: current === value ? null : value });
+        loadFeedback(rv.id);
       } catch (e) {
         notify((e as Error).message, 'error');
       }
     },
-    [pub, board, feedback, loadFeedback, notify],
+    [rv, board, feedback, loadFeedback, notify],
   );
 
   const copy = useCallback(
@@ -502,9 +526,9 @@ export function App() {
     if (next) patchView({ story: next.id });
   };
   const moveBoard = (d: number) => {
-    if (!pub?.boards.length) return;
-    const i = pub.boards.findIndex((b) => b.key === board?.key);
-    const next = pub.boards[(i + d + pub.boards.length) % pub.boards.length]!;
+    if (!rv?.boards.length) return;
+    const i = rv.boards.findIndex((b) => b.key === board?.key);
+    const next = rv.boards[(i + d + rv.boards.length) % rv.boards.length]!;
     patchView({ board: next.key, story: next.stories[0]?.id ?? null });
   };
 
@@ -537,7 +561,7 @@ export function App() {
         moveBoard(-1);
         break;
       case 'w':
-        setPicker('pub');
+        setPicker('rv');
         break;
       case 'd':
         setPicker('device');
@@ -574,15 +598,15 @@ export function App() {
         if (storyId) void verdict(storyId, 'down');
         break;
       case 'x':
-        if (pub && board) {
-          void api.feedbackMarkdown(pub.label, board.key, storyInfo?.review?.question).then(
+        if (rv && board) {
+          void api.feedbackMarkdown(rv.id, board.key).then(
             (md) => copy(md, 'feedback Markdown'),
             (err: Error) => notify(err.message, 'error'),
           );
         }
         break;
       case 'u':
-        if (pub && storyId) void copy(standaloneUrl(pub.url, storyId), 'standalone URL');
+        if (rv?.storybook && storyId) void copy(standaloneUrl(rv.storybook, storyId), 'standalone URL');
         break;
       case 'R':
         reload();
@@ -629,18 +653,28 @@ export function App() {
   }, [picker]);
 
   // ---- Picker items -------------------------------------------------------
-  const pubItems = useMemo(
+  const reviewItems = useMemo(
     () =>
-      pubs.map((p) => ({
-        id: p.label,
-        label: `${p.branch || p.label} @ ${p.head.slice(0, 8)}${p.dirty ? ' (dirty)' : ''}`,
-        detail: `built ${timeAgo(p.builtAt)} · ${p.draftBoardCount} draft / ${p.boardCount} boards${p.bridge ? '' : ' · no bridge'}`,
-        group: `${p.project} · ${p.worktreeKey.split('/').slice(-2).join('/')}`,
-        badge: p.openComments ? (
-          <Chip size="small" color="warning" label={p.openComments} sx={{ height: 18 }} />
-        ) : undefined,
+      reviews.map((r) => ({
+        id: r.id,
+        label: r.title,
+        detail: `${r.state === 'ok' ? '' : `${STATE_LABEL[r.state]} · `}${r.boardCount} boards${r.bridge || r.state !== 'ok' ? '' : ' · no bridge'} · ${r.path}`,
+        group: r.state === 'ok' ? 'Reviews' : 'Needs attention',
+        badge: (
+          <Box sx={{ display: 'flex', gap: 0.5 }}>
+            {r.state !== 'ok' && (
+              <Chip
+                size="small"
+                color={r.state === 'missing' ? 'default' : 'error'}
+                label={STATE_LABEL[r.state]}
+                sx={{ height: 18 }}
+              />
+            )}
+            {r.openComments ? <Chip size="small" color="warning" label={r.openComments} sx={{ height: 18 }} /> : null}
+          </Box>
+        ),
       })),
-    [pubs],
+    [reviews],
   );
   const deviceItems = useMemo(
     () => [
@@ -661,14 +695,33 @@ export function App() {
     return m;
   }, [feedback]);
 
+  const stateActions = rv
+    ? {
+        review: rv,
+        onCopyPrompt: () => void copy(agentPrompt(rv), 'note for the agent'),
+        onExport: () =>
+          void api.feedbackMarkdown(rv.id).then(
+            (md) => copy(md, 'open comments'),
+            (err: Error) => notify(err.message, 'error'),
+          ),
+        onHide: () =>
+          void api.setHidden(rv.id, true).then(() => {
+            patchView({ review: null, board: null, story: null });
+            refreshReviews();
+          }),
+      }
+    : null;
+  const stateBanner =
+    stateActions && rv && rv.state !== 'ok' && rv.boards.length > 0 ? <ReviewStateBanner {...stateActions} /> : null;
   const banner =
-    pub && (!pub.bridge || bridgeMissing) ? (
+    stateBanner ??
+    (rv && rv.state === 'ok' && (!rv.bridge || bridgeMissing) ? (
       <Alert severity="warning" sx={{ position: 'absolute', top: 12, left: 12, right: 12, zIndex: 10, py: 0 }}>
-        {pub.bridge
+        {rv.bridge
           ? 'The story did not answer the review handshake; showing it in plain mode (no shims, controls, or pins).'
-          : 'This publication has no review bridge (plain mode: no shims, controls, or pins). Republish with the current addon.'}
+          : 'This Storybook has no review bridge (plain mode: no shims, controls, or pins). Rebuild it with the current addon.'}
       </Alert>
-    ) : null;
+    ) : null);
 
   const [customOpen, setCustomOpen] = useState(false);
 
@@ -715,15 +768,17 @@ export function App() {
           fontSize: 12,
         }}
       >
-        <Button size="small" onClick={() => setPicker('pub')} sx={{ textTransform: 'none', minWidth: 0 }}>
-          {pub ? (
+        <Button size="small" onClick={() => setPicker('rv')} sx={{ textTransform: 'none', minWidth: 0 }}>
+          {rv ? (
             <span>
-              <b>{pub.project}</b> · {pub.branch} ·{' '}
-              {(readyBuildId && readyBuildId !== pub.buildId ? '⟳ ' : '') + pub.head.slice(0, 8)}
-              {pub.dirty ? '*' : ''} · built {timeAgo(pub.builtAt)}
+              <b>{rv.title}</b>
+              {rv.state !== 'ok' ? ` · ${STATE_LABEL[rv.state]}` : ''}
+              {rv.buildId
+                ? ` · ${(readyBuildId && readyBuildId !== rv.buildId ? '⟳ ' : '') + rv.buildId.slice(-10)}`
+                : ''}
             </span>
           ) : (
-            'Choose publication (w)'
+            'Choose a review (w)'
           )}
         </Button>
         <Typography sx={{ color: tokens.textMuted }}>│</Typography>
@@ -771,32 +826,36 @@ export function App() {
       {/* Main */}
       <Box sx={{ flex: 1, display: 'flex', minHeight: 0 }}>
         <BoardsPanel
-          boards={pub?.boards ?? []}
+          boards={rv?.boards ?? []}
           boardKey={board?.key ?? null}
           openByBoard={openByBoard}
           onPick={(b) => patchView({ board: b.key, story: b.stories[0]?.id ?? null })}
         />
-        <DeviceStage
-          frameUrl={frameUrl}
-          frameKey={frameKey}
-          device={device}
-          geometry={geometry}
-          landscape={view.orientation === 'landscape'}
-          shell={view.shell}
-          scale={scale}
-          keyboard={{
-            visible: kbVisible,
-            layout,
-            height: kbHeight,
-            accessory: kbAccessoryOn,
-            applied: kbVisible ? appliedOverlap : 0,
-          }}
-          dark={scheme === 'dark'}
-          iframeRef={iframeRef}
-          onFrameLoad={onFrameLoad}
-          banner={banner}
-          inert={frameInert}
-        />
+        {stateActions && rv && rv.state !== 'ok' && rv.state !== 'loading' && rv.boards.length === 0 ? (
+          <ReviewStatePanel {...stateActions} />
+        ) : (
+          <DeviceStage
+            frameUrl={frameUrl}
+            frameKey={frameKey}
+            device={device}
+            geometry={geometry}
+            landscape={view.orientation === 'landscape'}
+            shell={view.shell}
+            scale={scale}
+            keyboard={{
+              visible: kbVisible,
+              layout,
+              height: kbHeight,
+              accessory: kbAccessoryOn,
+              applied: kbVisible ? appliedOverlap : 0,
+            }}
+            dark={scheme === 'dark'}
+            iframeRef={iframeRef}
+            onFrameLoad={onFrameLoad}
+            banner={banner}
+            inert={frameInert}
+          />
+        )}
         <CommentsPanel
           board={board}
           storyId={storyId}
@@ -863,14 +922,14 @@ export function App() {
       />
 
       <ListPicker
-        open={picker === 'pub'}
-        title="Publication"
-        items={pubItems}
-        selectedId={view.pub}
+        open={picker === 'rv'}
+        title="Review"
+        items={reviewItems}
+        selectedId={view.review}
         onClose={() => setPicker(null)}
         onChoose={(id) => {
           setPicker(null);
-          if (id !== view.pub) patchView({ pub: id, board: null, story: null });
+          if (id !== view.review) patchView({ review: id, board: null, story: null });
         }}
       />
       <ListPicker

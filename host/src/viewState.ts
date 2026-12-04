@@ -1,7 +1,7 @@
 import type { KeyboardMode, Orientation, Shell } from '../../shared/types';
 
 export interface ViewState {
-  pub: string | null;
+  review: string | null;
   board: string | null;
   story: string | null;
   device: string;
@@ -11,7 +11,7 @@ export interface ViewState {
 }
 
 export const DEFAULT_VIEW: ViewState = {
-  pub: null,
+  review: null,
   board: null,
   story: null,
   device: 'desktop-1512',
@@ -32,7 +32,7 @@ export function parseView(search: string): ViewState {
   const shell = q.get('shell') as Shell | null;
   const kb = q.get('kb') as KeyboardMode | null;
   return {
-    pub: str('pub', /^storybook-[a-z0-9-]{1,63}$/),
+    review: str('review', /^[a-z0-9][a-z0-9-]{0,62}$/),
     board: str('board', /^[^\0]{1,1024}$/),
     story: str('story', /^[a-z0-9-]{1,512}$/),
     device: str('device', /^[A-Za-z0-9:._-]{1,64}$/) ?? DEFAULT_VIEW.device,
@@ -44,7 +44,7 @@ export function parseView(search: string): ViewState {
 
 export function serializeView(v: ViewState): string {
   const q = new URLSearchParams();
-  if (v.pub) q.set('pub', v.pub);
+  if (v.review) q.set('review', v.review);
   if (v.board) q.set('board', v.board);
   if (v.story) q.set('story', v.story);
   q.set('device', v.device);
@@ -58,16 +58,16 @@ export function viewSpec(v: Pick<ViewState, 'device' | 'orientation' | 'shell'>)
   return ['1', v.device, v.orientation === 'landscape' ? 'l' : 'p', v.shell].join('~');
 }
 
-export function storyFrameUrl(pubUrl: string, storyId: string, v: ViewState, review: boolean): string {
-  const u = new URL('/iframe.html', pubUrl);
+export function storyFrameUrl(storybookUrl: string, storyId: string, v: ViewState, review: boolean): string {
+  const u = new URL('/iframe.html', storybookUrl);
   u.searchParams.set('id', storyId);
   u.searchParams.set('viewMode', 'story');
   if (review) u.searchParams.set('sbr', viewSpec(v));
   return u.toString();
 }
 
-export function standaloneUrl(pubUrl: string, storyId: string): string {
-  const u = new URL('/iframe.html', pubUrl);
+export function standaloneUrl(storybookUrl: string, storyId: string): string {
+  const u = new URL('/iframe.html', storybookUrl);
   u.searchParams.set('id', storyId);
   u.searchParams.set('viewMode', 'story');
   return u.toString();

@@ -71,6 +71,8 @@ stdenvNoCC.mkDerivation {
     mkdir -p $out/bin $out/share/storybook-review
     cp dist/storybook-review $out/bin/storybook-review
     cp -R host/dist $out/share/storybook-review/host
+    cp schema/review.schema.json $out/share/storybook-review/review.schema.json
+    cp -R skills $out/share/storybook-review/skills
   '';
   # The CLI runs inside arbitrary repositories: never autoload their
   # bunfig.toml / .env / tsconfig / package.json (flags above).

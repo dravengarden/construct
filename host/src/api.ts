@@ -2,8 +2,8 @@ import type {
   FeedbackComment,
   FeedbackView,
   NewCommentRequest,
-  Publication,
-  PublicationDetail,
+  ReviewDetail,
+  ReviewSummary,
   ServerEvent,
   VerdictRequest,
 } from '../../shared/types';
@@ -33,18 +33,22 @@ async function call<T>(path: string, init: RequestInit = {}): Promise<T> {
 }
 
 export const api = {
-  publications: () => call<{ publications: Publication[] }>('/api/publications').then((r) => r.publications),
-  publication: (label: string) =>
-    call<{ publication: PublicationDetail }>(`/api/publications/${encodeURIComponent(label)}`).then(
-      (r) => r.publication,
-    ),
-  feedback: (label: string, all = false) =>
-    call<{ feedback: FeedbackView }>(`/api/feedback?pub=${encodeURIComponent(label)}${all ? '&all=1' : ''}`).then(
+  reviews: (all = false) =>
+    call<{ reviews: ReviewSummary[] }>(`/api/reviews${all ? '?all=1' : ''}`).then((r) => r.reviews),
+  review: (id: string) =>
+    call<{ review: ReviewDetail }>(`/api/reviews/${encodeURIComponent(id)}`).then((r) => r.review),
+  setHidden: (id: string, hidden: boolean) =>
+    call<{ ok: true }>(`/api/reviews/${encodeURIComponent(id)}/hidden`, {
+      method: 'PUT',
+      body: JSON.stringify({ hidden }),
+    }),
+  feedback: (id: string, all = false) =>
+    call<{ feedback: FeedbackView }>(`/api/feedback?review=${encodeURIComponent(id)}${all ? '&all=1' : ''}`).then(
       (r) => r.feedback,
     ),
-  feedbackMarkdown: (label: string, boardKey: string, question?: string) => {
-    const q = new URLSearchParams({ pub: label, board: boardKey });
-    if (question) q.set(`q.${boardKey}`, question);
+  feedbackMarkdown: (id: string, boardKey?: string) => {
+    const q = new URLSearchParams({ review: id });
+    if (boardKey) q.set('board', boardKey);
     return call<string>(`/api/feedback.md?${q}`);
   },
   addComment: (req: NewCommentRequest) =>

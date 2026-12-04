@@ -38,5 +38,19 @@
         "useKeyWithClickEvents": "off"
       }
     }
-  }
+  },
+  "overrides": [
+    {
+      "includes": ["shared/protocol.ts"],
+      "formatter": {
+        "enabled": false
+      },
+      "linter": {
+        "enabled": false
+      },
+      "assist": {
+        "enabled": false
+      }
+    }
+  ]
 }

@@ -17,10 +17,21 @@ import type {
 } from '../shared/types';
 
 const SCHEMA = `
+CREATE TABLE IF NOT EXISTS reviews (
+  id TEXT PRIMARY KEY,
+  path TEXT NOT NULL,
+  registered_at INTEGER NOT NULL,
+  registered_by TEXT NOT NULL,
+  unregistered_at INTEGER,
+  hidden INTEGER NOT NULL DEFAULT 0,
+  last_good_json TEXT,
+  last_read_at INTEGER,
+  missing_since INTEGER
+);
+
 CREATE TABLE IF NOT EXISTS comments (
   id TEXT PRIMARY KEY,
-  project TEXT NOT NULL,
-  worktree_key TEXT NOT NULL,
+  review_id TEXT NOT NULL,
   board_key TEXT NOT NULL,
   story_id TEXT NOT NULL,
   build_id TEXT,
@@ -30,7 +41,7 @@ CREATE TABLE IF NOT EXISTS comments (
   created_at INTEGER NOT NULL,
   author TEXT NOT NULL
 );
-CREATE INDEX IF NOT EXISTS comments_worktree ON comments(project, worktree_key, board_key);
+CREATE INDEX IF NOT EXISTS comments_review ON comments(review_id, board_key);
 CREATE TRIGGER IF NOT EXISTS comments_immutable BEFORE UPDATE ON comments
 BEGIN SELECT RAISE(ABORT, 'comments are immutable'); END;
 
@@ -47,30 +58,27 @@ CREATE TRIGGER IF NOT EXISTS comment_status_append_only BEFORE UPDATE ON comment
 BEGIN SELECT RAISE(ABORT, 'status history is append-only'); END;
 
 CREATE TABLE IF NOT EXISTS verdicts (
-  project TEXT NOT NULL,
-  worktree_key TEXT NOT NULL,
+  review_id TEXT NOT NULL,
   board_key TEXT NOT NULL,
   story_id TEXT NOT NULL,
   value TEXT NOT NULL CHECK (value IN ('up', 'down')),
   actor TEXT NOT NULL,
   updated_at INTEGER NOT NULL,
-  PRIMARY KEY (project, worktree_key, board_key, story_id)
-);
-
-CREATE TABLE IF NOT EXISTS publications_seen (
-  label TEXT PRIMARY KEY,
-  project TEXT NOT NULL,
-  worktree_key TEXT NOT NULL,
-  last_seen INTEGER NOT NULL
-);
-
-CREATE TABLE IF NOT EXISTS worktrees (
-  project TEXT NOT NULL,
-  worktree_key TEXT NOT NULL,
-  last_active INTEGER NOT NULL,
-  PRIMARY KEY (project, worktree_key)
+  PRIMARY KEY (review_id, board_key, story_id)
 );
 `;
+
+export interface ReviewRow {
+  id: string;
+  path: string;
+  registered_at: number;
+  registered_by: string;
+  unregistered_at: number | null;
+  hidden: number;
+  last_good_json: string | null;
+  last_read_at: number | null;
+  missing_since: number | null;
+}
 
 export class StoreError extends Error {
   constructor(
@@ -83,8 +91,7 @@ export class StoreError extends Error {
 
 interface CommentRow {
   id: string;
-  project: string;
-  worktree_key: string;
+  review_id: string;
   board_key: string;
   story_id: string;
   build_id: string | null;
@@ -140,57 +147,68 @@ export class FeedbackStore {
     this.db.close();
   }
 
-  /** Record active publications and refresh their worktree's last-active time. */
-  touchPublications(pubs: Array<{ label: string; project: string; worktreeKey: string }>): void {
-    const t = this.now();
-    const seen = this.db.prepare(
-      `INSERT INTO publications_seen(label, project, worktree_key, last_seen) VALUES (?, ?, ?, ?)
-       ON CONFLICT(label) DO UPDATE SET project = excluded.project, worktree_key = excluded.worktree_key, last_seen = excluded.last_seen`,
-    );
-    const wt = this.db.prepare(
-      `INSERT INTO worktrees(project, worktree_key, last_active) VALUES (?, ?, ?)
-       ON CONFLICT(project, worktree_key) DO UPDATE SET last_active = excluded.last_active`,
-    );
-    this.db.transaction(() => {
-      for (const p of pubs) {
-        seen.run(p.label, p.project, p.worktreeKey, t);
-        wt.run(p.project, p.worktreeKey, t);
-      }
-    })();
-  }
+  // ---- Review registry rows -------------------------------------------
 
-  lookupPublication(label: string): { project: string; worktreeKey: string } | null {
-    const row = this.db
-      .query<{ project: string; worktree_key: string }, [string]>(
-        'SELECT project, worktree_key FROM publications_seen WHERE label = ?',
+  upsertReview(id: string, path: string, by: string): void {
+    this.db
+      .prepare(
+        `INSERT INTO reviews(id, path, registered_at, registered_by) VALUES (?, ?, ?, ?)
+         ON CONFLICT(id) DO UPDATE SET path = excluded.path, registered_by = excluded.registered_by,
+           unregistered_at = NULL, hidden = 0, missing_since = NULL`,
       )
-      .get(label);
-    return row ? { project: row.project, worktreeKey: row.worktree_key } : null;
+      .run(id, path, this.now(), by);
   }
 
-  /** Worktrees known for a project/path, for `feedback --worktree`. */
-  worktreesForPath(worktreeKey: string): Array<{ project: string; worktreeKey: string }> {
+  unregisterReview(id: string): boolean {
+    return (
+      this.db
+        .prepare('UPDATE reviews SET unregistered_at = ? WHERE id = ? AND unregistered_at IS NULL')
+        .run(this.now(), id).changes > 0
+    );
+  }
+
+  setHidden(id: string, hidden: boolean): boolean {
+    return this.db.prepare('UPDATE reviews SET hidden = ? WHERE id = ?').run(hidden ? 1 : 0, id).changes > 0;
+  }
+
+  saveLastGood(id: string, json: string): void {
+    this.db
+      .prepare('UPDATE reviews SET last_good_json = ?, last_read_at = ?, missing_since = NULL WHERE id = ?')
+      .run(json, this.now(), id);
+  }
+
+  markRead(id: string): void {
+    this.db.prepare('UPDATE reviews SET last_read_at = ?, missing_since = NULL WHERE id = ?').run(this.now(), id);
+  }
+
+  markMissing(id: string): void {
+    this.db.prepare('UPDATE reviews SET missing_since = COALESCE(missing_since, ?) WHERE id = ?').run(this.now(), id);
+  }
+
+  reviewRows(includeUnregistered = false): ReviewRow[] {
     return this.db
-      .query<{ project: string; worktree_key: string }, [string]>(
-        'SELECT project, worktree_key FROM worktrees WHERE worktree_key = ? ORDER BY last_active DESC',
+      .query<ReviewRow, []>(
+        `SELECT * FROM reviews ${includeUnregistered ? '' : 'WHERE unregistered_at IS NULL'} ORDER BY registered_at DESC`,
       )
-      .all(worktreeKey)
-      .map((r) => ({ project: r.project, worktreeKey: r.worktree_key }));
+      .all();
   }
 
-  openCount(project: string, worktreeKey: string): number {
+  reviewRow(id: string): ReviewRow | null {
+    return this.db.query<ReviewRow, [string]>('SELECT * FROM reviews WHERE id = ?').get(id) ?? null;
+  }
+
+  openCount(review: string): number {
     const row = this.db
-      .query<{ n: number }, [string, string]>(
+      .query<{ n: number }, [string]>(
         `SELECT COUNT(*) AS n FROM comments c ${LATEST_STATUS}
-         WHERE c.project = ? AND c.worktree_key = ? AND COALESCE(s.status, 'open') = 'open'`,
+         WHERE c.review_id = ? AND COALESCE(s.status, 'open') = 'open'`,
       )
-      .get(project, worktreeKey);
+      .get(review);
     return row?.n ?? 0;
   }
 
   addComment(input: {
-    project: string;
-    worktreeKey: string;
+    review: string;
     boardKey: string;
     storyId: string;
     buildId: string | null;
@@ -211,29 +229,15 @@ export class FeedbackStore {
     this.db.transaction(() => {
       const n =
         this.db
-          .query<{ n: number }, [string, string]>(
-            'SELECT COUNT(*) AS n FROM comments WHERE project = ? AND worktree_key = ?',
-          )
-          .get(input.project, input.worktreeKey)?.n ?? 0;
-      if (n >= LIMITS.commentsPerWorktree) throw new StoreError('limit', 'worktree comment limit (5000) reached');
+          .query<{ n: number }, [string]>('SELECT COUNT(*) AS n FROM comments WHERE review_id = ?')
+          .get(input.review)?.n ?? 0;
+      if (n >= LIMITS.commentsPerReview) throw new StoreError('limit', 'review comment limit (5000) reached');
       this.db
         .prepare(
-          `INSERT INTO comments(id, project, worktree_key, board_key, story_id, build_id, body, context_json, target_json, created_at, author)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+          `INSERT INTO comments(id, review_id, board_key, story_id, build_id, body, context_json, target_json, created_at, author)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
         )
-        .run(
-          id,
-          input.project,
-          input.worktreeKey,
-          input.boardKey,
-          input.storyId,
-          input.buildId,
-          body,
-          ctx,
-          tgt,
-          t,
-          input.author,
-        );
+        .run(id, input.review, input.boardKey, input.storyId, input.buildId, body, ctx, tgt, t, input.author);
       this.db
         .prepare(
           `INSERT INTO comment_status(comment_id, status, note, actor, updated_at) VALUES (?, 'open', NULL, ?, ?)`,
@@ -266,8 +270,7 @@ export class FeedbackStore {
   }
 
   setVerdict(input: {
-    project: string;
-    worktreeKey: string;
+    review: string;
     boardKey: string;
     storyId: string;
     value: VerdictValue | null;
@@ -276,26 +279,22 @@ export class FeedbackStore {
     this.db.transaction(() => {
       if (input.value === null) {
         this.db
-          .prepare('DELETE FROM verdicts WHERE project = ? AND worktree_key = ? AND board_key = ? AND story_id = ?')
-          .run(input.project, input.worktreeKey, input.boardKey, input.storyId);
+          .prepare('DELETE FROM verdicts WHERE review_id = ? AND board_key = ? AND story_id = ?')
+          .run(input.review, input.boardKey, input.storyId);
         return;
       }
       this.db
         .prepare(
-          `INSERT INTO verdicts(project, worktree_key, board_key, story_id, value, actor, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?)
-           ON CONFLICT(project, worktree_key, board_key, story_id) DO UPDATE SET value = excluded.value, actor = excluded.actor, updated_at = excluded.updated_at`,
+          `INSERT INTO verdicts(review_id, board_key, story_id, value, actor, updated_at) VALUES (?, ?, ?, ?, ?, ?)
+           ON CONFLICT(review_id, board_key, story_id) DO UPDATE SET value = excluded.value, actor = excluded.actor, updated_at = excluded.updated_at`,
         )
-        .run(input.project, input.worktreeKey, input.boardKey, input.storyId, input.value, input.actor, this.now());
+        .run(input.review, input.boardKey, input.storyId, input.value, input.actor, this.now());
     })();
   }
 
-  feedback(
-    project: string,
-    worktreeKey: string,
-    opts: { boardKey?: string; includeResolved?: boolean } = {},
-  ): FeedbackView {
-    const params: string[] = [project, worktreeKey];
-    let where = 'c.project = ? AND c.worktree_key = ?';
+  feedback(review: string, opts: { boardKey?: string; includeResolved?: boolean } = {}): FeedbackView {
+    const params: string[] = [review];
+    let where = 'c.review_id = ?';
     if (opts.boardKey) {
       where += ' AND c.board_key = ?';
       params.push(opts.boardKey);
@@ -308,8 +307,8 @@ export class FeedbackStore {
          ORDER BY CASE COALESCE(s.status, 'open') WHEN 'open' THEN 0 ELSE 1 END, c.board_key, c.created_at`,
       )
       .all(...params);
-    const vParams: string[] = [project, worktreeKey];
-    let vWhere = 'project = ? AND worktree_key = ?';
+    const vParams: string[] = [review];
+    let vWhere = 'review_id = ?';
     if (opts.boardKey) {
       vWhere += ' AND board_key = ?';
       vParams.push(opts.boardKey);
@@ -328,45 +327,37 @@ export class FeedbackStore {
           updatedAt: new Date(v.updated_at).toISOString(),
         }),
       );
-    return { project, worktreeKey, comments: rows.map((r) => this.toComment(r)), verdicts };
+    return { review, comments: rows.map((r) => this.toComment(r)), verdicts };
   }
 
   /**
-   * Retention: for worktrees with no active publication for 180 days, delete
-   * resolved comments (and their history) and verdicts. Open comments never
-   * expire. `activeWorktrees` are worktrees with a live publication now.
+   * Retention: 180 days after a review is unregistered, delete its resolved
+   * comments (and their history) and verdicts. Open comments never expire;
+   * a missing file does not start the clock.
    */
-  applyRetention(activeWorktrees: Array<{ project: string; worktreeKey: string }>): {
-    comments: number;
-    verdicts: number;
-  } {
+  applyRetention(): { comments: number; verdicts: number } {
     const cutoff = this.now() - LIMITS.retentionDays * 86_400_000;
-    const active = new Set(activeWorktrees.map((w) => `${w.project}\0${w.worktreeKey}`));
     const stale = this.db
-      .query<{ project: string; worktree_key: string }, [number]>(
-        'SELECT project, worktree_key FROM worktrees WHERE last_active < ?',
+      .query<{ id: string }, [number]>(
+        'SELECT id FROM reviews WHERE unregistered_at IS NOT NULL AND unregistered_at < ?',
       )
-      .all(cutoff)
-      .filter((w) => !active.has(`${w.project}\0${w.worktree_key}`));
+      .all(cutoff);
     let comments = 0;
     let verdicts = 0;
     this.db.transaction(() => {
-      for (const w of stale) {
+      for (const { id: review } of stale) {
         const ids = this.db
-          .query<{ id: string }, [string, string]>(
-            `SELECT c.id FROM comments c ${LATEST_STATUS}
-             WHERE c.project = ? AND c.worktree_key = ? AND s.status = 'resolved'`,
+          .query<{ id: string }, [string]>(
+            `SELECT c.id FROM comments c ${LATEST_STATUS} WHERE c.review_id = ? AND s.status = 'resolved'`,
           )
-          .all(w.project, w.worktree_key)
+          .all(review)
           .map((r) => r.id);
         for (const id of ids) {
           this.db.prepare('DELETE FROM comment_status WHERE comment_id = ?').run(id);
           this.db.prepare('DELETE FROM comments WHERE id = ?').run(id);
         }
         comments += ids.length;
-        verdicts += this.db
-          .prepare('DELETE FROM verdicts WHERE project = ? AND worktree_key = ?')
-          .run(w.project, w.worktree_key).changes;
+        verdicts += this.db.prepare('DELETE FROM verdicts WHERE review_id = ?').run(review).changes;
       }
     })();
     return { comments, verdicts };
@@ -375,8 +366,7 @@ export class FeedbackStore {
   private toComment(r: CommentRow): FeedbackComment {
     return {
       id: r.id,
-      project: r.project,
-      worktreeKey: r.worktree_key,
+      review: r.review_id,
       boardKey: r.board_key,
       storyId: r.story_id,
       buildId: r.build_id,

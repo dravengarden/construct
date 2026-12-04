@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { LIMITS } from '../shared/limits';
 import { createFetchHandler, EventHub } from './http';
-import { PublicationIndex } from './publications';
+import { ReviewRegistry } from './reviews';
 import { startAgentSocket } from './socket';
 import { FeedbackStore } from './store';
 
@@ -14,7 +14,6 @@ export interface ServeOptions {
   hostOrigin: string;
   stateDir: string;
   runtimeDir: string;
-  routesDir: string;
   hostDir: string | null;
   /** Agent socket peer uid allowlist (SO_PEERCRED). */
   agentUids: number[];
@@ -38,30 +37,42 @@ export function serve(opts: ServeOptions): { stop(): void } {
   fs.mkdirSync(opts.stateDir, { recursive: true, mode: 0o700 });
   fs.mkdirSync(opts.runtimeDir, { recursive: true });
   const store = new FeedbackStore(path.join(opts.stateDir, 'feedback.sqlite'));
-  const index = new PublicationIndex(opts.routesDir);
   const events = new EventHub();
+  const registry = new ReviewRegistry(store, (e) => events.emit(e));
 
-  const refresh = () => {
+  let filesBusy = false;
+  const pollFiles = async () => {
+    if (filesBusy) return;
+    filesBusy = true;
     try {
-      const changed = index.refresh();
-      store.touchPublications(index.summaries());
-      if (changed.length) events.emit({ type: 'publication-changed', labels: changed });
-    } catch (e) {
-      console.error('publication refresh failed', e);
+      await registry.pollFiles();
+    } finally {
+      filesBusy = false;
+    }
+  };
+  let sbBusy = false;
+  const pollStorybooks = async () => {
+    if (sbBusy) return;
+    sbBusy = true;
+    try {
+      await registry.pollStorybooks();
+    } finally {
+      sbBusy = false;
     }
   };
   const retention = () => {
     try {
-      const r = store.applyRetention(index.summaries());
+      const r = store.applyRetention();
       if (r.comments || r.verdicts)
         console.log(`retention: removed ${r.comments} resolved comments, ${r.verdicts} verdicts`);
     } catch (e) {
       console.error('retention failed', e);
     }
   };
-  refresh();
+  void pollFiles();
   retention();
-  const poll = setInterval(refresh, LIMITS.pollIntervalMs);
+  const poll = setInterval(() => void pollFiles(), LIMITS.filePollMs);
+  const sbPoll = setInterval(() => void pollStorybooks(), LIMITS.storybookPollMs);
   const retain = setInterval(retention, 6 * 3600_000);
 
   const csrfToken = csrfTokenFor(opts.stateDir);
@@ -70,11 +81,18 @@ export function serve(opts: ServeOptions): { stop(): void } {
     port: opts.port,
     maxRequestBodySize: LIMITS.requestBodyBytes,
     idleTimeout: 0,
-    fetch: createFetchHandler({ index, store, hostDir: opts.hostDir, hostOrigin: opts.hostOrigin, csrfToken, events }),
+    fetch: createFetchHandler({
+      registry,
+      store,
+      hostDir: opts.hostDir,
+      hostOrigin: opts.hostOrigin,
+      csrfToken,
+      events,
+    }),
   });
   const sockPath = path.join(opts.runtimeDir, 'agent.sock');
   const sock = startAgentSocket(sockPath, {
-    index,
+    registry,
     store,
     hostOrigin: opts.hostOrigin,
     emit: (e) => events.emit(e),
@@ -85,6 +103,7 @@ export function serve(opts: ServeOptions): { stop(): void } {
   return {
     stop() {
       clearInterval(poll);
+      clearInterval(sbPoll);
       clearInterval(retain);
       server.stop(true);
       sock.close();

@@ -191,7 +191,8 @@ function isRuntimeSchema(v: unknown): v is RuntimeSchema {
         optNum(s.max) &&
         optNum(s.step) &&
         optStr(s.group, 128),
-    ) && v.actions.every((a) => isRecord(a) && str(a.key, 128) && str(a.label, 256) && optStr(a.group, 128))
+    ) &&
+    v.actions.every((a) => isRecord(a) && str(a.key, 128) && str(a.label, 256) && optStr(a.group, 128))
   );
 }
 
@@ -284,7 +285,12 @@ export function parseHostMessage(data: unknown): HostToStory | null {
 }
 
 export function isInitMessage(data: unknown): data is InitMessage {
-  return isRecord(data) && data.type === 'sbr-init' && data.protocol === BRIDGE_PROTOCOL && str(data.nonce, 128);
+  return (
+    isRecord(data) &&
+    data.type === 'sbr-init' &&
+    data.protocol === BRIDGE_PROTOCOL &&
+    str(data.nonce, 128)
+  );
 }
 
 /** Parse a leader chord such as `Control+Backquote` (modifiers + KeyboardEvent.code). */

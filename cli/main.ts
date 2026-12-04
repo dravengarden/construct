@@ -1,42 +1,89 @@
 #!/usr/bin/env bun
 /**
- * storybook-review CLI: `serve` (the service) and agent commands that talk to
- * the agent Unix socket: `open`, `boards`, `feedback`, `resolve`.
+ * storybook-review CLI. Agents drive the tool: write a review file (JSONC),
+ * `check` it, `register` it, hand the URL to the reviewer, read `feedback`,
+ * `resolve` addressed comments, and `unregister` when done. `serve` runs the
+ * service. Every command takes `--json` for machine-readable output.
  */
-import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import net from 'node:net';
 import path from 'node:path';
 import { feedbackMarkdown } from '../shared/feedback';
 import {
-  type Board,
-  type FeedbackView,
-  hostUrl,
-  type Publication,
-  type PublicationDetail,
-  type Shell,
-} from '../shared/types';
+  type ConfigError,
+  formatErrors,
+  type ReviewConfig,
+  readReviewConfig,
+  resolveBoards,
+} from '../shared/reviewConfig';
+import { FetchError, fetchStorybookJson } from '../shared/storybookFetch';
+import type { Board, FeedbackView, ReviewDetail, ReviewSummary } from '../shared/types';
 
 export const DEFAULT_SOCKET = '/run/storybook-review/agent.sock';
 const DEFAULT_ORIGIN = 'https://sb-review.columbus.stormbird.xyz';
 
-const USAGE = `Usage:
-  storybook-review open [--pub LABEL] [--board FILE|KEY] [--variant STORY] [--device D] [--json]
-  storybook-review boards [--pub LABEL] [--json]
-  storybook-review feedback [--pub LABEL | --worktree PATH] [--board FILE|KEY] [--all] [--json]
-  storybook-review resolve <comment-id> --note TEXT
-  storybook-review serve [--port N] [--listen ADDR] [--host-origin URL] [--state-dir DIR]
-                         [--runtime-dir DIR] [--routes-dir DIR] [--host-dir DIR]
-                         [--agent-uids UID,...]
+const USAGE = `storybook-review — review a Storybook on real device frames and collect feedback.
 
-Agent commands use the agent socket (${DEFAULT_SOCKET}; override with
-STORYBOOK_REVIEW_SOCKET). Without --pub, the publication is inferred from the
-current worktree only when exactly one active publication matches.`;
+Review files are JSONC; see \`storybook-review example\`.
+
+Usage:
+  storybook-review example                       print an annotated review file
+  storybook-review check <file> [--offline]      validate a review file (and its boards/stories
+                                                 against the Storybook unless --offline)
+  storybook-review register <file>               register (or re-register) a review file by path
+  storybook-review unregister <review-id>        stop showing a review (feedback is kept)
+  storybook-review list [--all]                  registered reviews and their state
+  storybook-review show <review-id>              one review: state, errors, boards, variants
+  storybook-review open <review-id> [--board TITLE|FILE] [--story ID] [--device ID]
+                        [--landscape] [--shell browser|pwa|native] [--no-navigate]
+                                                 print the Host URL and switch an open Host to it
+  storybook-review feedback <review-id> [--board TITLE|FILE] [--all]
+                                                 open comments and verdicts (Markdown)
+  storybook-review resolve <comment-id> --note TEXT
+                                                 mark a comment addressed (agents only)
+  storybook-review serve [--port N] [--listen ADDR] [--host-origin URL] [--state-dir DIR]
+                         [--runtime-dir DIR] [--host-dir DIR] [--agent-uids UID,...]
+
+Global: --json for machine-readable output. Agent commands use the agent
+socket (${DEFAULT_SOCKET}; override with STORYBOOK_REVIEW_SOCKET).
+Exit codes: 0 ok, 1 error, 2 usage or invalid review file.`;
+
+export const EXAMPLE = `// storybook-review review file (JSONC: comments and trailing commas are fine).
+// Keep it next to the work it reviews, then:
+//   storybook-review check ./storybook-review.jsonc
+//   storybook-review register ./storybook-review.jsonc
+{
+  // Editor completion (optional): the schema ships with the CLI.
+  "$schema": "/run/current-system/sw/share/storybook-review/review.schema.json",
+  // Permanent id; feedback is keyed by it. Lowercase letters, digits, dashes.
+  "id": "cowboy-prompt-composer",
+  "title": "Prompt composer directions",
+  // Storybook origin built with @columbus/storybook-addon-apple-device,
+  // e.g. the URL printed by \`storybook-preview publish\`.
+  "storybook": "https://storybook-cowboy-12-ab12cd34ef.columbus.stormbird.xyz",
+  "description": "Three directions for how Plan, Draft and Queue relate.",
+  // Omit "boards" to show every board (drafts first).
+  "boards": [
+    {
+      "title": "Drafts/Prompt Composer",          // or "file": "src/stories/Drafts/PromptComposer.stories.tsx"
+      "question": "How should Plan, Draft and Queue relate?",
+      "devices": ["desktop-1512", "iphone18Pro"],  // quick-switch devices (keys 1–9)
+      // Omit "variants" to show every story of the board in file order.
+      "variants": [
+        { "story": "drafts-prompt-composer--a-unified", "note": "One frameless editor; tabs above." },
+        { "story": "drafts-prompt-composer--b-split" },
+        "drafts-prompt-composer--c-stacked",
+      ],
+    },
+  ],
+}
+`;
 
 export class CliError extends Error {
   constructor(
     message: string,
     readonly exitCode = 1,
+    readonly errors: unknown[] = [],
   ) {
     super(message);
   }
@@ -45,13 +92,16 @@ export class CliError extends Error {
 export function parseArgs(argv: string[]): { positional: string[]; flags: Map<string, string | true> } {
   const positional: string[] = [];
   const flags = new Map<string, string | true>();
+  const booleans = new Set(['json', 'all', 'offline', 'landscape', 'no-navigate', 'help']);
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i]!;
     if (a.startsWith('--')) {
       const eq = a.indexOf('=');
-      if (eq > 0) flags.set(a.slice(2, eq), a.slice(eq + 1));
-      else if (i + 1 < argv.length && !argv[i + 1]!.startsWith('--')) flags.set(a.slice(2), argv[++i]!);
-      else flags.set(a.slice(2), true);
+      const name = eq > 0 ? a.slice(2, eq) : a.slice(2);
+      if (eq > 0) flags.set(name, a.slice(eq + 1));
+      else if (!booleans.has(name) && i + 1 < argv.length && !argv[i + 1]!.startsWith('--'))
+        flags.set(name, argv[++i]!);
+      else flags.set(name, true);
     } else positional.push(a);
   }
   return { positional, flags };
@@ -66,83 +116,139 @@ export function agentRequest(socketPath: string, req: unknown): Promise<unknown>
   return new Promise((resolve, reject) => {
     const sock = net.connect(socketPath);
     let buf = '';
-    sock.setTimeout(15_000, () => {
+    sock.setTimeout(30_000, () => {
       sock.destroy();
       reject(new CliError('agent socket timed out'));
     });
     sock.on('connect', () => sock.write(`${JSON.stringify(req)}\n`));
-    sock.on('data', (c) => (buf += c.toString('utf8')));
-    sock.on('error', (e) => reject(new CliError(`cannot reach ${socketPath}: ${e.message}`)));
+    sock.on('data', (c) => {
+      buf += c.toString('utf8');
+    });
+    sock.on('error', (e) =>
+      reject(new CliError(`cannot reach the storybook-review service at ${socketPath}: ${e.message}`)),
+    );
     sock.on('end', () => {
       try {
-        const r = JSON.parse(buf) as { ok: boolean; result?: unknown; error?: { code: string; message: string } };
+        const r = JSON.parse(buf) as {
+          ok: boolean;
+          result?: unknown;
+          error?: { code: string; message: string; errors?: unknown[] };
+        };
         if (r.ok) resolve(r.result);
-        else reject(new CliError(`${r.error?.code}: ${r.error?.message}`));
+        else {
+          const code = r.error?.code === 'invalid' ? 2 : 1;
+          reject(new CliError(`${r.error?.code}: ${r.error?.message}`, code, r.error?.errors ?? []));
+        }
       } catch {
-        reject(new CliError('invalid response from agent socket'));
+        reject(new CliError('invalid response from the agent socket'));
       }
     });
   });
 }
 
-function gitRoot(cwd: string): string | null {
+export interface CheckResult {
+  file: string;
+  ok: boolean;
+  config: ReviewConfig | null;
+  errors: ConfigError[];
+  boards: Board[];
+  warnings: string[];
+}
+
+/** Validate a review file; unless offline, resolve boards/stories against the Storybook. */
+export async function checkFile(file: string, offline: boolean): Promise<CheckResult> {
+  const abs = path.resolve(file);
+  let text: string;
   try {
-    return fs.realpathSync(execFileSync('git', ['rev-parse', '--show-toplevel'], { cwd, encoding: 'utf8' }).trim());
-  } catch {
-    return null;
+    text = fs.readFileSync(abs, 'utf8');
+  } catch (e) {
+    return {
+      file: abs,
+      ok: false,
+      config: null,
+      errors: [{ path: '(file)', message: `cannot read: ${(e as Error).message}` }],
+      boards: [],
+      warnings: [],
+    };
   }
-}
-
-/** Candidates for the current worktree, keyed like the publisher (realpath of git root or cwd). */
-export function matchPublications(pubs: Publication[], cwd: string, root: string | null): Publication[] {
-  let real = cwd;
+  const parsed = readReviewConfig(text);
+  if ('errors' in parsed)
+    return { file: abs, ok: false, config: null, errors: parsed.errors, boards: [], warnings: [] };
+  const config = parsed.config;
+  if (offline)
+    return {
+      file: abs,
+      ok: true,
+      config,
+      errors: [],
+      boards: [],
+      warnings: ['boards and stories not checked (--offline)'],
+    };
+  const warnings: string[] = [];
   try {
-    real = fs.realpathSync(cwd);
-  } catch {
-    /* keep */
+    const [index, manifest] = await Promise.all([
+      fetchStorybookJson(config.storybook, '/index.json'),
+      fetchStorybookJson(config.storybook, '/sbr-build.json'),
+    ]);
+    if (index === null) {
+      return {
+        file: abs,
+        ok: false,
+        config,
+        errors: [
+          {
+            path: 'storybook',
+            message: `${config.storybook}/index.json not found`,
+            hint: 'point "storybook" at a Storybook origin',
+          },
+        ],
+        boards: [],
+        warnings,
+      };
+    }
+    if (manifest === null) {
+      warnings.push(
+        'this Storybook has no /sbr-build.json: it was not built with the current @columbus/storybook-addon-apple-device, so Review runs in plain mode (no device shims, controls, or pins)',
+      );
+    }
+    const { boards, errors } = resolveBoards(config, index);
+    return { file: abs, ok: errors.length === 0, config, errors, boards, warnings };
+  } catch (e) {
+    const msg = e instanceof FetchError ? e.message : String(e);
+    return {
+      file: abs,
+      ok: false,
+      config,
+      errors: [
+        {
+          path: 'storybook',
+          message: `unreachable: ${msg}`,
+          hint: 'publish first (storybook-preview publish) or use --offline to check syntax only',
+        },
+      ],
+      boards: [],
+      warnings,
+    };
   }
-  return pubs.filter((p) => p.worktreeKey === root || p.worktreeKey === real);
 }
 
-export function resolveBoard(boards: Board[], arg: string, cwd: string): Board | null {
-  const byKey = boards.find((b) => b.key === arg || b.importPath === arg);
-  if (byKey) return byKey;
-  const abs = path.resolve(cwd, arg);
-  return boards.find((b) => abs.endsWith(`/${b.importPath}`)) ?? null;
+function stateLine(r: ReviewSummary): string {
+  const badge = {
+    ok: 'ok',
+    invalid: 'INVALID',
+    missing: 'FILE MISSING',
+    unreachable: 'UNREACHABLE',
+    loading: 'loading',
+  }[r.state];
+  return `${r.id}  [${badge}]  ${r.title}  · ${r.openComments} open  · ${r.path}`;
 }
 
-function guessProject(root: string | null): string {
-  const m = root ? /\/worktrees\/([^/]+)\//.exec(`${root}/`) : null;
-  return m?.[1] ?? '<project>';
-}
-
-async function pickPublication(
-  sockPath: string,
-  flags: Map<string, string | true>,
-  cwd: string,
-): Promise<PublicationDetail> {
-  const label = flag(flags, 'pub');
-  if (label) return (await agentRequest(sockPath, { op: 'publication', label })) as PublicationDetail;
-  const pubs = (await agentRequest(sockPath, { op: 'publications' })) as Publication[];
-  const root = gitRoot(cwd);
-  const matches = matchPublications(pubs, cwd, root);
-  if (matches.length === 1) {
-    return (await agentRequest(sockPath, { op: 'publication', label: matches[0]!.label })) as PublicationDetail;
-  }
-  if (matches.length === 0) {
-    const where = root ?? cwd;
-    throw new CliError(
-      `No active publication for ${where}.\nPublish one first:\n  storybook-preview publish --project ${guessProject(root)} --cwd ${where}`,
-      2,
-    );
-  }
-  const lines = matches.map((p) => `  ${p.label}  ${p.project} · ${p.branch} · built ${p.builtAt}`);
-  throw new CliError(`Several publications match this worktree; pass --pub:\n${lines.join('\n')}`, 2);
-}
-
-function deepLink(url: string): string {
-  const u = new URL(url);
-  return `storybook-review://open${u.search}`;
+function resolveBoardArg(boards: Board[], arg: string): Board | undefined {
+  const clean = arg.replace(/^\.\//, '');
+  return (
+    boards.find((b) => b.key === clean || b.importPath === clean || b.title === arg) ??
+    boards.find((b) => path.resolve(arg).endsWith(`/${b.importPath}`))
+  );
 }
 
 export async function runCli(argv: string[], io = { out: console.log, cwd: process.cwd() }): Promise<number> {
@@ -150,12 +256,16 @@ export async function runCli(argv: string[], io = { out: console.log, cwd: proce
   const { positional, flags } = parseArgs(rest);
   const sockPath = process.env.STORYBOOK_REVIEW_SOCKET || DEFAULT_SOCKET;
   const asJson = flags.has('json');
+  const out = (human: string, data: unknown) => io.out(asJson ? JSON.stringify(data, null, 2) : human);
   switch (cmd) {
     case undefined:
     case '-h':
     case '--help':
     case 'help':
       io.out(USAGE);
+      return 0;
+    case 'example':
+      io.out(EXAMPLE);
       return 0;
     case 'serve': {
       const { serve } = await import('../service/main');
@@ -166,92 +276,143 @@ export async function runCli(argv: string[], io = { out: console.log, cwd: proce
         hostOrigin: flag(flags, 'host-origin') ?? env.SBR_HOST_ORIGIN ?? DEFAULT_ORIGIN,
         stateDir: flag(flags, 'state-dir') ?? env.STATE_DIRECTORY ?? '/var/lib/storybook-review',
         runtimeDir: flag(flags, 'runtime-dir') ?? env.RUNTIME_DIRECTORY ?? '/run/storybook-review',
-        routesDir: flag(flags, 'routes-dir') ?? env.SBR_ROUTES_DIR ?? '/var/lib/hawk-routes',
         hostDir: flag(flags, 'host-dir') ?? env.SBR_HOST_DIR ?? null,
         agentUids: (flag(flags, 'agent-uids') ?? env.SBR_AGENT_UIDS ?? '')
           .split(',')
           .map((x) => Number(x.trim()))
-          .filter((n) => Number.isInteger(n) && n >= 0),
+          .filter(isUid),
       });
       await new Promise(() => undefined);
       return 0;
     }
-    case 'open': {
-      const pub = await pickPublication(sockPath, flags, io.cwd);
-      const info = (await agentRequest(sockPath, { op: 'info' })) as { hostOrigin: string };
-      const boardArg = flag(flags, 'board');
-      const board = boardArg ? resolveBoard(pub.boards, boardArg, io.cwd) : null;
-      if (boardArg && !board) throw new CliError(`board ${boardArg} not found in ${pub.label}`, 2);
-      const variant = flag(flags, 'variant');
-      if (variant && board && !board.stories.some((s) => s.id === variant)) {
-        throw new CliError(`variant ${variant} is not a story of ${board.key}`, 2);
+    case 'check': {
+      const file = positional[0];
+      if (!file) throw new CliError('usage: storybook-review check <file> [--offline]', 2);
+      const r = await checkFile(path.resolve(io.cwd, file), flags.has('offline'));
+      if (asJson) io.out(JSON.stringify(r, null, 2));
+      else if (r.ok) {
+        io.out(`ok: ${r.file} — review "${r.config?.id}"${r.boards.length ? `, ${r.boards.length} board(s)` : ''}`);
+        for (const b of r.boards)
+          io.out(`  ${b.draft ? '◆' : '·'} ${b.title}: ${b.stories.map((s) => s.id).join(', ')}`);
+        for (const w of r.warnings) io.out(`warning: ${w}`);
+      } else {
+        io.out(`invalid: ${r.file}\n${formatErrors(r.errors, r.file)}`);
+        for (const w of r.warnings) io.out(`warning: ${w}`);
       }
-      const url = hostUrl(info.hostOrigin, {
-        pub: pub.label,
-        board: board?.key,
-        story: variant ?? board?.stories[0]?.id,
-        device: flag(flags, 'device'),
-        shell: flag(flags, 'shell') as Shell | undefined,
-      });
-      if (asJson) io.out(JSON.stringify({ url, deepLink: deepLink(url), publication: pub.label, bridge: pub.bridge }));
+      return r.ok ? 0 : 2;
+    }
+    case 'register': {
+      const file = positional[0];
+      if (!file) throw new CliError('usage: storybook-review register <file>', 2);
+      const abs = path.resolve(io.cwd, file);
+      let real = abs;
+      try {
+        real = fs.realpathSync(abs);
+      } catch {
+        throw new CliError(`no such file: ${abs}`, 2);
+      }
+      const d = (await agentRequest(sockPath, { op: 'register', path: real })) as ReviewDetail;
+      if (asJson) io.out(JSON.stringify(d, null, 2));
       else {
-        io.out(url);
-        io.out(deepLink(url));
-        if (!pub.bridge)
-          io.out('note: this publication has no review bridge (plain mode); republish with the current addon.');
+        io.out(`registered ${d.id} (${d.state}) from ${d.path}`);
+        if (d.state !== 'ok')
+          io.out(`${d.message ?? ''}${d.errors.length ? `\n${formatErrors(d.errors, d.path)}` : ''}`);
+        io.out(`next: storybook-review open ${d.id}`);
       }
+      return d.state === 'invalid' ? 2 : 0;
+    }
+    case 'unregister': {
+      const id = positional[0];
+      if (!id) throw new CliError('usage: storybook-review unregister <review-id>', 2);
+      const r = await agentRequest(sockPath, { op: 'unregister', id });
+      out(`unregistered ${id}; its feedback is kept (resolved items expire 180 days later)`, r);
       return 0;
     }
-    case 'boards': {
-      const pub = await pickPublication(sockPath, flags, io.cwd);
-      if (asJson) {
-        io.out(JSON.stringify(pub.boards, null, 2));
-        return 0;
+    case 'list': {
+      const list = (await agentRequest(sockPath, { op: 'list', all: flags.has('all') })) as ReviewSummary[];
+      out(
+        list.length
+          ? list.map(stateLine).join('\n')
+          : 'No reviews registered. Write one (storybook-review example) and register it.',
+        list,
+      );
+      return 0;
+    }
+    case 'show': {
+      const id = positional[0];
+      if (!id) throw new CliError('usage: storybook-review show <review-id>', 2);
+      const d = (await agentRequest(sockPath, { op: 'show', id })) as ReviewDetail;
+      const lines = [
+        stateLine(d),
+        `storybook: ${d.storybook ?? '—'}  build: ${d.buildId ?? '—'}  bridge: ${d.bridge ? 'yes' : 'no (plain mode)'}`,
+      ];
+      if (d.message) lines.push(d.message);
+      if (d.errors.length) lines.push(formatErrors(d.errors, d.path));
+      for (const b of d.boards) {
+        lines.push(`${b.draft ? '◆' : '·'} ${b.title}  [${b.importPath}]${b.question ? `\n    ? ${b.question}` : ''}`);
+        for (const s of b.stories) lines.push(`    ${s.id}  ${s.name}${s.note ? ` — ${s.note}` : ''}`);
       }
-      io.out(`${pub.label} · ${pub.project} · ${pub.branch} @ ${pub.head.slice(0, 10)}${pub.dirty ? ' (dirty)' : ''}`);
-      for (const b of pub.boards) {
-        io.out(`${b.draft ? '◆' : '·'} ${b.title}  [${b.key}]`);
-        for (const s of b.stories) io.out(`    ${s.id}  ${s.name}`);
+      out(lines.join('\n'), d);
+      return 0;
+    }
+    case 'open': {
+      const id = positional[0];
+      if (!id) throw new CliError('usage: storybook-review open <review-id> [--board …] [--story …] [--device …]', 2);
+      const req: Record<string, unknown> = { op: 'open', id, navigate: !flags.has('no-navigate') };
+      const boardArg = flag(flags, 'board');
+      if (boardArg) {
+        const d = (await agentRequest(sockPath, { op: 'show', id })) as ReviewDetail;
+        const b = resolveBoardArg(d.boards, boardArg);
+        if (!b)
+          throw new CliError(
+            `board "${boardArg}" is not in review ${id}; boards: ${d.boards.map((x) => x.title).join(', ')}`,
+            2,
+          );
+        req.board = b.key;
       }
+      if (flag(flags, 'story')) req.story = flag(flags, 'story');
+      if (flag(flags, 'device')) req.device = flag(flags, 'device');
+      if (flags.has('landscape')) req.orientation = 'landscape';
+      if (flag(flags, 'shell')) req.shell = flag(flags, 'shell');
+      const r = (await agentRequest(sockPath, req)) as {
+        url: string;
+        deepLink: string;
+        state: string;
+        bridge: boolean;
+      };
+      const human = [r.url, r.deepLink];
+      if (r.state !== 'ok') human.push(`note: the review is ${r.state}; run \`storybook-review show ${id}\``);
+      if (!r.bridge)
+        human.push('note: no review bridge in this Storybook (plain mode); rebuild it with the current addon');
+      out(human.join('\n'), r);
       return 0;
     }
     case 'feedback': {
-      let req: Record<string, unknown>;
-      const worktree = flag(flags, 'worktree');
-      if (worktree) req = { op: 'feedback', worktree: fs.realpathSync(worktree) };
-      else if (flag(flags, 'pub')) req = { op: 'feedback', label: flag(flags, 'pub') };
-      else {
-        const pubs = (await agentRequest(sockPath, { op: 'publications' })) as Publication[];
-        const root = gitRoot(io.cwd);
-        const matches = matchPublications(pubs, io.cwd, root);
-        if (matches.length === 1) req = { op: 'feedback', label: matches[0]!.label };
-        else if (matches.length === 0) req = { op: 'feedback', worktree: root ?? fs.realpathSync(io.cwd) };
-        else
-          throw new CliError(
-            `Several publications match this worktree; pass --pub:\n${matches.map((m) => `  ${m.label}`).join('\n')}`,
-            2,
-          );
-      }
-      req.all = flags.has('all');
-      const res = (await agentRequest(sockPath, req)) as { view: FeedbackView; boards: Board[] };
+      const id = positional[0];
+      if (!id) throw new CliError('usage: storybook-review feedback <review-id> [--board …] [--all]', 2);
+      const res = (await agentRequest(sockPath, { op: 'feedback', id, all: flags.has('all') })) as {
+        view: FeedbackView;
+        boards: Board[];
+      };
       const boardArg = flag(flags, 'board');
       let boardKey: string | undefined;
       if (boardArg) {
-        boardKey = resolveBoard(res.boards, boardArg, io.cwd)?.key ?? boardArg;
+        boardKey = resolveBoardArg(res.boards, boardArg)?.key ?? boardArg;
         res.view.comments = res.view.comments.filter((c) => c.boardKey === boardKey);
         res.view.verdicts = res.view.verdicts.filter((v) => v.boardKey === boardKey);
       }
+      const questions = Object.fromEntries(res.boards.filter((b) => b.question).map((b) => [b.key, b.question!]));
       if (asJson) io.out(JSON.stringify(res.view, null, 2));
       else if (!res.view.comments.length && !res.view.verdicts.length) io.out('No feedback yet.');
-      else io.out(feedbackMarkdown(res.view, res.boards, { boardKey }));
+      else io.out(feedbackMarkdown(res.view, res.boards, { boardKey, questions }));
       return 0;
     }
     case 'resolve': {
-      const id = positional[0];
+      const comment = positional[0];
       const note = flag(flags, 'note');
-      if (!id || !note) throw new CliError('usage: storybook-review resolve <comment-id> --note TEXT', 2);
-      const c = (await agentRequest(sockPath, { op: 'resolve', id, note })) as { id: string; statusActor: string };
-      io.out(asJson ? JSON.stringify(c) : `resolved ${c.id} as ${c.statusActor}`);
+      if (!comment || !note) throw new CliError('usage: storybook-review resolve <comment-id> --note TEXT', 2);
+      const c = (await agentRequest(sockPath, { op: 'resolve', comment, note })) as { id: string; statusActor: string };
+      out(`resolved ${c.id} as ${c.statusActor}`, c);
       return 0;
     }
     default:
@@ -259,13 +420,34 @@ export async function runCli(argv: string[], io = { out: console.log, cwd: proce
   }
 }
 
+function isUid(n: number): boolean {
+  return Number.isInteger(n) && n >= 0;
+}
+
 if (import.meta.main) {
+  const json = process.argv.includes('--json');
   runCli(process.argv.slice(2)).then(
     (code) => {
       if (code !== 0) process.exit(code);
     },
     (e) => {
-      console.error(e instanceof Error ? e.message : String(e));
+      if (json) {
+        console.log(
+          JSON.stringify({
+            error: e instanceof Error ? e.message : String(e),
+            errors: e instanceof CliError ? e.errors : [],
+          }),
+        );
+      } else {
+        console.error(e instanceof Error ? e.message : String(e));
+        if (e instanceof CliError && e.errors.length) {
+          console.error(
+            e.errors.every((x) => typeof x === 'object' && x !== null && 'path' in x)
+              ? formatErrors(e.errors as ConfigError[])
+              : e.errors.join(', '),
+          );
+        }
+      }
       process.exit(e instanceof CliError ? e.exitCode : 1);
     },
   );

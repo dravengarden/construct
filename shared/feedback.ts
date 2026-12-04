@@ -22,7 +22,8 @@ function num(v: unknown): v is number {
   return typeof v === 'number' && Number.isFinite(v);
 }
 
-const LABEL_RE = /^storybook-[a-z0-9-]{1,63}$/;
+import { REVIEW_ID_RE } from './reviewConfig';
+
 const ORIENT = new Set(['portrait', 'landscape']);
 const SHELLS = new Set(['browser', 'pwa', 'native']);
 const KB_MODES = new Set(['auto', 'pinned', 'off']);
@@ -33,15 +34,15 @@ export function isStoryId(v: unknown): v is string {
   return typeof v === 'string' && /^[a-z0-9][a-z0-9-]{0,511}$/.test(v);
 }
 
-export function isPublicationLabel(v: unknown): v is string {
-  return typeof v === 'string' && LABEL_RE.test(v);
+export function isReviewId(v: unknown): v is string {
+  return typeof v === 'string' && REVIEW_ID_RE.test(v);
 }
 
 export function validateContext(v: unknown): CommentContext | null {
   if (!rec(v)) return null;
   const kb = v.keyboard;
   if (
-    !isPublicationLabel(v.publication) ||
+    !isReviewId(v.review) ||
     !(v.buildId === null || str(v.buildId, 64)) ||
     !str(v.boardKey, 1024) ||
     !str(v.storyId, 512) ||
@@ -83,27 +84,27 @@ export function validateTarget(v: unknown): CommentTarget | null {
 
 export function validateNewComment(v: unknown): NewCommentRequest | string {
   if (!rec(v)) return 'body must be an object';
-  if (!isPublicationLabel(v.publication)) return 'invalid publication';
+  if (!isReviewId(v.review)) return 'invalid review';
   if (!isStoryId(v.storyId)) return 'invalid storyId';
   if (!(v.buildId === null || (str(v.buildId, 64) && /^[a-z0-9-]+$/.test(v.buildId)))) return 'invalid buildId';
   if (!str(v.body, 16384) || !v.body.trim()) return 'invalid body';
   const context = validateContext(v.context);
   if (!context) return 'invalid context';
-  if (context.publication !== v.publication || context.storyId !== v.storyId) return 'context does not match';
+  if (context.review !== v.review || context.storyId !== v.storyId) return 'context does not match';
   let target: CommentTarget | null = null;
   if (v.target !== null && v.target !== undefined) {
     target = validateTarget(v.target);
     if (!target) return 'invalid target';
   }
-  return { publication: v.publication, storyId: v.storyId, buildId: v.buildId, body: v.body, context, target };
+  return { review: v.review, storyId: v.storyId, buildId: v.buildId, body: v.body, context, target };
 }
 
 export function validateVerdict(v: unknown): VerdictRequest | string {
   if (!rec(v)) return 'body must be an object';
-  if (!isPublicationLabel(v.publication)) return 'invalid publication';
+  if (!isReviewId(v.review)) return 'invalid review';
   if (!isStoryId(v.storyId)) return 'invalid storyId';
   if (!(v.value === null || v.value === 'up' || v.value === 'down')) return 'invalid value';
-  return { publication: v.publication, storyId: v.storyId, value: v.value };
+  return { review: v.review, storyId: v.storyId, value: v.value };
 }
 
 function contextLine(c: FeedbackComment): string {

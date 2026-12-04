@@ -38,8 +38,13 @@
               {
                 boot.isContainer = true;
                 system.stateVersion = "26.05";
+                users.users.draven = {
+                  isNormalUser = true;
+                  uid = 1000;
+                };
                 services.storybook-review = {
                   enable = true;
+                  user = "draven";
                   agentUids = [ 1000 ];
                 };
               }

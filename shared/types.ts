@@ -34,47 +34,55 @@ export interface ManifestDevice {
   geometry: Record<string, DeviceGeometry>;
 }
 
-export interface Board {
-  key: string;
-  importPath: string;
-  title: string;
-  draft: boolean;
-  stories: Array<{ id: string; name: string }>;
-}
+export type { ConfigError, ResolvedBoard as Board } from './reviewConfig';
 
-export interface Publication {
-  /** Site host label, e.g. `storybook-cowboy-12-ab12cd34ef`. Opaque. */
-  label: string;
-  host: string;
-  url: string;
-  project: string;
-  worktreeKey: string;
-  branch: string;
-  head: string;
-  dirty: boolean;
-  builtAt: string;
-  expiresAt: string;
+import type { ConfigError, ResolvedBoard } from './reviewConfig';
+
+/**
+ * Review state:
+ * - `ok`: file valid, Storybook reachable, boards resolved.
+ * - `invalid`: the file (or its boards/stories) has errors; the last good
+ *   version keeps rendering.
+ * - `missing`: the registered file no longer exists (e.g. the worktree was
+ *   cleaned up); feedback is kept.
+ * - `unreachable`: the Storybook does not answer (e.g. the preview expired).
+ * - `loading`: not read yet.
+ */
+export type ReviewState = 'ok' | 'invalid' | 'missing' | 'unreachable' | 'loading';
+
+export interface ReviewSummary {
+  id: string;
+  title: string;
+  path: string;
+  state: ReviewState;
+  /** Human/AI readable reason for a non-ok state. */
+  message: string | null;
+  errors: ConfigError[];
+  storybook: string | null;
   buildId: string | null;
-  /** True when the publication carries the review bridge (build manifest). */
+  /** True when the Storybook serves the review bridge (`/sbr-build.json`). */
   bridge: boolean;
   bridgeProtocol: number | null;
   addonVersion: string | null;
   boardCount: number;
-  draftBoardCount: number;
-  /** Open comments for this worktree, including expired publications. */
   openComments: number;
+  registeredAt: string;
+  lastReadAt: string | null;
+  missingSince: string | null;
+  hidden: boolean;
 }
 
-export interface PublicationDetail extends Publication {
+export interface ReviewDetail extends ReviewSummary {
+  description: string | null;
   devices: ManifestDevice[];
-  boards: Board[];
+  boards: ResolvedBoard[];
 }
 
 export type KeyboardMode = 'auto' | 'pinned' | 'off';
 export type KeyboardLayout = 'ios-en' | 'ios-zh' | 'ipad-docked' | 'ipad-floating' | 'hardware' | 'none';
 
 export interface CommentContext {
-  publication: string;
+  review: string;
   buildId: string | null;
   boardKey: string;
   storyId: string;
@@ -98,8 +106,7 @@ export type CommentStatus = 'open' | 'resolved';
 
 export interface FeedbackComment {
   id: string;
-  project: string;
-  worktreeKey: string;
+  review: string;
   boardKey: string;
   storyId: string;
   buildId: string | null;
@@ -125,14 +132,13 @@ export interface Verdict {
 }
 
 export interface FeedbackView {
-  project: string;
-  worktreeKey: string;
+  review: string;
   comments: FeedbackComment[];
   verdicts: Verdict[];
 }
 
 export interface NewCommentRequest {
-  publication: string;
+  review: string;
   storyId: string;
   buildId: string | null;
   body: string;
@@ -141,17 +147,27 @@ export interface NewCommentRequest {
 }
 
 export interface VerdictRequest {
-  publication: string;
+  review: string;
   storyId: string;
   value: VerdictValue | null;
 }
 
+export interface NavigateTarget {
+  review: string;
+  board?: string;
+  story?: string;
+  device?: string;
+  o?: 'p' | 'l';
+  shell?: Shell;
+}
+
 export type ServerEvent =
-  | { type: 'publication-changed'; labels: string[] }
-  | { type: 'feedback-changed'; project: string; worktreeKey: string };
+  | { type: 'review-changed'; ids: string[] }
+  | { type: 'feedback-changed'; review: string }
+  | { type: 'navigate'; target: NavigateTarget };
 
 export const HOST_PARAMS = {
-  publication: 'pub',
+  review: 'review',
   board: 'board',
   story: 'story',
   device: 'device',
@@ -164,7 +180,7 @@ export const HOST_PARAMS = {
 export function hostUrl(
   origin: string,
   p: Partial<{
-    pub: string;
+    review: string;
     board: string;
     story: string;
     device: string;

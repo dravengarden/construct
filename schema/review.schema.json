@@ -1,0 +1,63 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "storybook-review/review.schema.json",
+  "title": "Storybook Review file",
+  "description": "One review: a Storybook (built with @columbus/storybook-addon-apple-device) and the boards/variants to review. JSONC: comments and trailing commas are allowed. `storybook-review check <file>` is authoritative.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["id", "title", "storybook"],
+  "properties": {
+    "$schema": { "type": "string" },
+    "id": {
+      "type": "string",
+      "pattern": "^[a-z0-9][a-z0-9-]{0,62}$",
+      "description": "Permanent review id; feedback is keyed by it."
+    },
+    "title": { "type": "string", "maxLength": 200 },
+    "description": { "type": "string", "maxLength": 4000 },
+    "storybook": {
+      "type": "string",
+      "pattern": "^https://[^/?#]+/?$",
+      "description": "Storybook origin, e.g. the URL printed by `storybook-preview publish`."
+    },
+    "boards": {
+      "type": "array",
+      "maxItems": 64,
+      "description": "Omit to show every board (drafts first).",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "title": { "type": "string", "description": "Storybook title, e.g. \"Drafts/Prompt Composer\"." },
+          "file": {
+            "type": "string",
+            "description": "CSF path as Storybook reports it, e.g. \"src/stories/Drafts/Composer.stories.tsx\"."
+          },
+          "question": { "type": "string", "maxLength": 4000 },
+          "devices": { "type": "array", "maxItems": 16, "items": { "type": "string" } },
+          "variants": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 32,
+            "description": "Ordered subset of the board's stories; omit for all.",
+            "items": {
+              "oneOf": [
+                { "type": "string", "pattern": "^[a-z0-9][a-z0-9-]*$" },
+                {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": ["story"],
+                  "properties": {
+                    "story": { "type": "string", "pattern": "^[a-z0-9][a-z0-9-]*$" },
+                    "note": { "type": "string", "maxLength": 2000 }
+                  }
+                }
+              ]
+            }
+          }
+        },
+        "oneOf": [{ "required": ["title"] }, { "required": ["file"] }]
+      }
+    }
+  }
+}

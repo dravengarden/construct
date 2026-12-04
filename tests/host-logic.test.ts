@@ -79,10 +79,10 @@ describe('HostBridge', () => {
 describe('view state and devices', () => {
   test('round-trips URL parameters and drops unknown values', () => {
     const v = parseView(
-      '?pub=storybook-cowboy-1-abc&board=cowboy%3Asrc%2Fx.tsx&story=a--b&device=iphone18Pro&o=l&shell=native&kb=pinned&evil=1',
+      '?review=cowboy-composer&board=cowboy%3Asrc%2Fx.tsx&story=a--b&device=iphone18Pro&o=l&shell=native&kb=pinned&evil=1',
     );
     expect(v).toEqual({
-      pub: 'storybook-cowboy-1-abc',
+      review: 'cowboy-composer',
       board: 'cowboy:src/x.tsx',
       story: 'a--b',
       device: 'iphone18Pro',
@@ -91,7 +91,7 @@ describe('view state and devices', () => {
       kb: 'pinned',
     });
     expect(parseView(serializeView(v))).toEqual(v);
-    expect(parseView('?pub=javascript:x&shell=zzz').pub).toBeNull();
+    expect(parseView('?review=javascript:x&shell=zzz').review).toBeNull();
     expect(viewSpec(v)).toBe('1~iphone18Pro~l~native');
     expect(storyFrameUrl('https://storybook-x.columbus.stormbird.xyz', 'a--b', v, true)).toBe(
       'https://storybook-x.columbus.stormbird.xyz/iframe.html?id=a--b&viewMode=story&sbr=1%7Eiphone18Pro%7El%7Enative',

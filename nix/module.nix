@@ -35,14 +35,28 @@ in
       example = [ 1000 ];
       description = ''
         Peer uids allowed on the agent socket (/run/storybook-review/agent.sock).
-        Authorization uses the kernel-attested SO_PEERCRED uid, so it applies
-        to already-running agent processes without a group re-login.
+        Authorization uses the kernel-attested SO_PEERCRED uid. Empty admits
+        only the service user itself.
       '';
     };
-    routesDir = lib.mkOption {
-      type = lib.types.path;
-      default = "/var/lib/hawk-routes";
-      description = "hawk-routes state directory (sites.json and confined site generations, read-only).";
+    user = lib.mkOption {
+      type = lib.types.str;
+      example = "draven";
+      description = ''
+        Account the service runs as. Agents register review files by path
+        anywhere they work (typically their worktrees), so the service reads
+        them with this user's permissions (home and system are read-only).
+      '';
+    };
+    routerUrl = lib.mkOption {
+      type = lib.types.str;
+      default = "http:" + "//127.0.0.1:8690";
+      description = "Local hawk-routes router used to fetch Storybooks under routerSuffixes (empty disables).";
+    };
+    routerSuffixes = lib.mkOption {
+      type = lib.types.listOf lib.types.str;
+      default = [ ".columbus.stormbird.xyz" ];
+      description = "Storybook host suffixes fetched through routerUrl with the site Host header.";
     };
   };
 
@@ -57,20 +71,21 @@ in
         SBR_PORT = toString cfg.port;
         SBR_LISTEN = "127.0.0.1";
         SBR_HOST_ORIGIN = cfg.hostOrigin;
-        SBR_ROUTES_DIR = toString cfg.routesDir;
+        SBR_ROUTER_URL = cfg.routerUrl;
+        SBR_ROUTER_SUFFIXES = lib.concatStringsSep "," cfg.routerSuffixes;
         SBR_HOST_DIR = "${cfg.package}/share/storybook-review/host";
         SBR_AGENT_UIDS = lib.concatMapStringsSep "," toString cfg.agentUids;
       };
       serviceConfig = {
         ExecStart = "${lib.getExe cfg.package} serve";
-        DynamicUser = true;
+        User = cfg.user;
         StateDirectory = "storybook-review";
         StateDirectoryMode = "0700";
         RuntimeDirectory = "storybook-review";
         RuntimeDirectoryMode = "0755";
         UMask = "0077";
         ProtectSystem = "strict";
-        ProtectHome = true;
+        ProtectHome = "read-only";
         PrivateTmp = true;
         PrivateDevices = true;
         ProtectKernelTunables = true;
@@ -89,7 +104,6 @@ in
           "AF_INET6"
         ];
         SystemCallArchitectures = "native";
-        ReadOnlyPaths = [ (toString cfg.routesDir) ];
         Restart = "on-failure";
         RestartSec = 2;
         MemoryMax = "512M";

@@ -8,8 +8,10 @@ typecheck:
 lint:
     npx biome check .
 
+# Pins shared/protocol.ts to the addon copy when the Columbus addon is present.
 test:
-    bun test
+    SBR_ADDON_PROTOCOL="${SBR_ADDON_PROTOCOL:-$(test -f /home/draven/columbus/projects/storybook-addon-apple-device/src/review/protocol.ts \
+        && echo /home/draven/columbus/projects/storybook-addon-apple-device/src/review/protocol.ts)}" bun test
 
 build-host:
     npx vite build --config host/vite.config.ts
