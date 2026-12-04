@@ -181,6 +181,8 @@ export function DeviceStage({
   onFrameLoad,
   banner,
   inert,
+  caption,
+  glow,
 }: {
   frameUrl: string | null;
   frameKey: string;
@@ -196,6 +198,10 @@ export function DeviceStage({
   banner?: React.ReactNode;
   /** While Host UI owns the keyboard, the app cannot pull focus back into the frame. */
   inert?: boolean;
+  /** Small label under the frame; the stage draws no background when set. */
+  caption?: React.ReactNode;
+  /** Ambient light around the frame (any CSS colour). */
+  glow?: string;
 }) {
   const hostRef = useRef<HTMLDivElement>(null);
   const [avail, setAvail] = useState({ w: 800, h: 600 });
@@ -214,7 +220,8 @@ export function DeviceStage({
   const outerW = screen.width + bezel * 2;
   const outerH = screen.height + bezel * 2;
   const pad = 24;
-  const fit = Math.min(1, (avail.w - pad * 2) / outerW, (avail.h - pad * 2) / outerH);
+  const padY = caption ? 44 : pad;
+  const fit = Math.min(1, (avail.w - pad * 2) / outerW, (avail.h - padY * 2) / outerH);
   const factor = scale === 'fit' ? Math.max(0.1, fit) : 1;
 
   const kbBase = keyboard.visible ? keyboard.height : 0;
@@ -250,14 +257,41 @@ export function DeviceStage({
         minHeight: 0,
         position: 'relative',
         overflow: scale === 'fit' ? 'hidden' : 'auto',
-        bgcolor: tokens.stage,
+        bgcolor: caption ? 'transparent' : tokens.stage,
         display: 'flex',
         alignItems: scale === 'fit' ? 'center' : 'flex-start',
         justifyContent: scale === 'fit' ? 'center' : 'flex-start',
       }}
     >
       {banner}
-      <Box sx={{ width: outerW * factor, height: outerH * factor, flex: 'none', m: scale === 'fit' ? 0 : `${pad}px` }}>
+      <Box
+        sx={{
+          position: 'relative',
+          width: outerW * factor,
+          height: outerH * factor,
+          flex: 'none',
+          m: scale === 'fit' ? 0 : `${pad}px`,
+        }}
+      >
+        {caption && (
+          <Box
+            sx={{
+              position: 'absolute',
+              top: '100%',
+              left: '50%',
+              transform: 'translateX(-50%)',
+              mt: 1.75,
+              display: 'flex',
+              alignItems: 'center',
+              gap: 0.75,
+              whiteSpace: 'nowrap',
+              fontSize: 12.5,
+              color: tokens.textSecondary,
+            }}
+          >
+            {caption}
+          </Box>
+        )}
         <Box
           data-testid="device-frame"
           sx={{
@@ -268,7 +302,13 @@ export function DeviceStage({
             p: `${bezel}px`,
             borderRadius: mobile ? `${device.cornerRadius + bezel}px` : '4px',
             bgcolor: mobile ? '#1c1c1f' : tokens.divider,
-            boxShadow: mobile ? '0 0 0 2px #3a3a3f, 0 30px 80px rgba(0,0,0,0.6)' : '0 20px 60px rgba(0,0,0,0.5)',
+            boxShadow: [
+              mobile ? '0 0 0 2px #3a3a3f, 0 30px 80px rgba(0,0,0,0.6)' : '0 20px 60px rgba(0,0,0,0.5)',
+              glow ? `0 0 140px 36px ${glow}` : null,
+            ]
+              .filter(Boolean)
+              .join(', '),
+            transition: 'box-shadow 600ms ease',
           }}
         >
           <Box

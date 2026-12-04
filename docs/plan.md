@@ -856,3 +856,16 @@ Acceptance adds C1–C3 (canvas, snapshots, open/return): 24/24 twice.
   and collapsed state persist (`sbr-dock`).
 - Acceptance C5 checks the full-tab review-mode page, collapsing and
   reopening the dock with real mouse input, and the emulated phone page.
+
+## 24. Backdrop and dock style (2026-12-04)
+
+- Full screen and phone/tablet standalone pages share the canvas backdrop:
+  the dot grid with the pointer spotlight, an ambient glow, and a caption
+  (device icon and variant name) under the frame. The glow takes the
+  story's accent from its same-origin snapshot (saturation-weighted average,
+  lifted to a visible mid-tone so dark UIs still glow) and falls back to the
+  theme's `--sbr-glow`; it is drawn both as a soft backdrop gradient and as
+  a box-shadow halo on the frame so large desktop frames do not hide it.
+- The dock has an opacity (15–100%) and shadow (0–100%) control on the bar;
+  both apply to the bar and the collapsed handle and persist with the dock
+  state. Blur scales with opacity so a nearly clear dock shows the app.

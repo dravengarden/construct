@@ -1,13 +1,19 @@
 /**
  * Floating control dock for the standalone page: a frosted bar that hovers
  * over the app, can be dragged anywhere, and collapses into a small handle.
- * Position (as fractions of the free space) and the collapsed state persist.
+ * Opacity and shadow are adjustable from the bar and apply to the handle too.
+ * Position (as fractions of the free space), collapsed state, opacity, and
+ * shadow persist.
  */
 import DragIndicatorIcon from '@mui/icons-material/DragIndicator';
 import MoreHorizIcon from '@mui/icons-material/MoreHoriz';
-import { Box, ButtonBase, Tooltip } from '@mui/material';
+import OpacityIcon from '@mui/icons-material/Opacity';
+import { Box, ButtonBase, Popover, Slider, Tooltip, Typography } from '@mui/material';
 import { type ReactNode, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { glassSx, tokens } from './tokens';
+
+const DEFAULT_OPACITY = 0.7;
+const DEFAULT_SHADOW = 0.5;
 
 const KEY = 'sbr-dock';
 const MARGIN = 12;
@@ -19,21 +25,47 @@ interface DockState {
   fx: number;
   fy: number;
   collapsed: boolean;
+  /** Surface opacity, 0.15–1. */
+  opacity: number;
+  /** Shadow strength, 0–1. */
+  shadow: number;
 }
 
 function load(): DockState {
   try {
     const v = JSON.parse(localStorage.getItem(KEY) ?? 'null') as Partial<DockState> | null;
     if (v && typeof v.fx === 'number' && typeof v.fy === 'number')
-      return { fx: clamp01(v.fx), fy: clamp01(v.fy), collapsed: v.collapsed === true };
+      return {
+        fx: clamp01(v.fx),
+        fy: clamp01(v.fy),
+        collapsed: v.collapsed === true,
+        opacity: typeof v.opacity === 'number' ? Math.max(0.15, Math.min(1, v.opacity)) : DEFAULT_OPACITY,
+        shadow: typeof v.shadow === 'number' ? clamp01(v.shadow) : DEFAULT_SHADOW,
+      };
   } catch {
     /* default */
   }
-  return { fx: 0.5, fy: 0, collapsed: false };
+  return { fx: 0.5, fy: 0, collapsed: false, opacity: DEFAULT_OPACITY, shadow: DEFAULT_SHADOW };
 }
 
 function clamp01(n: number): number {
   return Math.min(1, Math.max(0, n));
+}
+
+/** Surface styles for an opacity and shadow strength. */
+function surface(opacity: number, shadow: number) {
+  // Blur fades out with opacity so a nearly clear dock really shows the app.
+  const blur = Math.round(22 * Math.max(0, (opacity - 0.15) / 0.85));
+  return {
+    bgcolor: `color-mix(in srgb, ${tokens.paper} ${Math.round(opacity * 100)}%, transparent)`,
+    backdropFilter: blur ? `blur(${blur}px) saturate(150%)` : 'none',
+    WebkitBackdropFilter: blur ? `blur(${blur}px) saturate(150%)` : 'none',
+    border: `1px solid ${tokens.glassBorder}`,
+    boxShadow:
+      shadow > 0
+        ? `0 ${Math.round(2 + 10 * shadow)}px ${Math.round(6 + 34 * shadow)}px rgba(0,0,0,${(0.06 + 0.34 * shadow).toFixed(2)})`
+        : 'none',
+  };
 }
 
 export function Dock({ children }: { children: ReactNode }) {
@@ -41,6 +73,7 @@ export function Dock({ children }: { children: ReactNode }) {
   const [contentW, setContentW] = useState(0);
   const [win, setWin] = useState({ w: window.innerWidth, h: window.innerHeight });
   const [dragging, setDragging] = useState(false);
+  const [styleAnchor, setStyleAnchor] = useState<HTMLElement | null>(null);
   const contentRef = useRef<HTMLDivElement>(null);
   const drag = useRef<{ x: number; y: number; left: number; top: number; moved: boolean } | null>(null);
 
@@ -99,7 +132,7 @@ export function Dock({ children }: { children: ReactNode }) {
     <Box
       data-dock={state.collapsed ? 'collapsed' : 'open'}
       sx={{
-        ...glassSx,
+        ...surface(state.opacity, state.shadow),
         position: 'fixed',
         zIndex: 20,
         left,
@@ -111,7 +144,7 @@ export function Dock({ children }: { children: ReactNode }) {
         display: 'flex',
         alignItems: 'center',
         overflow: 'hidden',
-        transition,
+        transition: `${transition}, background-color 160ms ease, box-shadow 160ms ease`,
         userSelect: 'none',
       }}
     >
@@ -154,7 +187,76 @@ export function Dock({ children }: { children: ReactNode }) {
         }}
       >
         {children}
+        <DockDivider />
+        <DockButton label="Dock opacity and shadow" onClick={(e) => setStyleAnchor(e.currentTarget)}>
+          <OpacityIcon sx={{ fontSize: 18 }} />
+        </DockButton>
       </Box>
+      <Popover
+        open={Boolean(styleAnchor)}
+        anchorEl={styleAnchor}
+        onClose={() => setStyleAnchor(null)}
+        anchorOrigin={{ vertical: 'bottom', horizontal: 'center' }}
+        transformOrigin={{ vertical: 'top', horizontal: 'center' }}
+        slotProps={{ paper: { sx: { ...glassSx, borderRadius: '16px', mt: 1, p: 2, width: 260 } } }}
+      >
+        <StyleSlider
+          label="Opacity"
+          value={state.opacity}
+          min={0.15}
+          onChange={(opacity) => setState((s) => ({ ...s, opacity }))}
+        />
+        <StyleSlider
+          label="Shadow"
+          value={state.shadow}
+          min={0}
+          onChange={(shadow) => setState((s) => ({ ...s, shadow }))}
+        />
+        <ButtonBase
+          onClick={() => setState((s) => ({ ...s, opacity: DEFAULT_OPACITY, shadow: DEFAULT_SHADOW }))}
+          sx={{
+            mt: 0.5,
+            px: 1,
+            py: 0.5,
+            borderRadius: 999,
+            fontSize: 12,
+            color: tokens.textSecondary,
+            '&:hover': { bgcolor: tokens.hover },
+          }}
+        >
+          Reset
+        </ButtonBase>
+      </Popover>
+    </Box>
+  );
+}
+
+function StyleSlider({
+  label,
+  value,
+  min,
+  onChange,
+}: {
+  label: string;
+  value: number;
+  min: number;
+  onChange: (v: number) => void;
+}) {
+  return (
+    <Box sx={{ mb: 1 }}>
+      <Box sx={{ display: 'flex', justifyContent: 'space-between' }}>
+        <Typography sx={{ fontSize: 12.5, color: tokens.text }}>{label}</Typography>
+        <Typography sx={{ fontSize: 12, color: tokens.textMuted }}>{Math.round(value * 100)}%</Typography>
+      </Box>
+      <Slider
+        size="small"
+        aria-label={label}
+        value={value}
+        min={min}
+        max={1}
+        step={0.01}
+        onChange={(_, v) => onChange(v as number)}
+      />
     </Box>
   );
 }

@@ -25,12 +25,13 @@ import {
   Typography,
 } from '@mui/material';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { canvasShell } from '../../shared/canvas';
+import { canvasShell, snapshotName } from '../../shared/canvas';
 import type { Json, RuntimeSchema, StoryToHost } from '../../shared/protocol';
 import type { Board, KeyboardLayout, ManifestDevice, ReviewDetail, ReviewSummary, Shell } from '../../shared/types';
 import { api, subscribeEvents } from './api';
+import { Backdrop, glowColor, useAmbientColor } from './Backdrop';
 import { browserEnv, HostBridge } from './bridge';
-import { Canvas, type CanvasCellRef, type CanvasHandle, navigationOrder } from './Canvas';
+import { Canvas, type CanvasCellRef, type CanvasHandle, DeviceIcon, navigationOrder } from './Canvas';
 import { FloatingMenu, Glass, Pill, ThemePill, ZoomPill } from './Chrome';
 import { DeviceStage, SANDBOX, type ScaleMode } from './DeviceStage';
 import { Dock, DockButton, DockDivider } from './Dock';
@@ -138,6 +139,10 @@ export function App() {
   const frameUrl =
     view.mode !== 'canvas' && rv?.storybook && storyId ? storyFrameUrl(rv.storybook, storyId, view, reviewMode) : null;
   const frameKey = `${frameUrl ?? ''}#${frameNonce}`;
+  const snap = rv?.buildId && storyId && view.mode !== 'canvas' ? snapshotName(storyId, device.id) : null;
+  const ambient = useAmbientColor(
+    snap && rv?.buildId ? `/api/snapshots/${rv.id}/${rv.buildId}/${encodeURIComponent(snap)}` : null,
+  );
 
   const layout = kbLayout ?? defaultLayout(device);
   const kbVisible =
@@ -610,29 +615,38 @@ export function App() {
         </Box>
       ) : !inCanvas ? (
         // The stage starts below the floating top bar so pills never cover the app.
-        <Box sx={{ position: 'absolute', top: inPage ? 0 : 64, left: 0, right: 0, bottom: 0, display: 'flex' }}>
-          <DeviceStage
-            frameUrl={frameUrl}
-            frameKey={frameKey}
-            device={device}
-            geometry={geometry}
-            landscape={view.orientation === 'landscape'}
-            shell={view.shell}
-            scale={scale}
-            keyboard={{
-              visible: kbVisible,
-              layout,
-              height: kbHeight,
-              accessory: kbAccessoryOn,
-              applied: kbVisible ? appliedOverlap : 0,
-            }}
-            dark={scheme === 'dark'}
-            iframeRef={iframeRef}
-            onFrameLoad={onFrameLoad}
-            banner={banner}
-            inert={frameInert}
-          />
-        </Box>
+        <Backdrop glow={ambient}>
+          <Box sx={{ position: 'absolute', top: inPage ? 0 : 64, left: 0, right: 0, bottom: 0, display: 'flex' }}>
+            <DeviceStage
+              frameUrl={frameUrl}
+              frameKey={frameKey}
+              device={device}
+              geometry={geometry}
+              landscape={view.orientation === 'landscape'}
+              shell={view.shell}
+              scale={scale}
+              keyboard={{
+                visible: kbVisible,
+                layout,
+                height: kbHeight,
+                accessory: kbAccessoryOn,
+                applied: kbVisible ? appliedOverlap : 0,
+              }}
+              dark={scheme === 'dark'}
+              iframeRef={iframeRef}
+              onFrameLoad={onFrameLoad}
+              banner={banner}
+              inert={frameInert}
+              glow={glowColor(ambient, 0.38)}
+              caption={
+                <>
+                  <DeviceIcon kind={device.kind} />
+                  {variantName ?? device.name}
+                </>
+              }
+            />
+          </Box>
+        </Backdrop>
       ) : null}
 
       {/* Top left: boards toggle / back, review title */}

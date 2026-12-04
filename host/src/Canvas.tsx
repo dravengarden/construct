@@ -20,6 +20,7 @@ import {
 } from 'react';
 import { boardDevices, canvasShell, snapshotName } from '../../shared/canvas';
 import type { Board, ManifestDevice, ReviewDetail } from '../../shared/types';
+import { DotLayers, useSpotlight } from './Backdrop';
 import { FrameToolbar } from './Chrome';
 import { geometryFor, resolveDevice } from './devices';
 import { tokens } from './tokens';
@@ -151,7 +152,7 @@ interface Props {
   onZoom: (z: number) => void;
 }
 
-function DeviceIcon({ kind }: { kind: ManifestDevice['kind'] }) {
+export function DeviceIcon({ kind }: { kind: ManifestDevice['kind'] }) {
   const sx = { fontSize: 14, color: tokens.textMuted };
   if (kind === 'desktop') return <DesktopMacOutlinedIcon sx={sx} />;
   if (kind === 'tablet') return <TabletMacOutlinedIcon sx={sx} />;
@@ -163,7 +164,6 @@ export const Canvas = forwardRef<CanvasHandle, Props>(function Canvas(
   ref,
 ) {
   const hostRef = useRef<HTMLDivElement>(null);
-  const spotRef = useRef<HTMLDivElement>(null);
   const [size, setSize] = useState({ w: 1200, h: 800 });
   const camKey = `sbr-camera:${review.id}`;
   const [cam, setCam] = useState<Camera>(() => {
@@ -293,20 +293,7 @@ export const Canvas = forwardRef<CanvasHandle, Props>(function Canvas(
   }, [zoomAt]);
 
   // Dot spotlight that follows the pointer and fades when it rests (Stitch).
-  const idle = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const moveSpot = (e: React.PointerEvent) => {
-    const el = spotRef.current;
-    const host = hostRef.current;
-    if (!el || !host) return;
-    const r = host.getBoundingClientRect();
-    el.style.setProperty('--mx', `${e.clientX - r.left}px`);
-    el.style.setProperty('--my', `${e.clientY - r.top}px`);
-    el.style.opacity = '1';
-    if (idle.current) clearTimeout(idle.current);
-    idle.current = setTimeout(() => {
-      el.style.opacity = '0';
-    }, 450);
-  };
+  const { spotRef, move: moveSpot, hide: hideSpot } = useSpotlight(hostRef);
 
   // Drag the background to pan.
   const drag = useRef<{ x: number; y: number; cx: number; cy: number; moved: boolean } | null>(null);
@@ -388,9 +375,7 @@ export const Canvas = forwardRef<CanvasHandle, Props>(function Canvas(
       onPointerDown={onPointerDown}
       onPointerMove={onPointerMove}
       onPointerUp={onPointerUp}
-      onPointerLeave={() => {
-        if (spotRef.current) spotRef.current.style.opacity = '0';
-      }}
+      onPointerLeave={hideSpot}
       sx={{
         position: 'absolute',
         inset: 0,
@@ -401,32 +386,7 @@ export const Canvas = forwardRef<CanvasHandle, Props>(function Canvas(
       }}
     >
       {/* Dot grid + pointer spotlight */}
-      <Box
-        sx={{
-          position: 'absolute',
-          inset: 0,
-          backgroundImage: `radial-gradient(${tokens.dot} 1.2px, transparent 1.4px)`,
-          backgroundSize: `${dotSize}px ${dotSize}px`,
-          backgroundPosition: `${cam.x}px ${cam.y}px`,
-          pointerEvents: 'none',
-        }}
-      />
-      <Box
-        ref={spotRef}
-        sx={{
-          position: 'absolute',
-          inset: 0,
-          opacity: 0,
-          transition: 'opacity 500ms ease',
-          backgroundImage: `radial-gradient(${tokens.dotHot} 1.4px, transparent 1.6px)`,
-          backgroundSize: `${dotSize}px ${dotSize}px`,
-          backgroundPosition: `${cam.x}px ${cam.y}px`,
-          WebkitMaskImage:
-            'radial-gradient(circle 110px at var(--mx, -999px) var(--my, -999px), #000 0%, transparent 100%)',
-          maskImage: 'radial-gradient(circle 110px at var(--mx, -999px) var(--my, -999px), #000 0%, transparent 100%)',
-          pointerEvents: 'none',
-        }}
-      />
+      <DotLayers size={dotSize} x={cam.x} y={cam.y} spotRef={spotRef} />
       <Box
         sx={{
           position: 'absolute',
