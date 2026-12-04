@@ -581,7 +581,8 @@ export function App() {
           )}
         </>
       ) : !inCanvas ? (
-        <Box sx={{ position: 'absolute', inset: 0, display: 'flex' }}>
+        // The stage starts below the floating top bar so pills never cover the app.
+        <Box sx={{ position: 'absolute', top: 64, left: 0, right: 0, bottom: 0, display: 'flex' }}>
           <DeviceStage
             frameUrl={frameUrl}
             frameKey={frameKey}
