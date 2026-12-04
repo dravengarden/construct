@@ -1,14 +1,14 @@
-# Storybook Review — design and build plan
+# Storybook Canvas — design and build plan
 
 Status: **Implemented. Revision 4 (§18) supersedes the worktree/publication model of §3, §7.2, and §8; see §17 for earlier deviations.**
 Revision 2 addressed the first high-risk design review (§16). Revision 3 moves
-the tool into this private repository (`dravengarden/storybook-review`,
+the tool into this private repository (`dravengarden/storybook-canvas`,
 registered in Columbus as an `external` project). Work in this repository is
 the tool itself. Changes in Columbus (publisher, addon, `hawk-routes`, Hawk
 service enablement, skill) and in Cowboy (§11) are made in those repositories'
 own task worktrees, following their own `AGENTS.md`.
 
-Storybook Review is a desktop-first review tool for a worktree's published
+Storybook Canvas is a desktop-first review tool for a worktree's published
 Storybook.
 
 - A person picks a publication and steps through design variants on real
@@ -18,7 +18,7 @@ Storybook.
 - Design decisions happen in chat. The tool renders what the worktree
   published and collects feedback.
 
-Storybook Review builds on the per-worktree Storybook pipeline in
+Storybook Canvas builds on the per-worktree Storybook pipeline in
 [`storybook-worktree-previews.md`](storybook-worktree-previews.md):
 `project-defs/<id>/storybook.json`, `storybook-preview publish` with its
 isolated CDP QA, `hawk route` static sites, and the `storybook-ui-review`
@@ -120,8 +120,8 @@ export const Live = meta.story({ name: "Live · production", render: () => <Cowb
 ## 4. Architecture
 
 ```text
-MacBook: Storybook Review desktop shell (Tauri) or overlay browser
-  Host  https://storybook-review.columbus.stormbird.xyz
+MacBook: Storybook Canvas desktop shell (Tauri) or overlay browser
+  Host  https://storybook-canvas.columbus.stormbird.xyz
    └─ <iframe sandbox="allow-scripts allow-same-origin allow-forms allow-modals allow-pointer-lock">
         https://storybook-<…>.columbus.stormbird.xyz/iframe.html?id=<story>&viewMode=story&sbr=<view-params>
         ↕ MessageChannel (fresh per load; origin-checked handshake)
@@ -206,7 +206,7 @@ When review mode is active:
    origin.
 2. The bridge accepts `sbr-init` only when `event.source === window.parent`
    and `event.origin` equals the Host origin. The Host origin is a build-time
-   preset option, default `https://storybook-review.columbus.stormbird.xyz`.
+   preset option, default `https://storybook-canvas.columbus.stormbird.xyz`.
 3. The bridge accepts only the first init. After that it uses only the port.
 4. Reloading or navigating the iframe creates a new channel. The Host closes
    the old port and ignores anything from it.
@@ -345,7 +345,7 @@ Follow `machines/hawk/nixos/AGENTS.md` and
 
 1. **Framing.**
    - A `hawk-routes` config option `previewFrameAncestors` (an exact-origin
-     list, here `https://storybook-review.columbus.stormbird.xyz`).
+     list, here `https://storybook-canvas.columbus.stormbird.xyz`).
    - It applies only to `GET`/`HEAD` of `/iframe.html` on `storybook-*`
      preview sites, sending
      `Content-Security-Policy: frame-ancestors 'self' <origins>`.
@@ -356,7 +356,7 @@ Follow `machines/hawk/nixos/AGENTS.md` and
      `Authorization`, or `Set-Cookie` on preview responses.
    - Tests cover path scoping and header values.
 2. **Reserved host.**
-   - `storybook-review.columbus.stormbird.xyz` is declared in the routes
+   - `storybook-canvas.columbus.stormbird.xyz` is declared in the routes
      config as a reserved port route to the service's loopback port, so it
      can never be claimed by a `storybook-*` preview site (publisher labels
      always carry a project, suffix, and hash).
@@ -367,17 +367,17 @@ Follow `machines/hawk/nixos/AGENTS.md` and
    `nixosModules.default` (options: `enable`, `port`, `hostOrigin`,
    `agentGroup`) and `packages.<system>.default`, which contains the service,
    the CLI, and the built Host. Hawk adds the flake input
-   `git+ssh://git@github.com/dravengarden/storybook-review.git?ref=refs/heads/main`
+   `git+ssh://git@github.com/dravengarden/storybook-canvas.git?ref=refs/heads/main`
    (same pattern as `argus` in `machines/hawk/nixos/flake.nix`) and enables
-   it in `services/storybook-review`. The module provides:
-   - `DynamicUser=yes`, `StateDirectory=storybook-review`,
-     `RuntimeDirectory=storybook-review`, `ProtectSystem=strict`,
+   it in `services/storybook-canvas`. The module provides:
+   - `DynamicUser=yes`, `StateDirectory=storybook-canvas`,
+     `RuntimeDirectory=storybook-canvas`, `ProtectSystem=strict`,
      `ProtectHome=yes`.
    - Read access to the site registry through a `hawk-routes`-provided reader
      group. Verify the registry permissions and add the group in the
      `hawk-routes` module if needed.
-   - The agent socket `/run/storybook-review/agent.sock` is mode `0660`,
-     owned by group `storybook-review-agents`, which includes `draven`.
+   - The agent socket `/run/storybook-canvas/agent.sock` is mode `0660`,
+     owned by group `storybook-canvas-agents`, which includes `draven`.
 4. **Rollout.**
    - Build the exact commit and run `just verify-full`.
    - Before activation, test the candidate in a disposable VM or loopback
@@ -437,11 +437,11 @@ Follow `machines/hawk/nixos/AGENTS.md` and
     with a note. HTTPS cannot resolve comments. Recorded actor:
     `agent:<uid>` from `SO_PEERCRED`.
 
-## 8. CLI (`storybook-review`)
+## 8. CLI (`storybook-canvas`)
 
 The CLI is the same Bun program as the service, compiled with
 `bun build --compile` for linux-x64. The NixOS module installs it on the
-system `PATH` as `storybook-review`. It talks to the agent socket.
+system `PATH` as `storybook-canvas`. It talks to the agent socket.
 
 | Command | Effect |
 |---|---|
@@ -451,7 +451,7 @@ system `PATH` as `storybook-review`. It talks to the agent socket.
 | `resolve <comment-id> --note …` | Append a status row as `agent:<uid>`. |
 
 Self-check stays in `storybook-preview publish` QA. On a Mac, the desktop
-shell handles `storybook-review://open?pub=…&…` links that the CLI prints
+shell handles `storybook-canvas://open?pub=…&…` links that the CLI prints
 alongside the HTTPS URL.
 
 ## 9. Desktop shell (`desktop/`, Tauri 2, macOS)
@@ -462,7 +462,7 @@ alongside the HTTPS URL.
   Close Window (`Cmd+W`), Reload (`Cmd+R`), history, and zoom keys. It keeps
   Quit and the edit menu (copy and paste). A test checks the menu
   definition.
-- Deep link `storybook-review://open?…` maps to Host URL parameters on the
+- Deep link `storybook-canvas://open?…` maps to Host URL parameters on the
   fixed origin. Unknown parameters are dropped.
 - No remote IPC capabilities. Notifications are deferred.
 - Built and signed only on the Mac (`machines/macbook-air` `access.sshAlias`),
@@ -479,10 +479,10 @@ Extend `plugins/columbus-harness/skills/storybook-ui-review/SKILL.md` with a
 2. **Publish.** For draft-only worktrees, run `storybook-preview publish
    --project <id> --pre-plan --base origin/main`. When production files also
    changed, use the regular publish. QA must pass.
-3. **Hand off.** Run `storybook-review open --board <file>` and send the URL
+3. **Hand off.** Run `storybook-canvas open --board <file>` and send the URL
    with one line of rationale per variant.
 4. **Iterate.**
-   - When the user says they reviewed, read `storybook-review feedback`
+   - When the user says they reviewed, read `storybook-canvas feedback`
      together with the chat.
    - Revise or fork variants, then republish.
    - `resolve` each addressed comment with a note.
@@ -542,14 +542,14 @@ Extend `plugins/columbus-harness/skills/storybook-ui-review/SKILL.md` with a
 ## 12. Repository layout and toolchain
 
 ```text
-storybook-review/                   # this repository (Columbus external project)
+storybook-canvas/                   # this repository (Columbus external project)
   AGENTS.md CLAUDE.md README.md
   flake.nix flake.lock              # devShell, packages.default, nixosModules.default
   justfile                          # verify = typecheck + lint + test + build + nix build
   package.json bun.lock             # one package: host + service + cli
   shared/{protocol.ts,feedback.ts,limits.ts}
   service/{main.ts,publications.ts,store.ts,http.ts,socket.ts}
-  cli/main.ts                       # `storybook-review serve|open|boards|feedback|resolve`
+  cli/main.ts                       # `storybook-canvas serve|open|boards|feedback|resolve`
   host/{index.html,vite.config.ts,src/…}
   desktop/                          # Tauri 2 macOS shell (built only on the Mac)
   nix/{package.nix,module.nix}
@@ -569,7 +569,7 @@ Changes made outside this repository, each in its own task worktree:
 ```text
 Columbus  scripts/storybook-preview.ts      exported projection/normalization, build manifest (+ devices)
 Columbus  projects/storybook-addon-apple-device/src/review/{early.ts,bridge.ts,runtime.ts,picker.ts}
-Columbus  machines/hawk/nixos/{flake.nix,internal/routes/*,services/storybook-review}
+Columbus  machines/hawk/nixos/{flake.nix,internal/routes/*,services/storybook-canvas}
 Columbus  plugins/columbus-harness/skills/storybook-ui-review/SKILL.md
 Cowboy    §11
 ```
@@ -627,7 +627,7 @@ Cowboy    §11
   6. Start a pinned comment, then republish mid-draft. The draft survives,
      saves with the original `buildId` and variant, and a late pick is
      discarded.
-  7. `storybook-review feedback --json` over the socket returns it.
+  7. `storybook-canvas feedback --json` over the socket returns it.
      `resolve` records `agent:<uid>`. The original comment is intact.
 - Existing gates:
   - `storybook-preview publish` QA with the bridge present.
@@ -654,7 +654,7 @@ Cowboy    §11
   talks to stories.
 - Feedback lives in the service's SQLite store, keyed by worktree and board,
   never in worktrees.
-- The Host name is `storybook-review.columbus.stormbird.xyz` (full name, owner decision 2026-12-04; originally `sb-review`). It is a reserved port route, so it can never be published as a `storybook-*` preview site, and the framing exception applies only to static preview sites.
+- The Host name is `storybook-canvas.columbus.stormbird.xyz` (full name, owner decision 2026-12-04; originally `sb-review`). It is a reserved port route, so it can never be published as a `storybook-*` preview site, and the framing exception applies only to static preview sites.
 - Framing is relaxed only for `/iframe.html` on preview sites, only for the
   Host.
 - Agents resolve only through the Unix socket.
@@ -671,7 +671,7 @@ addresses them:
 | 3 | Channel eval bypass | Manager handlers disabled in review mode (§5.2) |
 | 4 | Per-document channel | Fresh `MessageChannel` per load; relay removed (§5.3) |
 | 5 | Storage confinement and limits | SQLite with server-resolved IDs, explicit limits (§7.2) |
-| 6 | Reserved host name | `storybook-review` reserved declaratively (§7.1) |
+| 6 | Reserved host name | `storybook-canvas` reserved declaratively (§7.1) |
 | 7 | Revision labeling | Build manifest; the rendered document reports `buildId` (§5.4) |
 | 8 | Comment context drift | Context captured at start; draft persisted (§6.3) |
 | 9 | Resolution and expiry data loss | Immutable comments, status history, open comments retained (§7.2) |
@@ -693,7 +693,7 @@ it names; everything else was built as written.
 
 | Plan text | Implemented | Why |
 |---|---|---|
-| §7.1.3 agent socket mode `0660`, group `storybook-review-agents` with `draven` | Socket mode `0666`; authorization by the SO_PEERCRED uid allowlist (`services.storybook-review.agentUids`, Hawk: `[ 1000 ]`); actor `agent:<uid>` unchanged | Group membership reaches only processes started after a re-login; already-running agent sessions (Cowboy user units) would be locked out. The kernel-attested uid is the same trust anchor and applies immediately. |
+| §7.1.3 agent socket mode `0660`, group `storybook-canvas-agents` with `draven` | Socket mode `0666`; authorization by the SO_PEERCRED uid allowlist (`services.storybook-canvas.agentUids`, Hawk: `[ 1000 ]`); actor `agent:<uid>` unchanged | Group membership reaches only processes started after a re-login; already-running agent sessions (Cowboy user units) would be locked out. The kernel-attested uid is the same trust anchor and applies immediately. |
 | §7.2 fetch `sbr-build.json` / `index.json` over loopback HTTPS with the site `Host` header | Read from the confined site tree (`/var/lib/hawk-routes/sites/<host>/<activeGen>/`) with `O_NOFOLLOW`, regular-file and 5 MiB checks; cached by `<host>/<gen>` | The registry and generations are world-readable and immutable; reading the exact served bytes needs no network hop. The service still never talks to story documents. |
 | §2.2 / §7.2 the service uses the publisher's exported projection and normalization | The publisher embeds the normalized boards (`boardsFromIndex`) and the device table with per-orientation/shell geometry in `sbr-build.json`; the service projects `sites.json` itself | No cross-repository import at runtime: the manifest carries the publisher's normalization, so there is still one implementation. Plain-mode publications fall back to `index.json` with `Drafts/` titles. |
 | §5.1 device ids such as `iphone-18-pro` | Existing addon ids (`iphone18Pro`, `ipadPro11`, …) plus `desktop-<w>`, `android-medium`, `custom:<w>x<h>:<kind>` | Keeps one table and existing Storybook globals stable. |
@@ -716,7 +716,7 @@ like a browser tool. Reviews are registered by config file; a deleted file is
 shown with a friendly notice.
 
 - **Review file** (JSONC, anywhere; `schema/review.schema.json`, printed by
-  `storybook-review example`): `id` (permanent; feedback key), `title`,
+  `storybook-canvas example`): `id` (permanent; feedback key), `title`,
   `storybook` (https origin), optional `description` and `boards`
   (`title` or `file`, `question`, `devices`, ordered `variants` with notes).
   Omitted boards = every board, drafts first.
@@ -741,10 +741,10 @@ shown with a friendly notice.
 - **Host**: review picker with state badges; banner (last good version) or
   full-stage panel per state with "copy note for the agent", comment export,
   and hiding of reviews whose file is gone.
-- **Service** runs as a configured user (`services.storybook-review.user`)
+- **Service** runs as a configured user (`services.storybook-canvas.user`)
   so it can read review files; Storybooks under routed zones are fetched via
   the local router with the site Host header.
-- **Skill**: `skills/storybook-review/SKILL.md`, installed on Hawk from the
+- **Skill**: `skills/storybook-canvas/SKILL.md`, installed on Hawk from the
   package; MCP (lazy, Cowboy-style) can wrap the CLI's JSON later.
 
 Acceptance 2026-12-04 (`tools/acceptance.ts --storybook <origin>`): 21/21,
@@ -766,7 +766,7 @@ Frames nearest the middle that are at least 240 px on screen run the real
 app (up to 6, view-only: `inert`, so autofocusing apps cannot take keys or
 scroll the canvas). All others show a snapshot the service captures per
 (story, device) for the current build with headless Chrome over CDP
-(`services.storybook-review.cdpUrl`, Hawk's anonymous chrome-debug), served
+(`services.storybook-canvas.cdpUrl`, Hawk's anonymous chrome-debug), served
 same-origin from `/api/snapshots/<review>/<build>/<file>` and refreshed via
 `snapshot-ready` events. Labels are drawn in screen space so they stay
 readable at any zoom. The Mac desktop shell and the phone (QR) page are
@@ -869,3 +869,20 @@ Acceptance adds C1–C3 (canvas, snapshots, open/return): 24/24 twice.
 - The dock has an opacity (15–100%) and shadow (0–100%) control on the bar;
   both apply to the bar and the collapsed handle and persist with the dock
   state. Blur scales with opacity so a nearly clear dock shows the app.
+
+## 25. Renamed to Storybook Canvas (2026-12-04)
+
+- Owner decision: the product is **Storybook Canvas** (formerly Storybook
+  Review). Repository `dravengarden/storybook-canvas` (GitHub redirects the
+  old name), CLI and package `storybook-canvas`, skill `storybook-canvas`,
+  service/state/runtime `storybook-canvas`, Host
+  `https://storybook-canvas.columbus.stormbird.xyz`, deep links
+  `storybook-canvas://`, socket override `STORYBOOK_CANVAS_SOCKET`.
+- Earlier sections keep their text with the new name substituted; the
+  concepts (review files, review ids, boards, variants) are unchanged.
+- Migration: the NixOS module copies `/var/lib/storybook-review` into the new
+  state directory once (the old one stays for rollback); the service renames
+  `feedback.sqlite` to `registry.sqlite`. `legacyOrigins` redirects the old
+  Host origin (308) so existing links keep working.
+- Internal identifiers stay: the `sbr` URL parameter and protocol prefix,
+  `SBR_*` environment variables, and `sbr-*` local storage keys.

@@ -523,7 +523,7 @@ export function resolveBoards(
         message: `no board with ${field} "${want}" in this Storybook`,
         hint: s
           ? `did you mean "${s}"?`
-          : 'run `storybook-review check <file>` after publishing; titles come from the CSF meta',
+          : 'run `storybook-canvas check <file>` after publishing; titles come from the CSF meta',
       });
       return;
     }

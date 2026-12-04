@@ -1,16 +1,16 @@
 ---
-name: storybook-review
-description: Put UI design directions in front of the user on real device frames with Storybook Review — write and register a review file (JSONC), hand over the link, iterate on the user's chat feedback, and clean up. Use when the user should look at Storybook stories (draft variants or the live app) on desktop/iPhone/iPad/Android.
+name: storybook-canvas
+description: Put UI design directions in front of the user on real device frames with Storybook Canvas — write and register a review file (JSONC), hand over the link, iterate on the user's chat feedback, and clean up. Use when the user should look at Storybook stories (draft variants or the live app) on desktop/iPhone/iPad/Android.
 ---
 
-# Storybook Review
+# Storybook Canvas
 
-Storybook Review renders any Storybook built with
+Storybook Canvas renders any Storybook built with
 `@columbus/storybook-addon-apple-device` on device frames (desktop, iPhone,
 iPad, Android, custom; browser / home-screen / native shells; software
 keyboard) on a canvas, with full-screen and standalone-page views and a
 controls widget for app runtime state and story args. **You drive it with
-the `storybook-review` CLI.** It does not know about worktrees, branches, or
+the `storybook-canvas` CLI.** It does not know about worktrees, branches, or
 publishing; that is your job.
 
 Feedback and design decisions happen in chat; the tool has no comments or
@@ -29,19 +29,19 @@ votes. It only shows what you registered.
    (prints the URL), or a dev server exposed with `hawk route`. It must be
    built with the current addon, otherwise Review runs in plain mode.
 3. **Write the review file** next to your work, e.g.
-   `<worktree>/storybook-review.jsonc`. `storybook-review example` prints an
+   `<worktree>/storybook-canvas.jsonc`. `storybook-canvas example` prints an
    annotated template. Keep `id` stable: open Hosts and links use it.
 4. **Check, then register.**
 
    ```bash
-   storybook-review check ./storybook-review.jsonc      # validates file + boards/stories against the Storybook
-   storybook-review register ./storybook-review.jsonc
+   storybook-canvas check ./storybook-canvas.jsonc      # validates file + boards/stories against the Storybook
+   storybook-canvas register ./storybook-canvas.jsonc
    ```
 
    Errors name the JSON path and suggest the fix (`did you mean …`). Fix and
    re-run `check` until it passes; `--json` gives structured errors.
-5. **Hand off.** `storybook-review open <id> [--board "Drafts/…"] [--device iphone18Pro]`
-   prints the HTTPS URL (and a `storybook-review://` deep link) and switches
+5. **Hand off.** `storybook-canvas open <id> [--board "Drafts/…"] [--device iphone18Pro]`
+   prints the HTTPS URL (and a `storybook-canvas://` deep link) and switches
    the user's open Review window to it. Send the URL with one line of
    rationale per variant.
 6. **Iterate.** The user answers in chat, naming boards and variants as the
@@ -50,18 +50,18 @@ votes. It only shows what you registered.
    Host reloads in place on a new build). `open` again to point the user at
    what changed.
 7. **Finish.** After the user decides, implement in production code, verify
-   via the `Live` variant, then `storybook-review unregister <id>` and delete
+   via the `Live` variant, then `storybook-canvas unregister <id>` and delete
    the review file.
 
 ## States and recovery
 
-`storybook-review list` / `show <id>` report each review's state; the Host
+`storybook-canvas list` / `show <id>` report each review's state; the Host
 shows the same with a copyable note for you.
 
 | State | Meaning | Do |
 |---|---|---|
 | `ok` | rendering | — |
-| `invalid` | the file or its boards/stories have errors; the last good version still renders | `storybook-review check <file>`, fix, save |
+| `invalid` | the file or its boards/stories have errors; the last good version still renders | `storybook-canvas check <file>`, fix, save |
 | `missing` | the registered file is gone (e.g. worktree cleaned) | recreate it and `register`, or `unregister <id>` if finished |
 | `unreachable` | the Storybook does not answer (preview expired) | republish; update `storybook` if the URL changed |
 
@@ -70,5 +70,5 @@ shows the same with a copyable note for you.
   register a new file instead.
 - Plain mode (no `/sbr-build.json`): rebuild the Storybook with the current
   addon; device shims and the controls widget need the bridge.
-- The CLI talks to `/run/storybook-review/agent.sock`; if it cannot connect,
+- The CLI talks to `/run/storybook-canvas/agent.sock`; if it cannot connect,
   the service is down — report that instead of retrying blindly.

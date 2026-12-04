@@ -10,7 +10,7 @@
   src,
 }:
 let
-  pname = "storybook-review";
+  pname = "storybook-canvas";
   version = "0.1.0";
   source = lib.cleanSourceWith {
     inherit src;
@@ -65,14 +65,14 @@ stdenvNoCC.mkDerivation {
     ln -s ${bun}/bin/bun $TMPDIR/bin/node
     export PATH=$TMPDIR/bin:$PATH
     bun node_modules/vite/bin/vite.js build --config host/vite.config.ts
-    bun build --compile --no-compile-autoload-bunfig --no-compile-autoload-dotenv --no-compile-autoload-tsconfig --no-compile-autoload-package-json --target=bun-linux-x64 cli/main.ts --outfile dist/storybook-review
+    bun build --compile --no-compile-autoload-bunfig --no-compile-autoload-dotenv --no-compile-autoload-tsconfig --no-compile-autoload-package-json --target=bun-linux-x64 cli/main.ts --outfile dist/storybook-canvas
   '';
   installPhase = ''
-    mkdir -p $out/bin $out/share/storybook-review
-    cp dist/storybook-review $out/bin/storybook-review
-    cp -R host/dist $out/share/storybook-review/host
-    cp schema/review.schema.json $out/share/storybook-review/review.schema.json
-    cp -R skills $out/share/storybook-review/skills
+    mkdir -p $out/bin $out/share/storybook-canvas
+    cp dist/storybook-canvas $out/bin/storybook-canvas
+    cp -R host/dist $out/share/storybook-canvas/host
+    cp schema/review.schema.json $out/share/storybook-canvas/review.schema.json
+    cp -R skills $out/share/storybook-canvas/skills
   '';
   # The CLI runs inside arbitrary repositories: never autoload their
   # bunfig.toml / .env / tsconfig / package.json (flags above).
@@ -82,9 +82,9 @@ stdenvNoCC.mkDerivation {
   dontPatchELF = true;
   passthru = { inherit deps; };
   meta = {
-    description = "Storybook Review: device review Host, feedback service, and agent CLI";
-    homepage = "https://github.com/dravengarden/storybook-review";
-    mainProgram = "storybook-review";
+    description = "Storybook Canvas: device review Host, feedback service, and agent CLI";
+    homepage = "https://github.com/dravengarden/storybook-canvas";
+    mainProgram = "storybook-canvas";
     platforms = [ "x86_64-linux" ];
   };
 }

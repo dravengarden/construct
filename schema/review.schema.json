@@ -1,8 +1,8 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "storybook-review/review.schema.json",
-  "title": "Storybook Review file",
-  "description": "One review: a Storybook (built with @columbus/storybook-addon-apple-device) and the boards/variants to review. JSONC: comments and trailing commas are allowed. `storybook-review check <file>` is authoritative.",
+  "$id": "storybook-canvas/review.schema.json",
+  "title": "Storybook Canvas file",
+  "description": "One review: a Storybook (built with @columbus/storybook-addon-apple-device) and the boards/variants to review. JSONC: comments and trailing commas are allowed. `storybook-canvas check <file>` is authoritative.",
   "type": "object",
   "additionalProperties": false,
   "required": ["id", "title", "storybook"],

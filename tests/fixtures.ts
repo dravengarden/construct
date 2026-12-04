@@ -99,7 +99,7 @@ export const REVIEW_FILE = `// review
 }
 `;
 
-export function writeReview(dir: string, text = REVIEW_FILE, name = 'storybook-review.jsonc'): string {
+export function writeReview(dir: string, text = REVIEW_FILE, name = 'storybook-canvas.jsonc'): string {
   const p = path.join(dir, name);
   fs.writeFileSync(p, text);
   return p;

@@ -1,13 +1,13 @@
 ---
 type: docs_index
-description: Storybook Review design and build documentation.
+description: Storybook Canvas design and build documentation.
 ---
 
 # Documentation index
 
 ## Scope
 
-Design contract for the Storybook Review tool and its integration points in
+Design contract for the Storybook Canvas tool and its integration points in
 Columbus and Cowboy.
 
 ## Reading order

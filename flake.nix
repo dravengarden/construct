@@ -1,5 +1,5 @@
 {
-  description = "Storybook Review — device review Host, feedback service, and CLI for published Storybooks";
+  description = "Storybook Canvas — device review Host, feedback service, and CLI for published Storybooks";
 
   # Match the NixOS release used by Hawk.
   inputs.nixpkgs.url = "github:NixOS/nixpkgs/nixos-26.05";
@@ -9,12 +9,12 @@
     let
       system = "x86_64-linux";
       pkgs = import nixpkgs { inherit system; };
-      storybook-review = pkgs.callPackage ./nix/package.nix { src = self; };
+      storybook-canvas = pkgs.callPackage ./nix/package.nix { src = self; };
     in
     {
       packages.${system} = {
-        inherit storybook-review;
-        default = storybook-review;
+        inherit storybook-canvas;
+        default = storybook-canvas;
       };
 
       nixosModules.default = import ./nix/module.nix { inherit self; };
@@ -29,7 +29,7 @@
       };
 
       checks.${system} = {
-        package = storybook-review;
+        package = storybook-canvas;
         module-eval =
           (nixpkgs.lib.nixosSystem {
             inherit system;
@@ -42,7 +42,7 @@
                   isNormalUser = true;
                   uid = 1000;
                 };
-                services.storybook-review = {
+                services.storybook-canvas = {
                   enable = true;
                   user = "draven";
                   agentUids = [ 1000 ];

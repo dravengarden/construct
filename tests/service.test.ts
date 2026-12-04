@@ -11,7 +11,7 @@ import { BRIDGE_PROTOCOL } from '../shared/protocol';
 import type { ServerEvent } from '../shared/types';
 import { BOARD_KEY, fakeStorybook, REVIEW, REVIEW_FILE, SB, tmpdir, writeReview } from './fixtures';
 
-const ORIGIN = 'https://storybook-review.columbus.stormbird.xyz';
+const ORIGIN = 'https://storybook-canvas.columbus.stormbird.xyz';
 const CSRF = 'test-token-1234567890';
 
 async function setup() {
@@ -202,7 +202,7 @@ describe('HTTPS API', () => {
 const servers: Array<{ close(): void }> = [];
 afterEach(() => {
   for (const s of servers.splice(0)) s.close();
-  delete process.env.STORYBOOK_REVIEW_SOCKET;
+  delete process.env.STORYBOOK_CANVAS_SOCKET;
 });
 
 async function socketSetup(allowedUids?: number[]) {
@@ -235,7 +235,7 @@ describe('agent socket and CLI', () => {
 
   test('CLI: check, register, list, show, open (navigates), unregister', async () => {
     const { dir, sockPath, seen, file } = await socketSetup();
-    process.env.STORYBOOK_REVIEW_SOCKET = sockPath;
+    process.env.STORYBOOK_CANVAS_SOCKET = sockPath;
     const out: string[] = [];
     const io = { out: (s: string) => out.push(s), cwd: dir };
 
@@ -247,7 +247,7 @@ describe('agent socket and CLI', () => {
     expect(out[0]).toContain(`ok: ${file}`);
 
     out.length = 0;
-    expect(await runCli(['register', 'storybook-review.jsonc'], io)).toBe(0);
+    expect(await runCli(['register', 'storybook-canvas.jsonc'], io)).toBe(0);
     expect(out[0]).toContain(`registered ${REVIEW} (ok)`);
 
     out.length = 0;
@@ -264,7 +264,7 @@ describe('agent socket and CLI', () => {
       board: BOARD_KEY,
       device: 'iphone18Pro',
     });
-    expect(lines[1]).toStartWith('storybook-review://open?review=');
+    expect(lines[1]).toStartWith('storybook-canvas://open?review=');
     expect(seen.some((e) => e.type === 'navigate' && e.target.device === 'iphone18Pro')).toBe(true);
 
     await expect(runCli(['open', REVIEW, '--board', 'Nope'], io)).rejects.toThrow(/not in review/);
@@ -283,5 +283,26 @@ describe('protocol copy', () => {
     if (!found) return;
     const ours = fs.readFileSync(path.join(import.meta.dir, '../shared/protocol.ts'), 'utf8');
     expect(fs.readFileSync(found, 'utf8')).toBe(ours);
+  });
+});
+
+describe('rename', () => {
+  test('legacy origins redirect to the Host origin', async () => {
+    const dir = tmpdir('sbr-legacy-');
+    const store = new ReviewStore(path.join(dir, 'r.sqlite'));
+    const events = new EventHub();
+    const registry = new ReviewRegistry(store, (e) => events.emit(e), fakeStorybook().fetcher);
+    const fetch = createFetchHandler({
+      registry,
+      hostDir: null,
+      hostOrigin: ORIGIN,
+      legacyOrigins: ['https://storybook-review.columbus.stormbird.xyz'],
+      csrfToken: CSRF,
+      events,
+    });
+    const res = await fetch(new Request('https://storybook-review.columbus.stormbird.xyz/?review=x&mode=page'));
+    expect(res.status).toBe(308);
+    expect(res.headers.get('location')).toBe(`${ORIGIN}/?review=x&mode=page`);
+    expect((await fetch(new Request(`${ORIGIN}/healthz`))).status).toBe(200);
   });
 });

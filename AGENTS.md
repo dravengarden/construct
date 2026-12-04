@@ -1,4 +1,4 @@
-# Storybook Review guidance
+# Storybook Canvas guidance
 
 Private repository registered in Columbus as an `external` project. Read
 [`docs/plan.md`](docs/plan.md) before changing anything; it is the build
@@ -10,7 +10,7 @@ contract and lists decisions not to revisit (§15).
 - `just verify` (typecheck, lint, unit tests, Host build, `nix build`,
   `nix flake check`) must pass before every commit.
 - Work in a task worktree, never in the stable checkout under
-  `~/columbus/projects/storybook-review`.
+  `~/columbus/projects/storybook-canvas`.
 - This repository owns only the Host, service, CLI, desktop shell, and Nix
   packaging. Publisher, addon, `hawk-routes`, Hawk service enablement, and the
   skill change in Columbus; adoption changes in Cowboy. Follow each

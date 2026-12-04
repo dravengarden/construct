@@ -1,16 +1,16 @@
 [package]
-name = "storybook-review-desktop"
+name = "storybook-canvas-desktop"
 version = "0.1.0"
-description = "Storybook Review desktop shell (macOS)"
+description = "Storybook Canvas desktop shell (macOS)"
 edition = "2021"
 publish = false
 
 [lib]
-name = "storybook_review_desktop"
+name = "storybook_canvas_desktop"
 path = "src/lib.rs"
 
 [[bin]]
-name = "storybook-review-desktop"
+name = "storybook-canvas-desktop"
 path = "src/main.rs"
 
 [build-dependencies]

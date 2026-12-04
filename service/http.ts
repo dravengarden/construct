@@ -17,6 +17,8 @@ export interface AppDeps {
   snapshots?: SnapshotService;
   hostDir: string | null;
   hostOrigin: string;
+  /** Former Host origins (e.g. before a rename); redirected to hostOrigin. */
+  legacyOrigins?: string[];
   csrfToken: string;
   events: EventHub;
 }
@@ -117,6 +119,7 @@ export function checkApiRequest(req: Request, hostOrigin: string, csrfToken: str
 
 export function createFetchHandler(deps: AppDeps): (req: Request) => Promise<Response> {
   const { registry, events } = deps;
+  const legacyHosts = new Set((deps.legacyOrigins ?? []).map((o) => new URL(o).host));
   let inFlight = 0;
 
   const serveHost = (pathname: string): Response => {
@@ -232,6 +235,13 @@ export function createFetchHandler(deps: AppDeps): (req: Request) => Promise<Res
     try {
       const url = new URL(req.url);
       if (url.pathname === '/healthz') return new Response('ok\n');
+      if (legacyHosts.has(url.host)) {
+        // Old links keep working; API calls must use the current origin.
+        return new Response(null, {
+          status: 308,
+          headers: { Location: `${deps.hostOrigin}${url.pathname}${url.search}`, 'Cache-Control': 'no-store' },
+        });
+      }
       if (url.pathname.startsWith('/api/')) return await api(req, url);
       if (req.method !== 'GET' && req.method !== 'HEAD') return new Response('method not allowed', { status: 405 });
       return serveHost(url.pathname);

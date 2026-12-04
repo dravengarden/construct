@@ -108,7 +108,7 @@ export async function handleAgentRequest(deps: SocketDeps, actor: string, req: u
       }
       return {
         ok: true,
-        result: { url, deepLink: `storybook-review://open${new URL(url).search}`, state: d.state, bridge: d.bridge },
+        result: { url, deepLink: `storybook-canvas://open${new URL(url).search}`, state: d.state, bridge: d.bridge },
       };
     }
     default:

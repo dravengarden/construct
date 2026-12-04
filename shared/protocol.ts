@@ -1,11 +1,11 @@
 /**
- * Storybook Review bridge protocol (`protocol: 1`).
+ * Storybook Canvas bridge protocol (`protocol: 1`).
  *
  * Host ↔ story traffic runs on a per-load `MessageChannel`. Every message is
  * schema-checked on receipt: known type, serialized size ≤ 64 KiB, bounded
  * strings. Unknown or malformed messages are dropped.
  *
- * The Storybook Review repository keeps a byte-identical copy of this file
+ * The Storybook Canvas repository keeps a byte-identical copy of this file
  * (`shared/protocol.ts`); both sides pin it with a digest test.
  */
 

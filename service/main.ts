@@ -1,4 +1,4 @@
-/** `storybook-review serve`: wire the projection, store, HTTPS surface, SSE, and agent socket. */
+/** `storybook-canvas serve`: wire the projection, store, HTTPS surface, SSE, and agent socket. */
 import { createHmac, randomBytes } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -20,6 +20,8 @@ export interface ServeOptions {
   cdpUrl: string | null;
   /** Agent socket peer uid allowlist (SO_PEERCRED). */
   agentUids: number[];
+  /** Former Host origins; requests for them are redirected to hostOrigin. */
+  legacyOrigins?: string[];
 }
 
 /** Stable CSRF token derived from a persisted secret (survives restarts). */
@@ -33,14 +35,24 @@ export function csrfTokenFor(stateDir: string): string {
     secret = randomBytes(32);
     fs.writeFileSync(file, secret, { mode: 0o600 });
   }
-  return createHmac('sha256', secret).update('storybook-review csrf v1').digest('base64url');
+  return createHmac('sha256', secret).update('storybook-canvas csrf v1').digest('base64url');
+}
+
+/** Before the rename the registry lived in `feedback.sqlite` (it once held comments). */
+function migrateLegacyDb(stateDir: string, dbFile: string): void {
+  const legacy = path.join(stateDir, 'feedback.sqlite');
+  if (fs.existsSync(dbFile) || !fs.existsSync(legacy)) return;
+  for (const suffix of ['', '-wal', '-shm']) {
+    if (fs.existsSync(legacy + suffix)) fs.renameSync(legacy + suffix, dbFile + suffix);
+  }
 }
 
 export function serve(opts: ServeOptions): { stop(): void } {
   fs.mkdirSync(opts.stateDir, { recursive: true, mode: 0o700 });
   fs.mkdirSync(opts.runtimeDir, { recursive: true });
-  // The file name predates the removal of comments; it now holds the registry.
-  const store = new ReviewStore(path.join(opts.stateDir, 'feedback.sqlite'));
+  const dbFile = path.join(opts.stateDir, 'registry.sqlite');
+  migrateLegacyDb(opts.stateDir, dbFile);
+  const store = new ReviewStore(dbFile);
   const events = new EventHub();
   const snapshots = new SnapshotService(path.join(opts.stateDir, 'snapshots'), opts.cdpUrl, (e) => events.emit(e));
   // The callback only runs after construction, so it may refer to `registry`.
@@ -90,6 +102,7 @@ export function serve(opts: ServeOptions): { stop(): void } {
       snapshots,
       hostDir: opts.hostDir,
       hostOrigin: opts.hostOrigin,
+      legacyOrigins: opts.legacyOrigins ?? [],
       csrfToken,
       events,
     }),
@@ -102,7 +115,7 @@ export function serve(opts: ServeOptions): { stop(): void } {
     navigate: (t) => events.navigate(t),
     allowedUids: opts.agentUids,
   });
-  console.log(`storybook-review serving ${opts.hostOrigin} on ${opts.listen}:${server.port}; agent socket ${sockPath}`);
+  console.log(`storybook-canvas serving ${opts.hostOrigin} on ${opts.listen}:${server.port}; agent socket ${sockPath}`);
 
   return {
     stop() {

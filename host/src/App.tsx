@@ -126,7 +126,7 @@ export function App() {
   useEffect(() => {
     const story = rv?.boards.flatMap((b) => b.stories).find((st) => st.id === view.story);
     document.title =
-      view.mode === 'page' && story && rv ? `${story.name} · ${rv.title}` : rv ? rv.title : 'Storybook Review';
+      view.mode === 'page' && story && rv ? `${story.name} · ${rv.title}` : rv ? rv.title : 'Storybook Canvas';
   }, [view.mode, view.story, rv]);
 
   const devices: ManifestDevice[] = rv?.devices.length ? rv.devices : FALLBACK_DEVICES;
@@ -228,7 +228,7 @@ export function App() {
             setSnapshotVersion((v) => ({ ...v, [k]: (v[k] ?? 0) + 1 }));
           }
         } else if (e.type === 'navigate') {
-          // An agent ran `storybook-review open`: switch this Host to it
+          // An agent ran `storybook-canvas open`: switch this Host to it
           // (once per navigate, even when replayed after a reconnect).
           const key = 'sbr-nav-seen';
           const seen = sessionStorage.getItem(key);

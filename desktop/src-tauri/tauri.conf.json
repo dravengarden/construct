@@ -1,8 +1,8 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
-  "productName": "Storybook Review",
+  "productName": "Storybook Canvas",
   "version": "0.1.0",
-  "identifier": "xyz.stormbird.storybook-review",
+  "identifier": "xyz.stormbird.storybook-canvas",
   "build": {
     "frontendDist": "../static"
   },
@@ -27,7 +27,7 @@
   "plugins": {
     "deep-link": {
       "desktop": {
-        "schemes": ["storybook-review"]
+        "schemes": ["storybook-canvas"]
       }
     }
   }

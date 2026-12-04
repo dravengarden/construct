@@ -1,5 +1,5 @@
-# NixOS module for the Storybook Review service. Hawk imports it from this
-# repository's flake (like Argus) and enables it in services/storybook-review.
+# NixOS module for the Storybook Canvas service. Hawk imports it from this
+# repository's flake (like Argus) and enables it in services/storybook-canvas.
 { self }:
 {
   config,
@@ -8,16 +8,16 @@
   ...
 }:
 let
-  cfg = config.services.storybook-review;
+  cfg = config.services.storybook-canvas;
 in
 {
-  options.services.storybook-review = {
-    enable = lib.mkEnableOption "Storybook Review Host, feedback service, and agent socket";
+  options.services.storybook-canvas = {
+    enable = lib.mkEnableOption "Storybook Canvas Host, feedback service, and agent socket";
     package = lib.mkOption {
       type = lib.types.package;
       default = self.packages.${pkgs.stdenv.hostPlatform.system}.default;
-      defaultText = lib.literalExpression "storybook-review.packages.\${system}.default";
-      description = "Package providing bin/storybook-review and share/storybook-review/host.";
+      defaultText = lib.literalExpression "storybook-canvas.packages.\${system}.default";
+      description = "Package providing bin/storybook-canvas and share/storybook-canvas/host.";
     };
     port = lib.mkOption {
       type = lib.types.port;
@@ -26,15 +26,21 @@ in
     };
     hostOrigin = lib.mkOption {
       type = lib.types.strMatching "https:/{2}[a-z0-9.-]+(:[0-9]+)?";
-      default = "https:" + "//storybook-review.columbus.stormbird.xyz";
+      default = "https:" + "//storybook-canvas.columbus.stormbird.xyz";
       description = "Exact Host origin; /api requests must carry it.";
+    };
+    legacyOrigins = lib.mkOption {
+      type = lib.types.listOf (lib.types.strMatching "https:/{2}[a-z0-9.-]+(:[0-9]+)?");
+      default = [ ];
+      example = [ ("https:" + "//storybook-review.columbus.stormbird.xyz") ];
+      description = "Former Host origins (for example before a rename); their requests are redirected to hostOrigin.";
     };
     agentUids = lib.mkOption {
       type = lib.types.listOf lib.types.ints.unsigned;
       default = [ ];
       example = [ 1000 ];
       description = ''
-        Peer uids allowed on the agent socket (/run/storybook-review/agent.sock).
+        Peer uids allowed on the agent socket (/run/storybook-canvas/agent.sock).
         Authorization uses the kernel-attested SO_PEERCRED uid. Empty admits
         only the service user itself.
       '';
@@ -68,8 +74,8 @@ in
   config = lib.mkIf cfg.enable {
     environment.systemPackages = [ cfg.package ];
 
-    systemd.services.storybook-review = {
-      description = "Storybook Review service";
+    systemd.services.storybook-canvas = {
+      description = "Storybook Canvas service";
       wantedBy = [ "multi-user.target" ];
       after = [ "network.target" ];
       environment = {
@@ -79,15 +85,26 @@ in
         SBR_ROUTER_URL = cfg.routerUrl;
         SBR_CDP_URL = cfg.cdpUrl;
         SBR_ROUTER_SUFFIXES = lib.concatStringsSep "," cfg.routerSuffixes;
-        SBR_HOST_DIR = "${cfg.package}/share/storybook-review/host";
+        SBR_HOST_DIR = "${cfg.package}/share/storybook-canvas/host";
         SBR_AGENT_UIDS = lib.concatMapStringsSep "," toString cfg.agentUids;
+        SBR_LEGACY_ORIGINS = lib.concatStringsSep "," cfg.legacyOrigins;
       };
       serviceConfig = {
+        # One-time move from the pre-rename state directory (Storybook Review).
+        # Runs as root before the service user starts; the old directory is
+        # left in place for rollback.
+        ExecStartPre = "+${pkgs.writeShellScript "storybook-canvas-migrate-state" ''
+          old=/var/lib/storybook-review
+          new=/var/lib/storybook-canvas
+          if [ -d "$old" ] && [ -z "$(ls -A "$new" 2>/dev/null)" ]; then
+            cp -a "$old"/. "$new"/
+          fi
+        ''}";
         ExecStart = "${lib.getExe cfg.package} serve";
         User = cfg.user;
-        StateDirectory = "storybook-review";
+        StateDirectory = "storybook-canvas";
         StateDirectoryMode = "0700";
-        RuntimeDirectory = "storybook-review";
+        RuntimeDirectory = "storybook-canvas";
         RuntimeDirectoryMode = "0755";
         UMask = "0077";
         ProtectSystem = "strict";

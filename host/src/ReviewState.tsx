@@ -4,21 +4,21 @@ import { tokens } from './tokens';
 
 /** A paste-ready instruction for the agent that owns the review file. */
 export function agentPrompt(r: ReviewDetail): string {
-  const lines = [`Storybook Review "${r.id}" needs attention: ${r.message ?? r.state}.`, `Review file: ${r.path}`];
+  const lines = [`Storybook Canvas "${r.id}" needs attention: ${r.message ?? r.state}.`, `Review file: ${r.path}`];
   if (r.errors.length) {
     lines.push('Errors:');
     for (const e of r.errors) lines.push(`- ${e.path}: ${e.message}${e.hint ? ` (hint: ${e.hint})` : ''}`);
   }
   if (r.state === 'missing') {
     lines.push(
-      `Recreate the file (or write a new one) and run \`storybook-review register <file>\`, or run \`storybook-review unregister ${r.id}\` if the review is finished.`,
+      `Recreate the file (or write a new one) and run \`storybook-canvas register <file>\`, or run \`storybook-canvas unregister ${r.id}\` if the review is finished.`,
     );
   } else if (r.state === 'unreachable') {
     lines.push(
-      'Republish the Storybook (storybook-preview publish), update "storybook" if the URL changed, then `storybook-review check <file>`.',
+      'Republish the Storybook (storybook-preview publish), update "storybook" if the URL changed, then `storybook-canvas check <file>`.',
     );
   } else {
-    lines.push(`Fix the file, then run \`storybook-review check ${r.path}\`; the service reloads it automatically.`);
+    lines.push(`Fix the file, then run \`storybook-canvas check ${r.path}\`; the service reloads it automatically.`);
   }
   return lines.join('\n');
 }
