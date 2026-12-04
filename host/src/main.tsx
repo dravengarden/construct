@@ -2,6 +2,8 @@ import { CssBaseline, ThemeProvider } from '@mui/material';
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { App } from './App';
+import { ErrorBoundary } from './ErrorBoundary';
+import { installTelemetry } from './telemetry';
 import { ThemeChoiceContext, useThemeChoice } from './theme';
 
 function Root() {
@@ -10,11 +12,15 @@ function Root() {
     <ThemeChoiceContext.Provider value={{ choice, scheme, setChoice }}>
       <ThemeProvider theme={muiTheme}>
         <CssBaseline />
-        <App />
+        <ErrorBoundary>
+          <App />
+        </ErrorBoundary>
       </ThemeProvider>
     </ThemeChoiceContext.Provider>
   );
 }
+
+installTelemetry();
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>

@@ -8,6 +8,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { canvasCells, SCHEMES, type Scheme, snapshotName } from '../shared/canvas';
 import type { DeviceGeometry, ReviewDetail, ServerEvent } from '../shared/types';
+import type { Telemetry } from './telemetry';
 
 const SETTLE_MS = 1200;
 const RENDER_TIMEOUT_MS = 15_000;
@@ -89,6 +90,7 @@ export class SnapshotService {
     private readonly dir: string,
     private readonly cdpUrl: string | null,
     private readonly emit: (e: ServerEvent) => void,
+    private readonly telemetry?: Telemetry,
   ) {}
 
   get enabled(): boolean {
@@ -203,9 +205,22 @@ export class SnapshotService {
     try {
       while (this.queue.length) {
         const job = this.queue.shift()!;
+        const t0 = performance.now();
+        const kind = job.mobile ? (job.device.startsWith('ipad') ? 'tablet' : 'phone') : 'desktop';
         try {
           cdp ??= await Cdp.connect(this.cdpUrl);
           await this.capture(cdp, job);
+          this.telemetry?.record({
+            level: 'info',
+            source: 'server',
+            event: 'perf.snapshot_capture',
+            attrs: {
+              kind,
+              scheme: job.scheme,
+              duration_ms: Math.round(performance.now() - t0),
+              queue: this.queue.length,
+            },
+          });
           this.emit({
             type: 'snapshot-ready',
             review: job.review,
@@ -216,6 +231,13 @@ export class SnapshotService {
           });
         } catch (e) {
           console.error('snapshot failed', job.storyId, job.device, e instanceof Error ? e.message : e);
+          this.telemetry?.record({
+            level: 'error',
+            source: 'server',
+            event: 'server.snapshot_failed',
+            msg: e instanceof Error ? e.message.slice(0, 300) : String(e).slice(0, 300),
+            attrs: { kind, device: job.device, story: job.storyId, review: job.review },
+          });
           cdp?.close();
           cdp = null;
         } finally {

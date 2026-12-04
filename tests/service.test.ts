@@ -306,3 +306,31 @@ describe('rename', () => {
     expect((await fetch(new Request(`${ORIGIN}/healthz`))).status).toBe(200);
   });
 });
+
+describe('telemetry intake', () => {
+  test('accepts same-origin browser batches behind the CSRF gate', async () => {
+    const { fetch, dir } = await setup();
+    const { Telemetry, summarize } = await import('../service/telemetry');
+    const telemetry = new Telemetry(path.join(dir, 'tel'), { clioBin: null });
+    const { createFetchHandler: make, EventHub: Hub } = await import('../service/http');
+    const handler = make({
+      ...(await setup()),
+      hostDir: null,
+      hostOrigin: ORIGIN,
+      csrfToken: CSRF,
+      events: new Hub(),
+      telemetry,
+    });
+    const body = JSON.stringify({
+      events: [{ t: Date.now(), level: 'error', event: 'host.window_error', msg: 'boom' }],
+    });
+    expect((await handler(apiReq('/api/telemetry', { method: 'POST', body }, { 'X-SBR-CSRF': 'nope' }))).status).toBe(
+      403,
+    );
+    const ok = await handler(apiReq('/api/telemetry', { method: 'POST', body }));
+    expect(await ok.json()).toEqual({ accepted: 1, rejected: 0 });
+    telemetry.flush();
+    expect(summarize(telemetry.dir, 0).errors.map((e) => e.event)).toContain('host.window_error');
+    void fetch;
+  });
+});

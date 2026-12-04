@@ -40,6 +40,7 @@ import { defaultLayout, LAYOUTS, requestedHeight } from './keyboard';
 import { ListPicker } from './ListPicker';
 import { BoardsPanel } from './Panels';
 import { agentPrompt, ReviewStateBanner, ReviewStatePanel } from './ReviewState';
+import * as telemetry from './telemetry';
 import { useThemeControls } from './theme';
 import { tokens } from './tokens';
 import { parseView, serializeView, standaloneUrl, storyFrameUrl, type ViewState } from './viewState';
@@ -113,6 +114,8 @@ export function App() {
   const rootRef = useRef<HTMLDivElement>(null);
   const widgetRef = useRef<WidgetHandle>(null);
   const missingTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const bridgeWait = useRef<ReturnType<typeof telemetry.begin> | null>(null);
+  const bootRecorded = useRef(false);
   const handlerRef = useRef<(m: StoryToHost, gen: number) => void>(() => undefined);
   const bridgeRef = useRef<HostBridge | null>(null);
   if (!bridgeRef.current) {
@@ -170,6 +173,11 @@ export function App() {
     async (id: string) => {
       try {
         const detail = await api.review(id);
+        if (!bootRecorded.current) {
+          bootRecorded.current = true;
+          // Navigation start to the first review detail in hand.
+          telemetry.duration('host_boot', performance.now(), { kind: detail.state, boards: detail.boards.length });
+        }
         // Keep the same object when nothing changed so dependents stay stable.
         setRv((prev) => (prev && JSON.stringify(prev) === JSON.stringify(detail) ? prev : detail));
         return detail;
@@ -282,6 +290,7 @@ export function App() {
     switch (m.type) {
       case 'ready': {
         if (missingTimer.current) clearTimeout(missingTimer.current);
+        bridgeWait.current?.end();
         setReady(true);
         setBridgeMissing(false);
         setLeader(m.leader);
@@ -311,6 +320,7 @@ export function App() {
         break;
       case 'error':
         notify(`Story ${m.kind}: ${m.message}`, 'error');
+        telemetry.record('error', 'host.story_error', { kind: m.kind, device: device.kind }, m.message);
         break;
       case 'leader':
       case 'pick-result':
@@ -331,9 +341,18 @@ export function App() {
       return;
     }
     bridge.connect(new URL(rv.storybook!).origin);
+    bridgeWait.current = telemetry.begin('bridge_ready', { kind: device.kind, mode: view.mode });
     if (missingTimer.current) clearTimeout(missingTimer.current);
-    missingTimer.current = setTimeout(() => setBridgeMissing(true), 8000);
-  }, [bridge, rv, frameUrl, reviewMode]);
+    missingTimer.current = setTimeout(() => {
+      setBridgeMissing(true);
+      bridgeWait.current?.end({}, 'timeout');
+      telemetry.record('warning', 'host.bridge_missing', {
+        kind: device.kind,
+        mode: view.mode,
+        addon: rv.addonVersion ?? '',
+      });
+    }, 8000);
+  }, [bridge, rv, frameUrl, reviewMode, device.kind, view.mode]);
 
   useEffect(() => () => bridge.disconnect(), [bridge]);
 

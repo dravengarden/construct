@@ -7,6 +7,7 @@
 import fs from 'node:fs';
 import net from 'node:net';
 import path from 'node:path';
+import type { TelemetrySummary } from '../service/telemetry';
 import {
   type ConfigError,
   formatErrors,
@@ -16,6 +17,8 @@ import {
 } from '../shared/reviewConfig';
 import { FetchError, fetchStorybookJson } from '../shared/storybookFetch';
 import type { Board, ReviewDetail, ReviewSummary } from '../shared/types';
+
+type TelemetryReport = TelemetrySummary & { dir: string };
 
 export const DEFAULT_SOCKET = '/run/storybook-canvas/agent.sock';
 const DEFAULT_ORIGIN = 'https://storybook-canvas.columbus.stormbird.xyz';
@@ -35,6 +38,8 @@ Usage:
   storybook-canvas open <review-id> [--board TITLE|FILE] [--story ID] [--device ID]
                         [--landscape] [--shell browser|pwa|native] [--no-navigate]
                                                  print the Host URL and switch an open Host to it
+  storybook-canvas telemetry [--from 24h|7d]    errors, warnings, and performance percentiles the
+                                                 Host and service recorded (for AI analysis)
   storybook-canvas serve [--port N] [--listen ADDR] [--host-origin URL] [--state-dir DIR]
                          [--runtime-dir DIR] [--host-dir DIR] [--agent-uids UID,...]
                          [--legacy-origins URL,...]   (redirected to the Host)
@@ -276,6 +281,7 @@ export async function runCli(argv: string[], io = { out: console.log, cwd: proce
         runtimeDir: flag(flags, 'runtime-dir') ?? env.RUNTIME_DIRECTORY ?? '/run/storybook-canvas',
         hostDir: flag(flags, 'host-dir') ?? env.SBR_HOST_DIR ?? null,
         cdpUrl: (flag(flags, 'cdp-url') ?? env.SBR_CDP_URL ?? 'http://127.0.0.1:9222') || null,
+        clioBin: flag(flags, 'clio-bin') ?? env.SBR_CLIO_BIN ?? null,
         legacyOrigins: (flag(flags, 'legacy-origins') ?? env.SBR_LEGACY_ORIGINS ?? '')
           .split(',')
           .map((x) => x.trim())
@@ -388,6 +394,33 @@ export async function runCli(argv: string[], io = { out: console.log, cwd: proce
       if (!r.bridge)
         human.push('note: no review bridge in this Storybook (plain mode); rebuild it with the current addon');
       out(human.join('\n'), r);
+      return 0;
+    }
+    case 'telemetry': {
+      const from = flag(flags, 'from') ?? '24h';
+      const m = /^(\d+)([hd])$/.exec(from);
+      if (!m) throw new CliError('usage: storybook-canvas telemetry [--from 24h|7d] [--json]', 2);
+      const hours = Number(m[1]) * (m[2] === 'd' ? 24 : 1);
+      const t = (await agentRequest(sockPath, { op: 'telemetry', hours })) as TelemetryReport;
+      if (asJson) {
+        io.out(JSON.stringify(t, null, 2));
+        return 0;
+      }
+      const lines = [`Telemetry ${t.from} → ${t.to}: ${t.records} records${t.partial ? ' (partial)' : ''} in ${t.dir}`];
+      const group = (title: string, gs: TelemetryReport['errors']) => {
+        lines.push('', `${title} (${gs.length} groups)`);
+        for (const g of gs.slice(0, 20))
+          lines.push(`  ${String(g.count).padStart(5)}  ${g.event}  ${g.msg}  (last ${g.last})`);
+      };
+      group('Errors', t.errors);
+      group('Warnings', t.warnings);
+      lines.push('', 'Performance (ms)', '      n     p50     p95     max  event [kind]');
+      for (const p of t.perf)
+        lines.push(
+          `  ${String(p.n).padStart(5)} ${String(p.p50).padStart(7)} ${String(p.p95).padStart(7)} ${String(p.max).padStart(7)}  ${p.event}${p.key ? ` [${p.key}]` : ''}`,
+        );
+      lines.push('', `Raw records: clio query --dir ${t.dir} --from ${from} --json`);
+      io.out(lines.join('\n'));
       return 0;
     }
     default:

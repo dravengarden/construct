@@ -11,6 +11,7 @@ import { LIMITS } from '../shared/limits';
 import type { ServerEvent } from '../shared/types';
 import type { ReviewRegistry } from './reviews';
 import type { SnapshotService } from './snapshots';
+import { acceptHostBatch, type Telemetry } from './telemetry';
 
 export interface AppDeps {
   registry: ReviewRegistry;
@@ -19,6 +20,8 @@ export interface AppDeps {
   hostOrigin: string;
   /** Former Host origins (e.g. before a rename); redirected to hostOrigin. */
   legacyOrigins?: string[];
+  /** Local error/perf telemetry (Clio LogFs); absent in some tests. */
+  telemetry?: Telemetry;
   csrfToken: string;
   events: EventHub;
 }
@@ -120,6 +123,8 @@ export function checkApiRequest(req: Request, hostOrigin: string, csrfToken: str
 export function createFetchHandler(deps: AppDeps): (req: Request) => Promise<Response> {
   const { registry, events } = deps;
   const legacyHosts = new Set((deps.legacyOrigins ?? []).map((o) => new URL(o).host));
+  let intakeWindow = 0;
+  let intakeCount = 0;
   let inFlight = 0;
 
   const serveHost = (pathname: string): Response => {
@@ -210,6 +215,27 @@ export function createFetchHandler(deps: AppDeps): (req: Request) => Promise<Res
     if (denied) return denied;
     const p = url.pathname;
     if (req.method === 'GET' && p === '/api/events') return sse();
+    if (req.method === 'POST' && p === '/api/telemetry') {
+      // Browser reports: same CSRF gate as every API call, size-capped, rate-limited, validated.
+      const now = Date.now();
+      if (now - intakeWindow > 60_000) {
+        intakeWindow = now;
+        intakeCount = 0;
+      }
+      if (++intakeCount > 120) return err(429, 'rate', 'too many telemetry batches');
+      const body = await readJsonBody(req);
+      if (body instanceof Response) return body;
+      const { events: accepted, rejected } = acceptHostBatch(body, now);
+      for (const e of accepted) deps.telemetry?.record(e);
+      if (rejected)
+        deps.telemetry?.record({
+          level: 'debug',
+          source: 'server',
+          event: 'server.telemetry_rejected',
+          attrs: { count: rejected },
+        });
+      return json({ accepted: accepted.length, rejected });
+    }
     if (req.method === 'GET' && p === '/api/reviews') {
       return json({ reviews: registry.list(url.searchParams.get('all') === '1') });
     }
@@ -229,7 +255,13 @@ export function createFetchHandler(deps: AppDeps): (req: Request) => Promise<Res
     return err(404, 'not_found', 'unknown endpoint');
   };
 
-  return async (req: Request): Promise<Response> => {
+  /** Route label for telemetry: ids and file names collapse so the set stays closed. */
+  const routeOf = (p: string): string =>
+    p.startsWith('/api/snapshots/')
+      ? '/api/snapshots/*'
+      : p.replace(/^\/api\/reviews\/[^/]+/, '/api/reviews/:id').replace(/^\/assets\/.*/, '/assets/*');
+
+  const handle = async (req: Request): Promise<Response> => {
     if (inFlight >= LIMITS.maxConnections) return err(503, 'busy', 'too many concurrent requests');
     inFlight++;
     try {
@@ -247,9 +279,51 @@ export function createFetchHandler(deps: AppDeps): (req: Request) => Promise<Res
       return serveHost(url.pathname);
     } catch (e) {
       console.error('request failed', e);
+      deps.telemetry?.record({
+        level: 'error',
+        source: 'server',
+        event: 'server.request_failed',
+        msg: e instanceof Error ? e.message.slice(0, 300) : String(e).slice(0, 300),
+        attrs: {
+          route: routeOf(new URL(req.url).pathname),
+          stack: e instanceof Error ? (e.stack ?? '').slice(0, 2000) : '',
+        },
+      });
       return err(500, 'internal', 'internal error');
     } finally {
       inFlight--;
     }
+  };
+
+  return async (req: Request): Promise<Response> => {
+    const t0 = performance.now();
+    const res = await handle(req);
+    const ms = performance.now() - t0;
+    const route = routeOf(new URL(req.url).pathname);
+    // The SSE stream stays open; its duration is not a latency.
+    if (deps.telemetry && route !== '/api/events' && route !== '/healthz' && route !== '/api/telemetry') {
+      if (res.status >= 500)
+        deps.telemetry.record({
+          level: 'error',
+          source: 'server',
+          event: 'server.http_5xx',
+          attrs: { route, status: res.status, method: req.method },
+        });
+      if (route.startsWith('/api/') && route !== '/api/snapshots/*')
+        deps.telemetry.record({
+          level: 'info',
+          source: 'server',
+          event: 'perf.http',
+          attrs: { op: route, duration_ms: Math.round(ms), status: res.status },
+        });
+      else if (ms > 500)
+        deps.telemetry.record({
+          level: 'warning',
+          source: 'server',
+          event: 'server.http_slow',
+          attrs: { route, duration_ms: Math.round(ms), status: res.status },
+        });
+    }
+    return res;
   };
 }

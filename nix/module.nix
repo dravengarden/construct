@@ -29,6 +29,15 @@ in
       default = "https:" + "//storybook-canvas.columbus.stormbird.xyz";
       description = "Exact Host origin; /api requests must carry it.";
     };
+    clioPackage = lib.mkOption {
+      type = lib.types.nullOr lib.types.package;
+      default = null;
+      description = ''
+        Clio package whose `clio maintain` compresses and retains the local
+        telemetry stream (/var/lib/storybook-canvas/telemetry, a Clio LogFs
+        directory). Null keeps raw files and prunes them in the service.
+      '';
+    };
     legacyOrigins = lib.mkOption {
       type = lib.types.listOf (lib.types.strMatching "https:/{2}[a-z0-9.-]+(:[0-9]+)?");
       default = [ ];
@@ -88,6 +97,7 @@ in
         SBR_HOST_DIR = "${cfg.package}/share/storybook-canvas/host";
         SBR_AGENT_UIDS = lib.concatMapStringsSep "," toString cfg.agentUids;
         SBR_LEGACY_ORIGINS = lib.concatStringsSep "," cfg.legacyOrigins;
+        SBR_CLIO_BIN = lib.optionalString (cfg.clioPackage != null) "${cfg.clioPackage}/bin/clio";
       };
       serviceConfig = {
         # One-time move from the pre-rename state directory (Storybook Review).

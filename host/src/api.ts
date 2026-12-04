@@ -1,16 +1,27 @@
 import type { ReviewDetail, ReviewSummary, ServerEvent } from '../../shared/types';
+import { record } from './telemetry';
 
 function csrf(): string {
   return document.querySelector('meta[name="sbr-csrf"]')?.getAttribute('content') ?? '';
 }
 
+/** Closed route label (review ids collapse). */
+const routeOf = (path: string) => path.split('?')[0]!.replace(/^\/api\/reviews\/[^/]+/, '/api/reviews/:id');
+
 async function call<T>(path: string, init: RequestInit = {}): Promise<T> {
-  const res = await fetch(path, {
-    ...init,
-    credentials: 'same-origin',
-    headers: { 'Content-Type': 'application/json', 'X-SBR-CSRF': csrf(), ...(init.headers ?? {}) },
-  });
+  let res: Response;
+  try {
+    res = await fetch(path, {
+      ...init,
+      credentials: 'same-origin',
+      headers: { 'Content-Type': 'application/json', 'X-SBR-CSRF': csrf(), ...(init.headers ?? {}) },
+    });
+  } catch (e) {
+    record('warning', 'host.api_unreachable', { route: routeOf(path) }, e instanceof Error ? e.message : String(e));
+    throw e;
+  }
   if (!res.ok) {
+    record(res.status >= 500 ? 'error' : 'warning', 'host.api_error', { route: routeOf(path), status: res.status });
     let msg = `${res.status}`;
     try {
       const j = (await res.json()) as { error?: { message?: string } };
@@ -43,9 +54,11 @@ export const api = {
 export function subscribeEvents(onEvent: (e: ServerEvent) => void, onConnect?: () => void): () => void {
   let stopped = false;
   let ctrl: AbortController | null = null;
+  let shortStreams = 0;
   const loop = async () => {
     while (!stopped) {
       let failed = false;
+      const opened = Date.now();
       ctrl = new AbortController();
       try {
         const res = await fetch('/api/events', {
@@ -82,11 +95,19 @@ export function subscribeEvents(onEvent: (e: ServerEvent) => void, onConnect?: (
             idx = buf.indexOf('\n\n');
           }
         }
-      } catch {
+      } catch (e) {
         failed = true;
+        if (!stopped && !(e instanceof DOMException && e.name === 'AbortError'))
+          record('warning', 'host.sse_reconnect', {}, e instanceof Error ? e.message : String(e));
       }
-      // A cleanly ended stream reconnects at once; failures back off.
-      if (!stopped && failed) await new Promise((r) => setTimeout(r, 3000));
+      // A cleanly ended long-lived stream reconnects at once; failures back
+      // off. A stream that ends right away (e.g. a proxy closing it after the
+      // first event) backs off too, or reconnect + resync would storm.
+      const short = Date.now() - opened < 2000;
+      shortStreams = short ? shortStreams + 1 : 0;
+      if (short && !failed && shortStreams === 3) record('warning', 'host.sse_short', { streak: shortStreams });
+      const wait = failed ? 3000 : short ? Math.min(30_000, 500 * 2 ** Math.min(shortStreams, 6)) : 0;
+      if (!stopped && wait) await new Promise((r) => setTimeout(r, wait));
     }
   };
   void loop();

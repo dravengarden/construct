@@ -77,3 +77,33 @@ shows the same with a copyable note for you.
   addon; device shims and the controls widget need the bridge.
 - The CLI talks to `/run/storybook-canvas/agent.sock`; if it cannot connect,
   the service is down — report that instead of retrying blindly.
+
+## Analysing errors and performance
+
+The Host and the service continuously record errors and performance locally
+(a Clio stream at `/var/lib/storybook-canvas/telemetry`, 14 days, 64 MiB;
+nothing leaves Hawk). When asked to analyse or improve Storybook Canvas:
+
+```bash
+storybook-canvas telemetry --from 7d          # error/warning groups + perf percentiles
+storybook-canvas telemetry --from 7d --json   # same, structured
+clio query --dir /var/lib/storybook-canvas/telemetry --from 7d --level error --json   # raw records
+clio agg --dir /var/lib/storybook-canvas/telemetry --from 7d --group-by service,code
+```
+
+- Services: `storybook-canvas` (server) and `storybook-canvas-host` (browser).
+- Errors: `server.snapshot_failed`, `server.declared_devices_failed`,
+  `server.request_failed`, `server.http_5xx`, `server.uncaught_exception`,
+  `host.window_error`, `host.unhandled_rejection`, `host.render_error`,
+  `host.story_error`, `host.api_error`. Warnings: `server.review_state`,
+  `server.http_slow`, `host.bridge_missing`, `host.sse_reconnect`, `host.sse_short`,
+  `host.api_unreachable`.
+- Performance (`duration_ms`, grouped by `kind`/`op`): `perf.host_boot`,
+  `perf.navigation`, `perf.lcp`, `perf.inp`, `perf.cls` (score),
+  `perf.long_task`, `perf.frame_load`, `perf.bridge_ready`, `perf.pan_frame`
+  (p95 frame time while dragging), `perf.http`, `perf.snapshot_capture`,
+  `perf.declared_devices`.
+- Fix errors by count and recency; treat percentiles with fewer than ~20
+  samples as anecdotes. Verify a fix in the candidate stack (repository
+  `tools/acceptance.ts --host-loopback`) and compare the same queries after
+  deploying.

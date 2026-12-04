@@ -23,6 +23,7 @@ import type { Board, ManifestDevice, ReviewDetail } from '../../shared/types';
 import { DotLayers, useSpotlight } from './Backdrop';
 import { FrameToolbar } from './Chrome';
 import { geometryFor, resolveDevice } from './devices';
+import * as telemetry from './telemetry';
 import { useThemeControls } from './theme';
 import { tokens } from './tokens';
 import { storyFrameUrl } from './viewState';
@@ -305,10 +306,39 @@ export const Canvas = forwardRef<CanvasHandle, Props>(function Canvas(
   // Drag the background to pan.
   const drag = useRef<{ x: number; y: number; cx: number; cy: number; moved: boolean } | null>(null);
   const [dragEnded, setDragEnded] = useState(0);
+  /** When each live frame was mounted, for load timing. */
+  const frameStart = useRef(new Map<string, number>());
+  // Pan smoothness: frame intervals while dragging (p95 and long frames).
+  const frames = useRef<{ last: number; gaps: number[]; raf: number } | null>(null);
+  const startFrameMeter = () => {
+    const m = { last: performance.now(), gaps: [] as number[], raf: 0 };
+    const tick = (t: number) => {
+      m.gaps.push(t - m.last);
+      m.last = t;
+      m.raf = requestAnimationFrame(tick);
+    };
+    m.raf = requestAnimationFrame(tick);
+    frames.current = m;
+  };
+  const stopFrameMeter = (moved: boolean) => {
+    const m = frames.current;
+    frames.current = null;
+    if (!m) return;
+    cancelAnimationFrame(m.raf);
+    if (!moved || m.gaps.length < 10) return;
+    const s = [...m.gaps].sort((a, b) => a - b);
+    telemetry.duration('pan_frame', s[Math.floor(s.length * 0.95)]!, {
+      kind: 'p95',
+      frames: s.length,
+      long_frames: s.filter((g) => g > 50).length,
+      live: live.size,
+    });
+  };
   const onPointerDown = (e: React.PointerEvent) => {
     if ((e.target as HTMLElement).closest('[data-frame],[data-chrome]')) return;
     drag.current = { x: e.clientX, y: e.clientY, cx: cam.x, cy: cam.y, moved: false };
     (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
+    startFrameMeter();
   };
   const onPointerMove = (e: React.PointerEvent) => {
     moveSpot(e);
@@ -321,6 +351,7 @@ export const Canvas = forwardRef<CanvasHandle, Props>(function Canvas(
     const d = drag.current;
     if (!d) return;
     drag.current = null;
+    stopFrameMeter(d.moved);
     if (!d.moved) onSelect(null); // a click on empty canvas clears the selection
     setDragEnded((n) => n + 1);
   };
@@ -472,7 +503,15 @@ export const Canvas = forwardRef<CanvasHandle, Props>(function Canvas(
               )}
               {isLive && review.storybook && (
                 <iframe
-                  onLoad={() => setTimeout(() => setLoaded((prev) => new Set(prev).add(key)), 250)}
+                  ref={(el) => {
+                    if (el && !frameStart.current.has(key)) frameStart.current.set(key, performance.now());
+                  }}
+                  onLoad={() => {
+                    const t0 = frameStart.current.get(key);
+                    if (t0 !== undefined && !loaded.has(key))
+                      telemetry.duration('frame_load', performance.now() - t0, { kind: p.dev.kind, selected: isSel });
+                    setTimeout(() => setLoaded((prev) => new Set(prev).add(key)), 250);
+                  }}
                   title={`${p.variantName} · ${p.dev.name}`}
                   src={storyFrameUrl(
                     review.storybook,

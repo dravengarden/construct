@@ -8,6 +8,7 @@ import { ReviewRegistry } from './reviews';
 import { SnapshotService } from './snapshots';
 import { startAgentSocket } from './socket';
 import { ReviewStore } from './store';
+import { Telemetry } from './telemetry';
 
 export interface ServeOptions {
   port: number;
@@ -22,6 +23,8 @@ export interface ServeOptions {
   agentUids: number[];
   /** Former Host origins; requests for them are redirected to hostOrigin. */
   legacyOrigins?: string[];
+  /** `clio` binary that compresses and retains the telemetry stream; null prunes raw files. */
+  clioBin?: string | null;
 }
 
 /** Stable CSRF token derived from a persisted secret (survives restarts). */
@@ -54,15 +57,53 @@ export function serve(opts: ServeOptions): { stop(): void } {
   migrateLegacyDb(opts.stateDir, dbFile);
   const store = new ReviewStore(dbFile);
   const events = new EventHub();
-  const snapshots = new SnapshotService(path.join(opts.stateDir, 'snapshots'), opts.cdpUrl, (e) => events.emit(e));
+  // Errors and performance for later AI analysis (Clio LogFs, local only).
+  const telemetry = new Telemetry(path.join(opts.stateDir, 'telemetry'), { clioBin: opts.clioBin ?? null });
+  telemetry.start();
+  const crash = (event: string) => (e: unknown) =>
+    telemetry.record({
+      level: 'error',
+      source: 'server',
+      event,
+      msg: e instanceof Error ? e.message.slice(0, 300) : String(e).slice(0, 300),
+      attrs: { stack: e instanceof Error ? (e.stack ?? '').slice(0, 2000) : '' },
+    });
+  process.on('uncaughtException', crash('server.uncaught_exception'));
+  process.on('unhandledRejection', crash('server.unhandled_rejection'));
+  telemetry.record({ level: 'info', source: 'server', event: 'server.start', attrs: { cdp: Boolean(opts.cdpUrl) } });
+  const snapshots = new SnapshotService(
+    path.join(opts.stateDir, 'snapshots'),
+    opts.cdpUrl,
+    (e) => events.emit(e),
+    telemetry,
+  );
   // The callback only runs after construction, so it may refer to `registry`.
   const registry: ReviewRegistry = new ReviewRegistry(store, (e) => {
     events.emit(e);
     // A review that (re)resolved may have a new build: learn the devices its
     // stories declare, then capture its canvas.
-    if (e.type === 'review-changed') for (const id of e.ids) prepare(id);
+    if (e.type === 'review-changed')
+      for (const id of e.ids) {
+        noteState(id);
+        prepare(id);
+      }
   });
   const declaring = new Set<string>();
+  // Review state transitions (invalid/missing/unreachable) are warnings worth analysing.
+  const lastState = new Map<string, string>();
+  const noteState = (id: string) => {
+    const d = registry.detail(id);
+    if (!d || lastState.get(id) === d.state) return;
+    lastState.set(id, d.state);
+    if (d.state !== 'ok' && d.state !== 'loading')
+      telemetry.record({
+        level: 'warning',
+        source: 'server',
+        event: 'server.review_state',
+        msg: (d.message ?? d.state).slice(0, 300),
+        attrs: { review: id, state: d.state, errors: d.errors.length },
+      });
+  };
   // Declared devices are cached per build on disk, so a restart does not
   // re-read them and shift every open canvas once they arrive.
   const declaredDir = path.join(opts.stateDir, 'declared');
@@ -98,10 +139,27 @@ export function serve(opts: ServeOptions): { stop(): void } {
     if (previous) registry.setDeclared(storybook, buildId, previous);
     if (declaring.has(key)) return;
     declaring.add(key);
+    const t0 = performance.now();
     snapshots
       .declaredDevices(storybook)
+      .then((devices) => {
+        telemetry.record({
+          level: 'info',
+          source: 'server',
+          event: 'perf.declared_devices',
+          attrs: { duration_ms: Math.round(performance.now() - t0), stories: Object.keys(devices).length },
+        });
+        return devices;
+      })
       .catch((err) => {
         console.error('declared devices failed', storybook, err instanceof Error ? err.message : err);
+        telemetry.record({
+          level: 'error',
+          source: 'server',
+          event: 'server.declared_devices_failed',
+          msg: err instanceof Error ? err.message.slice(0, 300) : String(err).slice(0, 300),
+          attrs: { review: id },
+        });
         return {};
       })
       .then((devices) => {
@@ -154,6 +212,7 @@ export function serve(opts: ServeOptions): { stop(): void } {
       hostDir: opts.hostDir,
       hostOrigin: opts.hostOrigin,
       legacyOrigins: opts.legacyOrigins ?? [],
+      telemetry,
       csrfToken,
       events,
     }),
@@ -165,11 +224,13 @@ export function serve(opts: ServeOptions): { stop(): void } {
     emit: (e) => events.emit(e),
     navigate: (t) => events.navigate(t),
     allowedUids: opts.agentUids,
+    telemetryDir: telemetry.dir,
   });
   console.log(`storybook-canvas serving ${opts.hostOrigin} on ${opts.listen}:${server.port}; agent socket ${sockPath}`);
 
   return {
     stop() {
+      telemetry.stop();
       clearInterval(poll);
       clearInterval(sbPoll);
       server.stop(true);

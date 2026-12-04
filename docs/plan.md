@@ -937,3 +937,30 @@ Acceptance adds C1–C3 (canvas, snapshots, open/return): 24/24 twice.
   restarts and republishes).
 - An app's own explicit theme choice (persisted in that browser) still wins
   in live frames; snapshots cannot know it.
+
+## 29. Error and performance telemetry (2026-12-04)
+
+- Modelled on Cowboy's observability and Clio (Hawk has no Clio collector;
+  apps own a Clio LogFs directory registered in `/etc/clio/sources.json`).
+- Service: `Telemetry` writes Clio-format records (`clio_def` resource lines
+  for `storybook-canvas` and `storybook-canvas-host`, then records with
+  `time_unix_nano`, `severity_number`, `event_name`, `body`, `attributes`) to
+  `active-<n>.jsonl` under `<state>/telemetry`, with `policy.json` (14 days,
+  4 MiB segments, 64 MiB). It rotates at half the policy limits so `clio
+  maintain` (every 10 minutes, `clioPackage`) only compresses finished files;
+  without Clio it prunes raw files itself.
+- Server events: request failures, 5xx, slow requests, API latency
+  (`perf.http`), snapshot capture time and failures, declared-device reads,
+  review state transitions, uncaught exceptions.
+- Host: `host/src/telemetry.ts` (after Cowboy's PerformanceMonitor) records
+  window errors, unhandled rejections, render errors (error boundary), story
+  errors, API failures, SSE reconnects, bridge readiness and timeouts, boot,
+  navigation, LCP/INP/CLS, long tasks, live-frame load time, and pan
+  smoothness. Batches of at most 64 go to same-origin `POST /api/telemetry`
+  (CSRF gate, 120 batches/min, closed event names, secret-looking keys
+  dropped, bounded text) every 30 s when idle and on page hide; the queue
+  holds 200 and losing records is acceptable. No story content or full URLs.
+- Analysis: agent op `telemetry` / `storybook-canvas telemetry [--from 7d]
+  [--json]` summarises error and warning groups and perf percentiles; raw
+  records via `clio query --dir /var/lib/storybook-canvas/telemetry`. The
+  skill documents the workflow.

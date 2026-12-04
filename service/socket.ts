@@ -13,6 +13,7 @@ import type { ServerEvent } from '../shared/types';
 import { hostUrl, type NavigateTarget, type Shell } from '../shared/types';
 import { type PeerCred, peerCred } from './peercred';
 import { RegistryError, type ReviewRegistry } from './reviews';
+import { summarize } from './telemetry';
 
 export interface SocketDeps {
   registry: ReviewRegistry;
@@ -24,6 +25,8 @@ export interface SocketDeps {
   allowedUids?: number[];
   /** Injected in tests. */
   credOf?: (s: net.Socket) => PeerCred | null;
+  /** Telemetry stream directory for the `telemetry` summary op. */
+  telemetryDir?: string;
 }
 
 type Reply =
@@ -109,6 +112,14 @@ export async function handleAgentRequest(deps: SocketDeps, actor: string, req: u
       return {
         ok: true,
         result: { url, deepLink: `storybook-canvas://open${new URL(url).search}`, state: d.state, bridge: d.bridge },
+      };
+    }
+    case 'telemetry': {
+      if (!deps.telemetryDir) return fail('unavailable', 'telemetry is not enabled');
+      const hours = typeof r.hours === 'number' && r.hours > 0 && r.hours <= 24 * 90 ? r.hours : 24;
+      return {
+        ok: true,
+        result: { dir: deps.telemetryDir, ...summarize(deps.telemetryDir, Date.now() - hours * 3600_000) },
       };
     }
     default:
