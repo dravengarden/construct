@@ -52,7 +52,7 @@ export function useTouchSettings(): [TouchSettings, (patch: Partial<TouchSetting
 
 const isMac = typeof navigator !== 'undefined' && /Mac|iPhone|iPad/.test(navigator.platform);
 const OPT = isMac ? '⌥' : 'Alt';
-const SHIFT = isMac ? '⇧' : 'Shift';
+const OPT_SHIFT = isMac ? '⌥⇧' : 'Alt + Shift';
 
 function legend(platform: 'ios' | 'android'): Array<[string, string]> {
   return [
@@ -60,7 +60,7 @@ function legend(platform: 'ios' | 'android'): Array<[string, string]> {
     ['Scroll, swipe', 'Drag · flick to fling'],
     ['Long press', 'Hold ½ s'],
     ['Pinch, rotate', `${OPT} + drag`],
-    ['Two-finger pan', `${OPT}${SHIFT} + drag`],
+    ['Two-finger pan', `${OPT_SHIFT} + drag`],
     ['Pinch at cursor', 'Trackpad pinch'],
     ['Back', platform === 'ios' ? 'Drag from left edge (Safari)' : 'Drag from either edge'],
   ];
