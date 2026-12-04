@@ -6,7 +6,7 @@
  */
 import fs from 'node:fs';
 import path from 'node:path';
-import { canvasCells, snapshotName } from '../shared/canvas';
+import { canvasCells, SCHEMES, type Scheme, snapshotName } from '../shared/canvas';
 import type { DeviceGeometry, ReviewDetail, ServerEvent } from '../shared/types';
 
 const SETTLE_MS = 1200;
@@ -21,6 +21,7 @@ interface Job {
   geometry: DeviceGeometry | null;
   mobile: boolean;
   spec: string;
+  scheme: Scheme;
   file: string;
 }
 
@@ -172,22 +173,25 @@ export class SnapshotService {
     }
     const byId = new Map(r.devices.map((d) => [d.id, d]));
     for (const cell of canvasCells(r.boards, r.devices)) {
-      const name = snapshotName(cell.storyId, cell.device);
-      const file = name && this.file(r.id, r.buildId, name);
-      if (!file || fs.existsSync(file) || this.queued.has(file)) continue;
-      const dev = byId.get(cell.device);
-      this.queued.add(file);
-      this.queue.push({
-        review: r.id,
-        buildId: r.buildId,
-        storybook: r.storybook,
-        storyId: cell.storyId,
-        device: cell.device,
-        geometry: dev?.geometry[`${cell.orientation}:${cell.shell}`] ?? null,
-        mobile: dev ? dev.kind !== 'desktop' : false,
-        spec: ['1', cell.device, 'p', cell.shell].join('~'),
-        file,
-      });
+      for (const scheme of SCHEMES) {
+        const name = snapshotName(cell.storyId, cell.device, scheme);
+        const file = name && this.file(r.id, r.buildId, name);
+        if (!file || fs.existsSync(file) || this.queued.has(file)) continue;
+        const dev = byId.get(cell.device);
+        this.queued.add(file);
+        this.queue.push({
+          review: r.id,
+          buildId: r.buildId,
+          storybook: r.storybook,
+          storyId: cell.storyId,
+          device: cell.device,
+          geometry: dev?.geometry[`${cell.orientation}:${cell.shell}`] ?? null,
+          mobile: dev ? dev.kind !== 'desktop' : false,
+          spec: ['1', cell.device, 'p', cell.shell, scheme === 'dark' ? 'd' : 'l'].join('~'),
+          scheme,
+          file,
+        });
+      }
     }
     void this.drain();
   }
@@ -208,6 +212,7 @@ export class SnapshotService {
             buildId: job.buildId,
             storyId: job.storyId,
             device: job.device,
+            scheme: job.scheme,
           });
         } catch (e) {
           console.error('snapshot failed', job.storyId, job.device, e instanceof Error ? e.message : e);
@@ -239,6 +244,12 @@ export class SnapshotService {
       await cdp.send(
         'Emulation.setDeviceMetricsOverride',
         { width, height, deviceScaleFactor: 1, mobile: job.mobile },
+        sessionId,
+      );
+      // CSS media queries too, not only the shimmed matchMedia.
+      await cdp.send(
+        'Emulation.setEmulatedMedia',
+        { features: [{ name: 'prefers-color-scheme', value: job.scheme }] },
         sessionId,
       );
       const url = new URL('/iframe.html', job.storybook);

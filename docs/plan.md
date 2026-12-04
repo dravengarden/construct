@@ -914,3 +914,26 @@ Acceptance adds C1–C3 (canvas, snapshots, open/return): 24/24 twice.
   rename still accept only the old origin and fall back to plain mode in the
   new Host ("did not answer the review handshake"); republish them with the
   current addon.
+
+## 28. Frames follow the Host's appearance (2026-12-04)
+
+- Bug: panning swapped dark snapshots for light live frames (or the other
+  way round) because snapshots were captured in a fresh headless browser and
+  live frames used the reviewer's browser preference, so the theme seemed to
+  change while scrolling.
+- The view spec gains an optional fifth field, the colour scheme (`d`/`l`).
+  The Host sends its resolved appearance to every frame; the addon's early
+  shims answer `prefers-color-scheme` with it and set `color-scheme` on the
+  root, so apps that follow the system scheme (Cowboy's default) match the
+  Host. Specs without the field behave as before; addons older than this
+  reject five-field specs, so republish Storybooks before deploying a Host
+  that sends them.
+- Snapshots are captured per scheme (`<story>@<device>@<scheme>.png`, CDP
+  media emulation covers CSS too) and the Host shows the one for its
+  appearance. Switching appearance reloads frames in the new scheme.
+- Declared devices are cached on disk per build and per Storybook; a new
+  build first shows the Storybook's previous declarations, so the canvas
+  moves only when they really change (acceptance C4 stays stable across
+  restarts and republishes).
+- An app's own explicit theme choice (persisted in that browser) still wins
+  in live frames; snapshots cannot know it.

@@ -84,8 +84,15 @@ export function canvasCells(boards: Board[], devices: ManifestDevice[]): CanvasC
 
 const SAFE = /^[A-Za-z0-9:._-]{1,512}$/;
 
-/** Snapshot file name for a cell (story ids and device ids are already restricted). */
-export function snapshotName(storyId: string, device: string): string | null {
+export type Scheme = 'light' | 'dark';
+export const SCHEMES: readonly Scheme[] = ['dark', 'light'];
+
+/**
+ * Snapshot file name for a cell in one colour scheme (story ids and device
+ * ids are already restricted). Snapshots are captured per scheme so they match
+ * live frames, which receive the Host's scheme in their view spec.
+ */
+export function snapshotName(storyId: string, device: string, scheme: Scheme): string | null {
   if (!SAFE.test(storyId) || !SAFE.test(device)) return null;
-  return `${storyId}@${device.replaceAll(':', '_')}.png`;
+  return `${storyId}@${device.replaceAll(':', '_')}@${scheme}.png`;
 }

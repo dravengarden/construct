@@ -92,7 +92,14 @@ export interface NavigateTarget {
 export type ServerEvent =
   | { type: 'review-changed'; ids: string[] }
   | { type: 'navigate'; target: NavigateTarget; seq: number; at: number }
-  | { type: 'snapshot-ready'; review: string; buildId: string; storyId: string; device: string };
+  | {
+      type: 'snapshot-ready';
+      review: string;
+      buildId: string;
+      storyId: string;
+      device: string;
+      scheme: 'light' | 'dark';
+    };
 
 export const HOST_PARAMS = {
   review: 'review',

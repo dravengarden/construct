@@ -1,5 +1,5 @@
 /** `storybook-canvas serve`: wire the projection, store, HTTPS surface, SSE, and agent socket. */
-import { createHmac, randomBytes } from 'node:crypto';
+import { createHash, createHmac, randomBytes } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { LIMITS } from '../shared/limits';
@@ -63,6 +63,19 @@ export function serve(opts: ServeOptions): { stop(): void } {
     if (e.type === 'review-changed') for (const id of e.ids) prepare(id);
   });
   const declaring = new Set<string>();
+  // Declared devices are cached per build on disk, so a restart does not
+  // re-read them and shift every open canvas once they arrive.
+  const declaredDir = path.join(opts.stateDir, 'declared');
+  fs.mkdirSync(declaredDir, { recursive: true });
+  const declaredFile = (key: string) =>
+    path.join(declaredDir, `${createHash('sha256').update(key).digest('hex').slice(0, 32)}.json`);
+  const loadDeclared = (key: string): Record<string, string[]> | null => {
+    try {
+      return JSON.parse(fs.readFileSync(declaredFile(key), 'utf8')) as Record<string, string[]>;
+    } catch {
+      return null;
+    }
+  };
   const prepare = (id: string) => {
     const d = registry.detail(id);
     if (!d) return;
@@ -72,6 +85,17 @@ export function serve(opts: ServeOptions): { stop(): void } {
       return;
     }
     const key = `${storybook}|${buildId}`;
+    const cached = loadDeclared(key);
+    if (cached) {
+      registry.setDeclared(storybook, buildId, cached);
+      const fresh = registry.detail(id);
+      if (fresh) snapshots.enqueue(fresh);
+      return;
+    }
+    // A new build: show the Storybook's last known declarations meanwhile, so
+    // the canvas only moves if they actually changed.
+    const previous = loadDeclared(storybook);
+    if (previous) registry.setDeclared(storybook, buildId, previous);
     if (declaring.has(key)) return;
     declaring.add(key);
     snapshots
@@ -82,6 +106,12 @@ export function serve(opts: ServeOptions): { stop(): void } {
       })
       .then((devices) => {
         declaring.delete(key);
+        try {
+          fs.writeFileSync(declaredFile(key), JSON.stringify(devices));
+          fs.writeFileSync(declaredFile(storybook), JSON.stringify(devices));
+        } catch (err) {
+          console.error('declared devices cache write failed', err);
+        }
         if (registry.setDeclared(storybook, buildId, devices)) events.emit({ type: 'review-changed', ids: [id] });
         const fresh = registry.detail(id);
         if (fresh) snapshots.enqueue(fresh);

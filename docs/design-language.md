@@ -33,7 +33,7 @@ From back to front:
 |---|---|---|
 | Canvas | `--sbr-canvas` fill, dot grid (`--sbr-dot`), pointer spotlight (`--sbr-dot-hot`) | Dots are 24 px apart (scaled with zoom on the canvas). The spotlight is a 110 px radial mask that fades 450 ms after the pointer rests. |
 | Ambient glow | Radial light behind a staged frame | Tinted by the story's snapshot accent (saturation-weighted, lifted to a mid-tone); theme fallback `--sbr-glow`. Also a `0 0 140px 36px` halo on the frame so large frames do not hide it. |
-| Frames | The app: desktop windows (radius 8) and devices (radius 18 on the canvas; real bezel and corner radius when staged) | Selected frame: 2 px `--sbr-primary` outline. Unselected canvas frames are inert so drag and wheel pan. |
+| Frames | The app, in the Host's appearance (emulated `prefers-color-scheme`; snapshots captured per scheme): desktop windows (radius 8) and devices (radius 18 on the canvas; real bezel and corner radius when staged) | Selected frame: 2 px `--sbr-primary` outline. Unselected canvas frames are inert so drag and wheel pan. |
 | Labels and captions | Device icon + variant name above canvas frames and below staged frames | 12.5 px, secondary text. Board titles drop the `Drafts/` prefix. |
 | Glass chrome | Pills, panels, menus, the dock, the frame toolbar | `glassSx`: `--sbr-glass` fill, 22 px blur + 150 % saturation, 1 px `--sbr-glass-border`, `--sbr-shadow`. The dock instead derives fill, blur, and shadow from its opacity/shadow settings. |
 | Overlays | Menus, popovers, dialogs, toasts | Menus and popovers are glass with radius 16. |

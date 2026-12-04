@@ -346,7 +346,8 @@ async function waitView(spec: string): Promise<string> {
       if (!(await hostState()).ready) return null;
       const f = await storyFrameId();
       const search = await evalIn<string>('location.search', f);
-      return new URLSearchParams(search).get('sbr') === spec ? f : null;
+      // The Host appends its colour scheme (5th field); compare the device part.
+      return new URLSearchParams(search).get('sbr')?.replace(/~[dl]$/, '') === spec ? f : null;
     },
     30_000,
   );

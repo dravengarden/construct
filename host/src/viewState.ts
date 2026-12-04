@@ -61,15 +61,24 @@ export function serializeView(v: ViewState): string {
   return `?${q}`;
 }
 
-export function viewSpec(v: Pick<ViewState, 'device' | 'orientation' | 'shell'>): string {
-  return ['1', v.device, v.orientation === 'landscape' ? 'l' : 'p', v.shell].join('~');
+/** Review view spec; the scheme (5th field) makes the app follow the Host's appearance. */
+export function viewSpec(v: Pick<ViewState, 'device' | 'orientation' | 'shell'>, scheme?: 'light' | 'dark'): string {
+  const parts = ['1', v.device, v.orientation === 'landscape' ? 'l' : 'p', v.shell];
+  if (scheme) parts.push(scheme === 'dark' ? 'd' : 'l');
+  return parts.join('~');
 }
 
-export function storyFrameUrl(storybookUrl: string, storyId: string, v: ViewState, review: boolean): string {
+export function storyFrameUrl(
+  storybookUrl: string,
+  storyId: string,
+  v: ViewState,
+  review: boolean,
+  scheme?: 'light' | 'dark',
+): string {
   const u = new URL('/iframe.html', storybookUrl);
   u.searchParams.set('id', storyId);
   u.searchParams.set('viewMode', 'story');
-  if (review) u.searchParams.set('sbr', viewSpec(v));
+  if (review) u.searchParams.set('sbr', viewSpec(v, scheme));
   return u.toString();
 }
 

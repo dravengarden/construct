@@ -23,6 +23,7 @@ import type { Board, ManifestDevice, ReviewDetail } from '../../shared/types';
 import { DotLayers, useSpotlight } from './Backdrop';
 import { FrameToolbar } from './Chrome';
 import { geometryFor, resolveDevice } from './devices';
+import { useThemeControls } from './theme';
 import { tokens } from './tokens';
 import { storyFrameUrl } from './viewState';
 
@@ -168,6 +169,8 @@ export const Canvas = forwardRef<CanvasHandle, Props>(function Canvas(
   ref,
 ) {
   const hostRef = useRef<HTMLDivElement>(null);
+  // Frames and snapshots follow the Host's appearance.
+  const { scheme } = useThemeControls();
   const [size, setSize] = useState({ w: 1200, h: 800 });
   const camKey = `sbr-camera:${review.id}`;
   const [cam, setCam] = useState<Camera>(() => {
@@ -407,10 +410,10 @@ export const Canvas = forwardRef<CanvasHandle, Props>(function Canvas(
           const isSel = key === selKey;
           const isLive = live.has(key);
           const mobile = p.dev.kind !== 'desktop';
-          const name = snapshotName(p.storyId, p.device);
+          const name = snapshotName(p.storyId, p.device, scheme);
           const src =
             name && review.buildId
-              ? `/api/snapshots/${review.id}/${review.buildId}/${encodeURIComponent(name)}?v=${snapshotVersion[`${p.storyId}|${p.device}`] ?? 0}`
+              ? `/api/snapshots/${review.id}/${review.buildId}/${encodeURIComponent(name)}?v=${snapshotVersion[`${p.storyId}|${p.device}|${scheme}`] ?? 0}`
               : null;
           const line = 1 / cam.z;
           return (
@@ -485,6 +488,7 @@ export const Canvas = forwardRef<CanvasHandle, Props>(function Canvas(
                       kb: 'off',
                     },
                     review.bridge,
+                    scheme,
                   )}
                   sandbox="allow-scripts allow-same-origin allow-forms allow-modals allow-pointer-lock allow-popups"
                   // Only the selected frame is interactive; the others are

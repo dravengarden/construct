@@ -40,6 +40,7 @@ import { defaultLayout, LAYOUTS, requestedHeight } from './keyboard';
 import { ListPicker } from './ListPicker';
 import { BoardsPanel } from './Panels';
 import { agentPrompt, ReviewStateBanner, ReviewStatePanel } from './ReviewState';
+import { useThemeControls } from './theme';
 import { tokens } from './tokens';
 import { parseView, serializeView, standaloneUrl, storyFrameUrl, type ViewState } from './viewState';
 import { Widget, type WidgetHandle, type WidgetItem, widgetItems } from './Widget';
@@ -74,6 +75,8 @@ function isTypingTarget(el: EventTarget | null): boolean {
 
 export function App() {
   const [view, setView] = useState<ViewState>(() => parseView(location.search));
+  // The reviewed app follows the Host's appearance (emulated prefers-color-scheme).
+  const { scheme: hostScheme } = useThemeControls();
   const [reviews, setReviews] = useState<ReviewSummary[]>([]);
   const [rv, setRv] = useState<ReviewDetail | null>(null);
   const [frameNonce, setFrameNonce] = useState(0);
@@ -137,9 +140,11 @@ export function App() {
   const variantIndex = board && storyId ? board.stories.findIndex((s) => s.id === storyId) : -1;
   const reviewMode = Boolean(rv?.bridge);
   const frameUrl =
-    view.mode !== 'canvas' && rv?.storybook && storyId ? storyFrameUrl(rv.storybook, storyId, view, reviewMode) : null;
+    view.mode !== 'canvas' && rv?.storybook && storyId
+      ? storyFrameUrl(rv.storybook, storyId, view, reviewMode, hostScheme)
+      : null;
   const frameKey = `${frameUrl ?? ''}#${frameNonce}`;
-  const snap = rv?.buildId && storyId && view.mode !== 'canvas' ? snapshotName(storyId, device.id) : null;
+  const snap = rv?.buildId && storyId && view.mode !== 'canvas' ? snapshotName(storyId, device.id, hostScheme) : null;
   const ambient = useAmbientColor(
     snap && rv?.buildId ? `/api/snapshots/${rv.id}/${rv.buildId}/${encodeURIComponent(snap)}` : null,
   );
@@ -224,7 +229,7 @@ export function App() {
           if (id && e.ids.includes(id)) refreshCurrent(id);
         } else if (e.type === 'snapshot-ready') {
           if (viewRef.current.review === e.review) {
-            const k = `${e.storyId}|${e.device}`;
+            const k = `${e.storyId}|${e.device}|${e.scheme}`;
             setSnapshotVersion((v) => ({ ...v, [k]: (v[k] ?? 0) + 1 }));
           }
         } else if (e.type === 'navigate') {
