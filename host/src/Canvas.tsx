@@ -22,7 +22,7 @@ import { canvasShell, snapshotName, storyDevices } from '../../shared/canvas';
 import type { Board, ManifestDevice, ReviewDetail } from '../../shared/types';
 import { DotLayers, useSpotlight } from './Backdrop';
 import { FrameToolbar } from './Chrome';
-import { notePan } from './capability';
+import { notePan, profile } from './capability';
 import { geometryFor, resolveDevice } from './devices';
 import { FrameSkeleton } from './FrameSkeleton';
 import * as telemetry from './telemetry';
@@ -213,13 +213,6 @@ export const Canvas = forwardRef<CanvasHandle, Props>(function Canvas(
     return () => ro.disconnect();
   }, []);
 
-  useEffect(() => {
-    if (cam.z > 0) {
-      localStorage.setItem(camKey, JSON.stringify(cam));
-      onZoom(cam.z);
-    }
-  }, [cam, camKey, onZoom]);
-
   // Usable area: the viewport minus the floating panels on the left.
   const area = { x: insetLeft, w: Math.max(200, size.w - insetLeft) };
 
@@ -364,7 +357,17 @@ export const Canvas = forwardRef<CanvasHandle, Props>(function Canvas(
     const s = [...m.gaps].sort((a, b) => a - b);
     const p95 = s[Math.floor(s.length * 0.95)]!;
     const longFrames = s.filter((g) => g > 50).length;
-    telemetry.duration('pan_frame', p95, { kind: 'p95', frames: s.length, long_frames: longFrames, live: live.size });
+    const prof = profile();
+    telemetry.duration('pan_frame', p95, {
+      kind: 'p95',
+      frames: s.length,
+      long_frames: longFrames,
+      live: live.size,
+      gesture: pinched.current ? 'pinch' : 'pan',
+      tier: prof.tier,
+      touch: prof.touch,
+    });
+    pinched.current = false;
     notePan(p95, longFrames);
   };
   // Pointer events can arrive at 120 Hz+ on phones; render the camera at
@@ -384,6 +387,18 @@ export const Canvas = forwardRef<CanvasHandle, Props>(function Canvas(
   // While a gesture runs the world layer is composited (no re-raster per
   // frame); it is re-rasterized crisply when the gesture ends.
   const [moving, setMoving] = useState(false);
+  // Persist the camera and report the zoom only when a gesture is over:
+  // localStorage is synchronous I/O and onZoom re-renders the whole App, both
+  // too expensive per frame on a phone.
+  useEffect(() => {
+    if (cam.z <= 0 || moving) return;
+    const t = setTimeout(() => {
+      localStorage.setItem(camKey, JSON.stringify(cam));
+      onZoom(cam.z);
+    }, 120);
+    return () => clearTimeout(t);
+  }, [cam, camKey, onZoom, moving]);
+  const pinched = useRef(false);
   const stopInertia = () => {
     if (inertia.current) cancelAnimationFrame(inertia.current);
     inertia.current = 0;
@@ -424,6 +439,7 @@ export const Canvas = forwardRef<CanvasHandle, Props>(function Canvas(
       const q = pinchOf();
       drag.current.moved = true;
       drag.current.pinch = { d0: q.d, z0: cam.z, mx: q.mx, my: q.my, cx: cam.x, cy: cam.y };
+      pinched.current = true;
     }
   };
   const onPointerMove = (e: React.PointerEvent) => {
@@ -590,7 +606,12 @@ export const Canvas = forwardRef<CanvasHandle, Props>(function Canvas(
 
   // Frames only re-render when something about them changes: panning moves
   // the world layer alone (the camera's x/y are not inputs here).
-  const zoomZ = cam.z;
+  // Frozen during gestures: cells (outline widths, skeleton spinner) re-render
+  // once when the gesture ends instead of on every pinch frame.
+  const stillZ = useRef(cam.z);
+  if (!moving) stillZ.current = cam.z;
+  const zoomZ = stillZ.current;
+  const hideLive = moving && touch;
   const cellsView = useMemo(
     () =>
       layout.cells.map((p) => {
@@ -697,6 +718,9 @@ export const Canvas = forwardRef<CanvasHandle, Props>(function Canvas(
                   border: 0,
                   pointerEvents: isSel && !touch ? 'auto' : 'none',
                   opacity: loaded.has(key) ? 1 : 0,
+                  // Touch gestures: show the snapshot instead of re-rastering a
+                  // scaled live app every frame (the app stays loaded).
+                  visibility: hideLive && shotLoaded.has(key) ? 'hidden' : 'visible',
                   transition: 'opacity 200ms ease',
                 }}
               />
@@ -704,7 +728,21 @@ export const Canvas = forwardRef<CanvasHandle, Props>(function Canvas(
           </Box>
         );
       }),
-    [layout, selKey, live, loaded, shotLoaded, scheme, review, snapshotVersion, zoomZ, touch, onSelect, onFullscreen],
+    [
+      layout,
+      selKey,
+      live,
+      loaded,
+      shotLoaded,
+      scheme,
+      review,
+      snapshotVersion,
+      zoomZ,
+      touch,
+      hideLive,
+      onSelect,
+      onFullscreen,
+    ],
   );
 
   const sel = selected ? cellOf(selected) : undefined;
