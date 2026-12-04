@@ -123,6 +123,8 @@ interface Props {
   onAction: (item: WidgetItem) => void;
   onExitFocus: () => void;
   storyReady: boolean;
+  /** Close like a dropdown: a press anywhere else (or into the story frame). */
+  onDismiss?: () => void;
 }
 
 const SNAP = 24;
@@ -144,7 +146,7 @@ function loadPos(): { x: number; y: number; opacity: number; collapsed: boolean 
 }
 
 export const Widget = forwardRef<WidgetHandle, Props>(function Widget(
-  { items, visible, onSet, onAction, onExitFocus, storyReady },
+  { items, visible, onSet, onAction, onExitFocus, storyReady, onDismiss },
   ref,
 ) {
   const [pos, setPos] = useState(loadPos);
@@ -178,6 +180,32 @@ export const Widget = forwardRef<WidgetHandle, Props>(function Widget(
     });
     return [...m.entries()];
   }, [items]);
+
+  // Outside press closes the panel. Its own select menus render in portals
+  // (MUI popovers) and the Controls toggles re-toggle it, so both are ignored.
+  // A press inside the story frame shows up as the Host losing focus to it.
+  const dismissRef = useRef(onDismiss);
+  dismissRef.current = onDismiss;
+  useEffect(() => {
+    if (!visible) return;
+    const onDown = (e: PointerEvent) => {
+      const t = e.target as Element | null;
+      if (!t || boxRef.current?.contains(t)) return;
+      if (t.closest('.MuiPopover-root, .MuiMenu-root, .MuiModal-root, [aria-label="Controls"]')) return;
+      dismissRef.current?.();
+    };
+    const onBlur = () => {
+      setTimeout(() => {
+        if (document.activeElement?.tagName === 'IFRAME') dismissRef.current?.();
+      }, 0);
+    };
+    document.addEventListener('pointerdown', onDown, true);
+    window.addEventListener('blur', onBlur);
+    return () => {
+      document.removeEventListener('pointerdown', onDown, true);
+      window.removeEventListener('blur', onBlur);
+    };
+  }, [visible]);
 
   if (!visible) return null;
 

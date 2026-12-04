@@ -1,4 +1,4 @@
-import { Box, Dialog, InputBase, Typography } from '@mui/material';
+import { Box, InputBase, Popover, type PopoverProps, Typography } from '@mui/material';
 import { type ReactNode, useEffect, useMemo, useRef, useState } from 'react';
 import { tokens } from './tokens';
 
@@ -11,8 +11,43 @@ export interface PickerItem {
 }
 
 /**
- * Keyboard-first list dialog: j/k or arrows move, l/Enter choose, Esc closes,
- * `/` focuses the filter.
+ * Where a dropdown opens: under its trigger (above it when the trigger sits in
+ * the lower half, e.g. the page dock), aligned to the trigger's nearer side;
+ * without a trigger, centred under the top bar. Clicking anywhere else,
+ * including inside the story frame, closes it.
+ */
+export function dropdownPlacement(anchor: HTMLElement | null): Partial<PopoverProps> {
+  if (!anchor || !anchor.isConnected) {
+    return {
+      anchorReference: 'anchorPosition',
+      anchorPosition: { top: 72, left: window.innerWidth / 2 },
+      transformOrigin: { vertical: 'top', horizontal: 'center' },
+    };
+  }
+  const r = anchor.getBoundingClientRect();
+  const up = r.top > window.innerHeight / 2;
+  const side = r.left + r.width / 2 > window.innerWidth / 2 ? 'right' : 'left';
+  return {
+    anchorEl: anchor,
+    anchorOrigin: { vertical: up ? 'top' : 'bottom', horizontal: side },
+    transformOrigin: { vertical: up ? 'bottom' : 'top', horizontal: side },
+    slotProps: { paper: { sx: { mt: up ? -1 : 1 } } },
+  };
+}
+
+/** Shared dropdown surface (pickers and small settings popovers). */
+export const dropdownPaperSx = {
+  bgcolor: tokens.paper,
+  backgroundImage: 'none',
+  border: `1px solid ${tokens.glassBorder}`,
+  borderRadius: '14px',
+  boxShadow: tokens.shadow,
+  overflow: 'hidden',
+} as const;
+
+/**
+ * Keyboard-first dropdown list: j/k or arrows move, l/Enter choose, Esc
+ * closes, `/` focuses the filter.
  */
 export function ListPicker({
   open,
@@ -22,7 +57,10 @@ export function ListPicker({
   onChoose,
   onClose,
   footer,
+  anchor = null,
 }: {
+  /** Trigger element the dropdown hangs from. */
+  anchor?: HTMLElement | null;
   open: boolean;
   title: string;
   items: PickerItem[];
@@ -58,7 +96,7 @@ export function ListPicker({
     // app pulled focus back while the dialog mounted.
     const focusList = () => {
       const list = listRef.current;
-      if (list && !list.closest('[role="dialog"]')?.contains(document.activeElement)) list.focus();
+      if (list && !list.closest('.MuiPopover-paper')?.contains(document.activeElement)) list.focus();
     };
     const t1 = setTimeout(focusList, 0);
     const t2 = setTimeout(focusList, 150);
@@ -103,16 +141,23 @@ export function ListPicker({
 
   let lastGroup: string | undefined;
   return (
-    <Dialog
+    <Popover
       open={open}
       onClose={onClose}
-      maxWidth="sm"
-      fullWidth
       disableRestoreFocus
       onKeyDown={onKey}
-      slotProps={{ paper: { sx: { bgcolor: tokens.paper, backgroundImage: 'none' } } }}
+      {...dropdownPlacement(anchor)}
+      slotProps={{
+        paper: {
+          sx: {
+            ...dropdownPaperSx,
+            width: 'min(400px, calc(100vw - 24px))',
+            ...(dropdownPlacement(anchor).slotProps as { paper?: { sx?: object } } | undefined)?.paper?.sx,
+          },
+        },
+      }}
     >
-      <Box sx={{ display: 'flex', flexDirection: 'column', maxHeight: '70vh' }}>
+      <Box sx={{ display: 'flex', flexDirection: 'column', maxHeight: 'min(70vh, 560px)' }}>
         <Box sx={{ px: 2, pt: 1.5, pb: 1, borderBottom: `1px solid ${tokens.divider}` }}>
           <Typography variant="subtitle2" sx={{ color: tokens.textSecondary }}>
             {title}
@@ -175,6 +220,6 @@ export function ListPicker({
         </Box>
         {footer && <Box sx={{ px: 2, py: 1, borderTop: `1px solid ${tokens.divider}` }}>{footer}</Box>}
       </Box>
-    </Dialog>
+    </Popover>
   );
 }

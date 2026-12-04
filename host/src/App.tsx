@@ -19,6 +19,7 @@ import {
   Dialog,
   FormControlLabel,
   MenuItem,
+  Popover,
   Select,
   Snackbar,
   Switch,
@@ -40,7 +41,7 @@ import { Dock, DockButton, DockDivider } from './Dock';
 import { FALLBACK_DEVICES, geometryFor, KNOWN_LIMITS, resolveDevice } from './devices';
 import { FrameSkeleton } from './FrameSkeleton';
 import { defaultLayout, LAYOUTS, requestedHeight } from './keyboard';
-import { ListPicker } from './ListPicker';
+import { dropdownPaperSx, dropdownPlacement, ListPicker } from './ListPicker';
 import { BoardsPanel } from './Panels';
 import { agentPrompt, ReviewStateBanner, ReviewStatePanel } from './ReviewState';
 import { buzz, TouchControl, useTouchSettings } from './Touch';
@@ -85,7 +86,13 @@ export function App() {
   const [reviews, setReviews] = useState<ReviewSummary[]>([]);
   const [rv, setRv] = useState<ReviewDetail | null>(null);
   const [frameNonce, setFrameNonce] = useState(0);
-  const [picker, setPicker] = useState<Picker>(null);
+  const [picker, setPickerState] = useState<Picker>(null);
+  // The trigger a dropdown hangs from (null: centred under the top bar).
+  const [pickerAnchor, setPickerAnchor] = useState<HTMLElement | null>(null);
+  const setPicker = useCallback((p: Picker, anchor: HTMLElement | null = null) => {
+    setPickerAnchor(anchor);
+    setPickerState(p);
+  }, []);
   const [scale, _setScale] = useState<ScaleMode>('fit');
   const [widgetVisible, setWidgetVisible] = useState(false);
   const [toast, setToast] = useState<{ msg: string; severity: 'info' | 'error' | 'success' } | null>(null);
@@ -235,7 +242,7 @@ export function App() {
       return;
     }
     void loadReview(view.review);
-  }, [view.review, loadReview]);
+  }, [view.review, loadReview, setPicker]);
 
   // Default board/variant when the publication loads or the board disappears.
   useEffect(() => {
@@ -801,7 +808,7 @@ export function App() {
             <ArrowBackIcon sx={{ fontSize: 18 }} />
           </Pill>
         )}
-        <Pill onClick={() => setPicker('rv')} title="Switch review">
+        <Pill onClick={(e) => setPicker('rv', e.currentTarget)} title="Switch review">
           <Typography noWrap sx={{ fontSize: 13.5, fontWeight: 600, maxWidth: prof.compact ? '52vw' : 360 }}>
             {rv?.title ?? 'Choose a review'}
           </Typography>
@@ -837,7 +844,7 @@ export function App() {
       >
         {!inCanvas && (
           <>
-            <Pill title="Device" onClick={() => setPicker('device')}>
+            <Pill title="Device" onClick={(e) => setPicker('device', e.currentTarget)}>
               {device.name}
               {view.orientation === 'landscape' ? ' · landscape' : ''}
             </Pill>
@@ -850,7 +857,7 @@ export function App() {
                 >
                   <ScreenRotationIcon sx={{ fontSize: 18 }} />
                 </Pill>
-                <Pill title="Shell" onClick={() => setPicker('shell')}>
+                <Pill title="Shell" onClick={(e) => setPicker('shell', e.currentTarget)}>
                   {SHELL_LABEL[view.shell]}
                 </Pill>
                 {/* A real touch screen has its own keyboard and fingers. */}
@@ -859,7 +866,7 @@ export function App() {
                     <Pill
                       title="Software keyboard"
                       active={kbVisible}
-                      onClick={() => setPicker('keyboard')}
+                      onClick={(e) => setPicker('keyboard', e.currentTarget)}
                       sx={{ px: 1 }}
                     >
                       <KeyboardIcon sx={{ fontSize: 18 }} />
@@ -991,8 +998,8 @@ export function App() {
       <FloatingMenu anchor={moreAnchor} onClose={() => setMoreAnchor(null)} up>
         <MenuItem
           onClick={() => {
+            setPicker('device', moreAnchor);
             setMoreAnchor(null);
-            setPicker('device');
           }}
           sx={{ fontSize: 14, minHeight: 44 }}
         >
@@ -1072,7 +1079,7 @@ export function App() {
               <DockDivider />
             </>
           )}
-          <DockButton label="Device" onClick={() => setPicker('device')}>
+          <DockButton label="Device" onClick={(e) => setPicker('device', e.currentTarget)}>
             {/* A desktop page fills the tab, so its size is the window's, not the preset's. */}
             {device.kind === 'desktop' ? 'Desktop' : device.name}
           </DockButton>
@@ -1084,12 +1091,16 @@ export function App() {
               >
                 <ScreenRotationIcon sx={{ fontSize: 18 }} />
               </DockButton>
-              <DockButton label="Shell" onClick={() => setPicker('shell')}>
+              <DockButton label="Shell" onClick={(e) => setPicker('shell', e.currentTarget)}>
                 {SHELL_LABEL[view.shell]}
               </DockButton>
               {!prof.touch && (
                 <>
-                  <DockButton label="Software keyboard" active={kbVisible} onClick={() => setPicker('keyboard')}>
+                  <DockButton
+                    label="Software keyboard"
+                    active={kbVisible}
+                    onClick={(e) => setPicker('keyboard', e.currentTarget)}
+                  >
                     <KeyboardIcon sx={{ fontSize: 18 }} />
                   </DockButton>
                   <TouchControl
@@ -1132,10 +1143,12 @@ export function App() {
         onSet={onWidgetSet}
         onAction={onWidgetAction}
         onExitFocus={() => rootRef.current?.focus()}
+        onDismiss={() => setWidgetVisible(false)}
       />
 
       <ListPicker
         open={picker === 'rv'}
+        anchor={pickerAnchor}
         title="Review"
         items={reviewItems}
         selectedId={view.review}
@@ -1147,6 +1160,7 @@ export function App() {
       />
       <ListPicker
         open={picker === 'device'}
+        anchor={pickerAnchor}
         title="Device"
         items={deviceItems}
         selectedId={device.id}
@@ -1171,6 +1185,7 @@ export function App() {
       />
       <ListPicker
         open={picker === 'shell'}
+        anchor={pickerAnchor}
         title="Shell"
         items={(['browser', 'pwa', 'native'] as Shell[]).map((s) => ({ id: s, label: SHELL_LABEL[s], detail: s }))}
         selectedId={view.shell}
@@ -1197,8 +1212,21 @@ export function App() {
           />
         </Box>
       </Dialog>
-      <Dialog open={picker === 'keyboard'} onClose={() => setPicker(null)}>
-        <Box sx={{ p: 2, width: 360, display: 'flex', flexDirection: 'column', gap: 1.5 }}>
+      <Popover
+        open={picker === 'keyboard'}
+        onClose={() => setPicker(null)}
+        disableRestoreFocus
+        {...dropdownPlacement(pickerAnchor)}
+        slotProps={{
+          paper: {
+            sx: {
+              ...dropdownPaperSx,
+              ...(dropdownPlacement(pickerAnchor).slotProps as { paper?: { sx?: object } } | undefined)?.paper?.sx,
+            },
+          },
+        }}
+      >
+        <Box sx={{ p: 2, width: 'min(360px, calc(100vw - 24px))', display: 'flex', flexDirection: 'column', gap: 1.5 }}>
           <Typography variant="subtitle2">Keyboard</Typography>
           <Select size="small" value={view.kb} onChange={(e) => patchView({ kb: e.target.value as ViewState['kb'] })}>
             <MenuItem value="auto">Auto (on editable focus)</MenuItem>
@@ -1228,7 +1256,7 @@ export function App() {
             {view.shell === 'native' ? 'native shells resize the web view' : 'capped by the project detection ratio'}).
           </Typography>
         </Box>
-      </Dialog>
+      </Popover>
       <Snackbar
         open={toast !== null}
         autoHideDuration={toast?.severity === 'error' ? 6000 : 2500}
