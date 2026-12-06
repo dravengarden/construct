@@ -1112,3 +1112,32 @@ again and enables controls when the bridge has reported matching build and
 story identities, applied values, and compatible targets. Agents validate
 published bars with `storybook-canvas check` and read the authoring schema
 with `storybook-canvas bar-catalog`.
+
+## 35. Integrated page dock and frame resilience (2026-12-06)
+
+- **Integrated page dock.** In standalone page mode (`mode=page`) on desktop
+  and tablet hosts, the Story Bar no longer floats as a second top-centre
+  capsule: it attaches as a second row inside the floating `Dock` capsule,
+  sharing drag, collapse/expand, persisted `sbr-dock` state, and opacity/shadow
+  settings while reusing the width-based compaction and `⋯` overflow rules.
+  Stories with no inline controls keep a single-row dock with a `Story` button;
+  compact phones keep the `Story` button inside the auto-collapsing phone dock.
+  Full-screen (`mode=focus`) top-bar layout is unchanged. Inline pickers keep
+  the story frame `inert` while open and close on outside press (including
+  presses inside the iframe).
+- **Frame error resilience.** Render and uncaught frame errors (`render`,
+  `exception`) are no longer surfaced immediately in a stage-covering red
+  toast. `FrameRecoveryController` (`host/src/frameResilience.ts`) coalesces
+  bursts, remounts the frame automatically after a 1.5 s debounce, and retries
+  with bounded backoff (`1.5 s → 3 s → 6 s → 12 s`) on observable source
+  updates (static `/sbr-build.json` generation changes, `/index.json` board
+  changes polled by the service, or new Vite `?t=` HMR error signatures),
+  enforcing a hard sliding-window cap of 4 automatic reloads per frame per
+  minute so the Host can never loop. Persistent errors surface in a compact
+  bottom-right `FrameErrorToast` (story title, first error line, expandable
+  stack details, deduplicated per frame, auto-dismissed on clean render). Live
+  Canvas iframes also remount automatically when `/sbr-build.json` changes
+  `buildId`. Retries, failures, caps, source reloads, and recoveries are
+  recorded in Host telemetry (`host.frame_retry`, `host.frame_recovered`,
+  `host.frame_retry_failed`, `host.frame_retry_capped`,
+  `host.frame_source_reload`).

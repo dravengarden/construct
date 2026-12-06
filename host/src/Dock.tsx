@@ -21,6 +21,8 @@ const MARGIN = 12;
 // 44 px touch targets on touch screens (Apple HIG), 36 px for a mouse.
 const HANDLE = typeof window !== 'undefined' && profile().touch ? 44 : 36;
 const PAD = 4;
+const ROW_HEIGHT = HANDLE + PAD * 2;
+const SECONDARY_HEIGHT = HANDLE + PAD;
 const EASE = '260ms cubic-bezier(0.2, 0.8, 0.2, 1)';
 
 interface DockState {
@@ -87,10 +89,16 @@ function surface(opacity: number, shadow: number) {
  */
 export function Dock({
   children,
+  secondary,
+  secondaryWidth = 0,
   styleControl = true,
   autoCollapse = 0,
 }: {
   children: ReactNode;
+  /** Optional second row integrated inside the same floating dock capsule (e.g. Story Bar). */
+  secondary?: ReactNode;
+  /** Natural uncompacted width of the secondary row so the dock can fit it when space permits. */
+  secondaryWidth?: number;
   styleControl?: boolean;
   autoCollapse?: number;
 }) {
@@ -130,12 +138,18 @@ export function Dock({
     return () => ro.disconnect();
   }, []);
 
-  const height = HANDLE + PAD * 2;
-  const fullW = HANDLE + PAD * 2 + contentW;
-  const width = state.collapsed ? height : Math.min(fullW, win.w - MARGIN * 2);
+  const hasSecondary = Boolean(secondary);
+  const collapsedSize = ROW_HEIGHT;
+  const openHeight = hasSecondary ? ROW_HEIGHT + SECONDARY_HEIGHT + 1 : ROW_HEIGHT;
+  const height = state.collapsed ? collapsedSize : openHeight;
   // Keep clear of the notch / Dynamic Island / home indicator (installed PWA).
   // biome-ignore lint/correctness/useExhaustiveDependencies: insets change with the window.
   const safe = useMemo(() => safeArea(), [win]);
+  const maxW = Math.max(collapsedSize, win.w - MARGIN * 2 - safe.left - safe.right);
+  const row1W = HANDLE + PAD * 2 + contentW;
+  const desiredW = hasSecondary ? Math.max(row1W, secondaryWidth + PAD * 2) : row1W;
+  const openW = Math.min(desiredW, maxW);
+  const width = state.collapsed ? collapsedSize : openW;
   const freeX = Math.max(0, win.w - width - MARGIN * 2 - safe.left - safe.right);
   const freeY = Math.max(0, win.h - height - MARGIN * 2 - safe.top - safe.bottom);
   const left = MARGIN + safe.left + state.fx * freeX;
@@ -170,10 +184,18 @@ export function Dock({
     else if (d && autoOn) setState((s) => (s.collapsed ? edgeDock(s) : s));
   };
 
-  const transition = dragging ? `width ${EASE}` : `width ${EASE}, left ${EASE}, top ${EASE}`;
+  const transition = dragging
+    ? `width ${EASE}, height ${EASE}`
+    : `width ${EASE}, height ${EASE}, left ${EASE}, top ${EASE}`;
+  const contentOpacitySx = {
+    opacity: state.collapsed ? 0 : 1,
+    pointerEvents: state.collapsed ? 'none' : 'auto',
+    transition: `opacity ${state.collapsed ? '120ms' : '220ms 60ms'} ease`,
+  } as const;
   return (
     <Box
       data-dock={state.collapsed ? 'collapsed' : 'open'}
+      data-dock-rows={hasSecondary ? 2 : 1}
       onPointerDownCapture={() => setTouched((n) => n + 1)}
       // An idle folded handle on a phone stays out of the way.
       style={autoOn && state.collapsed && !dragging ? { opacity: 0.6 } : undefined}
@@ -185,63 +207,102 @@ export function Dock({
         top,
         width,
         height,
-        p: `${PAD}px`,
-        borderRadius: 999,
+        borderRadius: `${collapsedSize / 2}px`,
         display: 'flex',
-        alignItems: 'center',
+        flexDirection: 'column',
         overflow: 'hidden',
         transition: `${transition}, background-color 160ms ease, box-shadow 160ms ease`,
         userSelect: 'none',
       }}
     >
-      <Tooltip
-        title={state.collapsed ? 'Show controls · drag to move' : 'Drag to move · click to collapse'}
-        placement="bottom"
-      >
-        <ButtonBase
-          aria-label={state.collapsed ? 'Show controls' : 'Collapse controls'}
-          onPointerDown={onPointerDown}
-          onPointerMove={onPointerMove}
-          onPointerUp={onPointerUp}
-          onPointerCancel={onPointerUp}
-          sx={{
-            width: HANDLE,
-            height: HANDLE,
-            flex: 'none',
-            borderRadius: 999,
-            color: tokens.textSecondary,
-            cursor: dragging ? 'grabbing' : 'grab',
-            touchAction: 'none',
-            '&:hover': { bgcolor: tokens.hover, color: tokens.text },
-          }}
-        >
-          {state.collapsed ? <MoreHorizIcon sx={{ fontSize: 20 }} /> : <DragIndicatorIcon sx={{ fontSize: 18 }} />}
-        </ButtonBase>
-      </Tooltip>
       <Box
-        ref={contentRef}
         sx={{
+          height: ROW_HEIGHT,
+          width: '100%',
+          minWidth: 0,
+          p: `${PAD}px`,
+          flex: 'none',
           display: 'flex',
           alignItems: 'center',
-          gap: 0.25,
-          pr: 0.5,
-          flex: 'none',
-          whiteSpace: 'nowrap',
-          opacity: state.collapsed ? 0 : 1,
-          pointerEvents: state.collapsed ? 'none' : 'auto',
-          transition: `opacity ${state.collapsed ? '120ms' : '220ms 60ms'} ease`,
         }}
       >
-        {children}
-        {styleControl && (
-          <>
-            <DockDivider />
-            <DockButton label="Dock opacity and shadow" onClick={(e) => setStyleAnchor(e.currentTarget)}>
-              <OpacityIcon sx={{ fontSize: 18 }} />
-            </DockButton>
-          </>
-        )}
+        <Tooltip
+          title={state.collapsed ? 'Show controls · drag to move' : 'Drag to move · click to collapse'}
+          placement="bottom"
+        >
+          <ButtonBase
+            aria-label={state.collapsed ? 'Show controls' : 'Collapse controls'}
+            onPointerDown={onPointerDown}
+            onPointerMove={onPointerMove}
+            onPointerUp={onPointerUp}
+            onPointerCancel={onPointerUp}
+            sx={{
+              width: HANDLE,
+              height: HANDLE,
+              flex: 'none',
+              borderRadius: 999,
+              color: tokens.textSecondary,
+              cursor: dragging ? 'grabbing' : 'grab',
+              touchAction: 'none',
+              '&:hover': { bgcolor: tokens.hover, color: tokens.text },
+            }}
+          >
+            {state.collapsed ? <MoreHorizIcon sx={{ fontSize: 20 }} /> : <DragIndicatorIcon sx={{ fontSize: 18 }} />}
+          </ButtonBase>
+        </Tooltip>
+        <Box
+          sx={{
+            flex: '1 1 auto',
+            minWidth: 0,
+            overflowX: 'auto',
+            overflowY: 'hidden',
+            scrollbarWidth: 'none',
+            '&::-webkit-scrollbar': { display: 'none' },
+            display: 'flex',
+            alignItems: 'center',
+            ...contentOpacitySx,
+          }}
+        >
+          <Box
+            ref={contentRef}
+            sx={{
+              display: 'flex',
+              alignItems: 'center',
+              gap: 0.25,
+              pr: 0.5,
+              flex: 'none',
+              whiteSpace: 'nowrap',
+            }}
+          >
+            {children}
+            {styleControl && (
+              <>
+                <DockDivider />
+                <DockButton label="Dock opacity and shadow" onClick={(e) => setStyleAnchor(e.currentTarget)}>
+                  <OpacityIcon sx={{ fontSize: 18 }} />
+                </DockButton>
+              </>
+            )}
+          </Box>
+        </Box>
       </Box>
+      {hasSecondary && (
+        <Box
+          data-dock-story=""
+          sx={{
+            height: SECONDARY_HEIGHT + 1,
+            width: openW,
+            flex: 'none',
+            borderTop: `1px solid ${tokens.divider}`,
+            px: `${PAD}px`,
+            display: 'flex',
+            alignItems: 'center',
+            ...contentOpacitySx,
+          }}
+        >
+          {secondary}
+        </Box>
+      )}
       <Popover
         open={Boolean(styleAnchor)}
         anchorEl={styleAnchor}

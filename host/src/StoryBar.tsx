@@ -14,6 +14,7 @@ import { Box, Button, Divider, MenuItem, Popover, Switch, Tooltip, Typography } 
 import {
   createContext,
   type ReactNode,
+  useCallback,
   useContext,
   useEffect,
   useLayoutEffect,
@@ -24,6 +25,7 @@ import {
 } from 'react';
 import { type Bar, type BarItem, barSpec } from '../../shared/storyBar';
 import { Pill } from './Chrome';
+import { DockButton } from './Dock';
 import { dropdownPaperSx, dropdownPlacement } from './ListPicker';
 import { barLayout, type StoryBarModel, visible } from './storyBarModel';
 import { glassSx, tokens } from './tokens';
@@ -46,6 +48,7 @@ const SurfaceContext = createContext<{
   surface: Surface;
   confirm: string | null;
   requestConfirmation: (id: string | null) => void;
+  setPopupOpen: (id: string, open: boolean) => void;
 } | null>(null);
 
 export function StoryDropdown({
@@ -111,9 +114,14 @@ export function StoryDropdown({
 }
 
 function CatalogItem({ element, children, bindings, emit }: ComponentRenderProps) {
-  const { model, items, surface, confirm, requestConfirmation } = useContext(SurfaceContext)!;
+  const { model, items, surface, confirm, requestConfirmation, setPopupOpen } = useContext(SurfaceContext)!;
   const [anchor, setAnchor] = useState<HTMLElement | null>(null);
-  const item = items.get(String(element.props.id));
+  const itemId = String(element.props.id);
+  const item = items.get(itemId);
+  useEffect(() => {
+    setPopupOpen(itemId, Boolean(anchor));
+    return () => setPopupOpen(itemId, false);
+  }, [anchor, itemId, setPopupOpen]);
   if (!item) return null;
   const panel = surface === 'panel';
   if (item.type === 'Bar') return <>{children}</>;
@@ -309,6 +317,9 @@ export function StoryBar({
   setAnchor,
   phone,
   inline,
+  dock = false,
+  onNaturalWidth,
+  onPopupChange,
   warnings,
 }: {
   bar: Bar;
@@ -318,6 +329,12 @@ export function StoryBar({
   setAnchor: (anchor: HTMLElement | null) => void;
   phone: boolean;
   inline: boolean;
+  /** Render embedded inside the floating page dock (inherits dock surface, opacity, and shadow). */
+  dock?: boolean;
+  /** Reports the uncompacted natural width of inline controls so an enclosing dock can size to fit. */
+  onNaturalWidth?: (width: number) => void;
+  /** Reports whether any inline dropdown popover (Select / ActionMenu) is currently open. */
+  onPopupChange?: (open: boolean) => void;
   warnings?: string[];
 }) {
   const snapshot = useSyncExternalStore(model.store.subscribe, model.store.getSnapshot, model.store.getSnapshot);
@@ -327,6 +344,19 @@ export function StoryBar({
   const measure = useRef<HTMLDivElement>(null);
   const more = useRef<HTMLSpanElement>(null);
   const [layout, setLayout] = useState({ collapsed: true, ids: [] as string[] });
+  const openPopups = useRef(new Set<string>());
+  const onPopupChangeRef = useRef(onPopupChange);
+  onPopupChangeRef.current = onPopupChange;
+  const setPopupOpen = useCallback((id: string, open: boolean) => {
+    const prev = openPopups.current.size > 0;
+    if (open) openPopups.current.add(id);
+    else openPopups.current.delete(id);
+    const next = openPopups.current.size > 0;
+    if (next !== prev) onPopupChangeRef.current?.(next);
+  }, []);
+  useEffect(() => () => onPopupChangeRef.current?.(false), []);
+  const onNaturalWidthRef = useRef(onNaturalWidth);
+  onNaturalWidthRef.current = onNaturalWidth;
   useLayoutEffect(() => model.configure(bar), [model, bar]);
   const items = useMemo(() => new Map(bar.map((item) => [item.id, item])), [bar]);
   // json-render captures the handler on provider mount. Resolve declarations
@@ -412,11 +442,19 @@ export function StoryBar({
           el.getBoundingClientRect().width + 4,
         ]),
       );
+      if (onNaturalWidthRef.current) {
+        let natural = 36 + 28;
+        for (const item of filtered.children) {
+          if (('pin' in item && item.pin === 'menu') || (item.type === 'Action' && item.tone === 'danger')) continue;
+          natural += widths.get(item.id) ?? 0;
+        }
+        onNaturalWidthRef.current(Math.ceil(natural));
+      }
       const next = barLayout(
         filtered.children,
         host.current!.clientWidth,
         widths,
-        (more.current?.offsetWidth ?? 36) + 16,
+        (more.current?.offsetWidth ?? 36) + (dock ? 24 : 16),
       );
       setLayout((prev) => (prev.collapsed === next.collapsed && prev.ids.join() === next.ids.join() ? prev : next));
     };
@@ -425,7 +463,7 @@ export function StoryBar({
     observer.observe(measure.current);
     update();
     return () => observer.disconnect();
-  }, [filtered, inline]);
+  }, [filtered, inline, dock]);
 
   const selected = {
     ...inlineSpec,
@@ -443,7 +481,7 @@ export function StoryBar({
     } else setConfirm(null);
   };
   const render = (surface: Surface, children: ReactNode) => (
-    <SurfaceContext.Provider value={{ model, items, surface, confirm, requestConfirmation: request }}>
+    <SurfaceContext.Provider value={{ model, items, surface, confirm, requestConfirmation: request, setPopupOpen }}>
       {children}
     </SurfaceContext.Provider>
   );
@@ -462,12 +500,23 @@ export function StoryBar({
       {inline && (
         <Box
           ref={host}
-          sx={{
-            flex: '1 1 0',
-            minWidth: 72,
-            display: 'flex',
-            justifyContent: layout.collapsed ? 'flex-end' : 'center',
-          }}
+          sx={
+            dock
+              ? {
+                  width: '100%',
+                  minWidth: 0,
+                  height: '100%',
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                }
+              : {
+                  flex: '1 1 0',
+                  minWidth: 72,
+                  display: 'flex',
+                  justifyContent: layout.collapsed ? 'flex-end' : 'center',
+                }
+          }
         >
           <Box
             inert
@@ -487,34 +536,67 @@ export function StoryBar({
             )}
           </Box>
           <Box
-            sx={{
-              ...glassSx,
-              display: 'flex',
-              alignItems: 'center',
-              gap: 0.5,
-              px: 0.5,
-              borderRadius: 999,
-              borderColor: tokens.primary,
-              whiteSpace: 'nowrap',
-            }}
+            sx={
+              dock
+                ? {
+                    display: 'flex',
+                    alignItems: 'center',
+                    gap: 0.5,
+                    px: 0.5,
+                    maxWidth: '100%',
+                    whiteSpace: 'nowrap',
+                  }
+                : {
+                    ...glassSx,
+                    display: 'flex',
+                    alignItems: 'center',
+                    gap: 0.5,
+                    px: 0.5,
+                    borderRadius: 999,
+                    borderColor: tokens.primary,
+                    whiteSpace: 'nowrap',
+                  }
+            }
             aria-label="Story Bar"
           >
+            {dock && (
+              <Box
+                aria-hidden
+                sx={{ width: 6, height: 6, borderRadius: '50%', bgcolor: tokens.primary, flex: 'none', mr: 0.25 }}
+              />
+            )}
             {!layout.collapsed && render('inline', <Renderer spec={selected} registry={registry} />)}
             <Box component="span" ref={more}>
-              <Pill
-                title={layout.collapsed ? 'Story' : 'More story controls'}
-                active={!!anchor}
-                onClick={(event) => setAnchor(event.currentTarget)}
-                sx={{ px: 0.75 }}
-              >
-                {layout.collapsed ? (
-                  <>
-                    Story <ExpandMore fontSize="small" />
-                  </>
-                ) : (
-                  <MoreHoriz fontSize="small" />
-                )}
-              </Pill>
+              {dock ? (
+                <DockButton
+                  label={layout.collapsed ? 'Story' : 'More story controls'}
+                  active={!!anchor}
+                  onClick={(event) => setAnchor(event.currentTarget)}
+                >
+                  {layout.collapsed ? (
+                    <>
+                      Story <ExpandMore fontSize="small" />
+                    </>
+                  ) : (
+                    <MoreHoriz fontSize="small" />
+                  )}
+                </DockButton>
+              ) : (
+                <Pill
+                  title={layout.collapsed ? 'Story' : 'More story controls'}
+                  active={!!anchor}
+                  onClick={(event) => setAnchor(event.currentTarget)}
+                  sx={{ px: 0.75 }}
+                >
+                  {layout.collapsed ? (
+                    <>
+                      Story <ExpandMore fontSize="small" />
+                    </>
+                  ) : (
+                    <MoreHoriz fontSize="small" />
+                  )}
+                </Pill>
+              )}
             </Box>
           </Box>
         </Box>

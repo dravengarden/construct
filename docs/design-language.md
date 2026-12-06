@@ -75,8 +75,10 @@ from the stories; we never rewrite them except dropping `Drafts/`.
 
 ## 5. Shape, size, and spacing
 
-- Radii: pills and dock 999; panels 20; menus and popovers 16; list rows 10;
-  canvas frames 18 (phones/tablets) and 8 (desktop).
+- Radii: pills 999; dock half its single-row height (22 px desktop, 26 px
+  touch — a full pill for one row, a rounded capsule with an attached Story Bar
+  row, and a circle when collapsed); panels 20; menus and popovers 16; list
+  rows 10; canvas frames 18 (phones/tablets) and 8 (desktop).
 - Control height 36 px (pills, dock buttons, handle); frame-toolbar actions
   32 px. Icons 18 px (20 px for chevrons and full screen, 16 px for copy).
 - Window inset 16 px; 8 px between pills; floating panels start 64 px from the
@@ -101,7 +103,7 @@ from the stories; we never rewrite them except dropping `Drafts/`.
 | What | Timing |
 |---|---|
 | Spotlight | opacity 500 ms ease; hides 450 ms after the pointer rests |
-| Dock expand/collapse/move | width, left, top 260 ms `cubic-bezier(0.2, 0.8, 0.2, 1)`; content fades out 120 ms, in 220 ms after 60 ms; no position easing while dragging |
+| Dock expand/collapse/move | width, height, left, top 260 ms `cubic-bezier(0.2, 0.8, 0.2, 1)`; content fades out 120 ms, in 220 ms after 60 ms; no position easing while dragging |
 | Live frame replacing its snapshot | fade in after load |
 | Glow colour, frame halo | 600 ms ease |
 | Surface style changes | 160 ms |
@@ -122,21 +124,36 @@ mid-drag. Respect stability over flourish: if an effect flickers, remove it.
   Open in a new tab.
 - **Variant pill**: in full screen, next to the review title; menu of the
   board's variants.
-- **Dock** (`Dock.tsx`): standalone-page controls. Grip (drag to move, click
-  to collapse into a 44 px handle), back to canvas, previous/next variant and
-  variant menu, device (desktop reads "Desktop"; phones add rotate, shell,
-  keyboard), reload, Story, open the raw story, copy link, appearance, and
-  the opacity/shadow popover. Position is stored as fractions of free space so
-  it survives resizes.
+- **Dock** (`Dock.tsx`): standalone-page controls in a single floating capsule.
+  Row 1 holds the grip (drag to move, click to collapse into a 44 px / 52 px
+  handle), back to canvas, previous/next variant and variant menu, device
+  (desktop reads "Desktop"; phones add rotate, shell, keyboard), reload,
+  open the raw story, copy link, appearance, and the opacity/shadow popover.
+  On desktop and tablet hosts, when the story has inline Story Bar controls,
+  the Story Bar attaches as Row 2 inside the same capsule (separated by a
+  hairline divider and marked with a `--sbr-primary` dot), dragging,
+  collapsing, and following the dock's opacity and shadow together. When a
+  story has only overflow/legacy controls, Row 1 shows a `Story` button
+  instead of an empty second row. Position is stored as fractions of free space
+  so it survives resizes.
 - **Backdrop** (`Backdrop.tsx`): canvas fill + dots + spotlight + glow; used by
   full screen and phone/tablet pages; the canvas reuses its `DotLayers`.
-- **Story Bar**: a distinct glass capsule in the top-bar centre. Compact
-  controls reflect the story's applied state. An anchored Story dropdown
-  exposes the full labeled editor, with dangerous actions at the bottom.
-  The page dock includes a Story button; on phones it opens a scrollable
-  panel sized to the visual viewport inside the safe areas.
-- **State notices**: review file missing/invalid/unreachable as an inline
-  banner over the last good render, never a blank page.
+- **Story Bar**: in full screen (`mode=focus`), a distinct glass capsule in the
+  top-bar centre. In standalone page mode (`mode=page`), integrated into the
+  floating dock as its second row on desktop/tablet (inheriting dock opacity
+  and shadow and reusing the same compaction / `⋯` overflow rules), and
+  triggered from the `Story` button inside the phone dock on compact phones
+  (opening a scrollable panel sized to the visual viewport inside the safe
+  areas) so there is never a second floating control. Compact controls reflect
+  the story's applied state, and anchored dropdowns close on outside press
+  (including presses inside the story iframe).
+- **State notices and error toasts**: review file missing/invalid/unreachable
+  as an inline banner over the last good render, never a blank page. Persistent
+  story render errors (after an automatic debounced retry) appear as a compact
+  bottom-right glass card (`FrameErrorToast`, max width 380 px, never covering
+  the stage centre) with the story title, first error line, an expandable stack
+  details section, and a reload action; at most one toast per frame,
+  auto-dismissed as soon as the frame renders cleanly again.
 
 ## 9. Modes and layout
 
@@ -144,7 +161,7 @@ mid-drag. Respect stability over flourish: if an effect flickers, remove it.
 |---|---|
 | Canvas | Top-left: boards toggle + review title. Top-right: appearance. Left: boards panel. Bottom-right: zoom. Frames on the dotted canvas; the selected frame is live and interactive. |
 | Full screen (`mode=focus`) | Top-left: back, review title, variant pill. Top-right: device, (rotate, shell, keyboard), new tab, appearance. Story Bar in the centre. Stage below the 64 px band on the backdrop with glow and caption. |
-| Standalone page (`mode=page`) | Desktop: the app fills the tab in review mode. Phone/tablet: emulated device on the backdrop. Story Bar at the top on desktop. The Story button in the dock opens the full editor. |
+| Standalone page (`mode=page`) | Desktop: the app fills the tab in review mode. Phone/tablet: emulated device on the backdrop. One floating dock carries both Host controls and (as an attached second row on desktop/tablet) the Story Bar, dragging, collapsing, and sharing opacity/shadow together; stories without inline controls show a `Story` button in the dock row. Compact phones keep the `Story` button in the auto-collapsing phone dock to open the full-width panel. |
 
 ## 10. Do and don't
 

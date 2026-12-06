@@ -132,22 +132,36 @@ leaves have no children, ≤ 64 elements, depth ≤ 3, serialized ≤ 16 KiB.
 
 ## Layout and UX
 
-- Top bar: `[left Host group] [Story Bar …… ⋯] [right Host group]`.
-- Layout algorithm: reserve the `⋯` width first; consider visible items
-  (`visibleWhen`) not pinned to `menu` and not `tone: danger`; select by
-  priority (ties: declaration order) while they fit; render the selected ones
-  in declaration order. `pin: "bar"` items are selected first but still need
-  room. If the centre is narrower than 160 px, the Story Bar collapses to a
-  single "Story ▾" button next to the right Host group.
-- `⋯` (and "Story ▾") opens a standard anchored dropdown (outside press
-  closes; nested Selects are child popovers that close first) rendering the
-  whole bar vertically: every control with full labels, groups split by
-  Divider, ActionMenus expanded as sections, danger actions last. `confirm`
-  shows an inline confirm step inside the panel.
-- Page dock (desktop and phone): a persistent "Story" dock button anchors the
-  same panel; the phone More menu links to it but the panel anchors to the
-  dock button, and dock auto-collapse pauses while it is open. On phones the
-  panel is full-width, scrollable, sized to `visualViewport` minus safe areas.
+- Full-screen (`mode=focus`) top bar: `[left Host group] [Story Bar …… ⋯] [right Host group]`.
+- Standalone page (`mode=page`) floating dock:
+  - Desktop and tablet hosts (`!compact`): the Story Bar lives inside the
+    floating dock as an attached second row separated by a hairline divider and
+    marked with a primary accent dot. Both rows drag together, collapse and
+    expand together with the dock handle, share the persisted `sbr-dock`
+    position/collapsed state, and follow the dock's opacity and shadow settings
+    (no nested glass surface or second floating capsule). When a story has no
+    inline-eligible controls (e.g., args-only legacy fallback or menu-only
+    items), the dock stays single-row and shows a `Story` button in the main
+    row instead.
+  - Compact phone hosts (`compact`): a persistent `Story` button inside the
+    auto-collapsing phone dock (and its More menu, anchored to the dock button)
+    opens the full-width, scrollable panel sized to `visualViewport` minus safe
+    areas, avoiding a second floating control on small screens; auto-collapse
+    pauses while the panel or any picker is open.
+- Layout algorithm (shared by focus top bar and desktop/tablet dock row 2):
+  reserve the `⋯` width first; consider visible items (`visibleWhen`) not
+  pinned to `menu` and not `tone: danger`; select by priority (ties:
+  declaration order) while they fit; render the selected ones in declaration
+  order. `pin: "bar"` items are selected first but still need room. If the
+  available width is narrower than 160 px, the Story Bar collapses to a single
+  "Story ▾" button.
+- `⋯` (and "Story ▾") and every inline Select/ActionMenu open standard anchored
+  dropdowns (outside press closes, including presses inside the story iframe;
+  the frame becomes `inert` while any picker or panel is open; nested Selects
+  are child popovers that close first). The `⋯` panel renders the whole bar
+  vertically: every control with full labels, groups split by Divider,
+  ActionMenus expanded as sections, danger actions last. `confirm` shows an
+  inline confirm step inside the panel.
 
 ## Builds without a bar (compatibility)
 

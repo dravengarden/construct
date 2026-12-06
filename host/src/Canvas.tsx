@@ -604,6 +604,13 @@ export const Canvas = forwardRef<CanvasHandle, Props>(function Canvas(
     });
   }, [live]);
 
+  // Reload live canvas frames automatically whenever `/sbr-build.json` changes buildId.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: reset load state on build change.
+  useEffect(() => {
+    setLoaded(new Set());
+    frameStart.current.clear();
+  }, [review.buildId]);
+
   // Frames only re-render when something about them changes: panning moves
   // the world layer alone (the camera's x/y are not inputs here).
   // Frozen during gestures: cells (outline widths, skeleton spinner) re-render
@@ -678,6 +685,7 @@ export const Canvas = forwardRef<CanvasHandle, Props>(function Canvas(
             )}
             {isLive && review.storybook && (
               <iframe
+                key={`${key}:${review.buildId ?? ''}`}
                 ref={(el) => {
                   if (el && !frameStart.current.has(key)) frameStart.current.set(key, performance.now());
                 }}

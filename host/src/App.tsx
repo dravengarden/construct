@@ -39,7 +39,9 @@ import { standalone, useProfile } from './capability';
 import { DeviceStage, SANDBOX, type ScaleMode } from './DeviceStage';
 import { Dock, DockButton, DockDivider } from './Dock';
 import { FALLBACK_DEVICES, geometryFor, KNOWN_LIMITS, resolveDevice } from './devices';
+import { FrameErrorToast } from './FrameErrorToast';
 import { FrameSkeleton } from './FrameSkeleton';
+import { type FrameErrorToastState, FrameRecoveryController } from './frameResilience';
 import { defaultLayout, LAYOUTS, requestedHeight } from './keyboard';
 import { dropdownPaperSx, dropdownPlacement, ListPicker } from './ListPicker';
 import { BoardsPanel } from './Panels';
@@ -97,8 +99,11 @@ export function App() {
   }, []);
   const [scale, _setScale] = useState<ScaleMode>('fit');
   const [storyAnchor, setStoryAnchor] = useState<HTMLElement | null>(null);
+  const [storyPopupOpen, setStoryPopupOpen] = useState(false);
+  const [storyBarWidth, setStoryBarWidth] = useState(0);
   const dockStory = useRef<HTMLElement | null>(null);
   const [toast, setToast] = useState<{ msg: string; severity: 'info' | 'error' | 'success' } | null>(null);
+  const [frameToasts, setFrameToasts] = useState<readonly FrameErrorToastState[]>([]);
 
   // Bridge-reported state (only applied values are shown).
   const [ready, setReady] = useState(false);
@@ -210,6 +215,41 @@ export function App() {
     [],
   );
 
+  // ---- Frame error resilience (auto-retry, bounded backoff, compact toast) ----
+  const activeFrameId = view.mode !== 'canvas' && rv?.id && storyId ? `${rv.id}|${storyId}|${device.id}` : null;
+  const activeFrameIdRef = useRef(activeFrameId);
+  activeFrameIdRef.current = activeFrameId;
+  const deviceKindRef = useRef(device.kind);
+  deviceKindRef.current = device.kind;
+  const storyLabelRef = useRef<string>('Story');
+  storyLabelRef.current = (board && variantIndex >= 0 ? board.stories[variantIndex]?.name : null) ?? storyId ?? 'Story';
+  const [recovery] = useState(
+    () =>
+      new FrameRecoveryController({
+        onReload: (frameId, reason) => {
+          if (frameId !== activeFrameIdRef.current) return;
+          setFrameNonce((n) => n + 1);
+          if (reason === 'source_build') notify('Storybook updated — reloaded in place');
+        },
+        onToastChange: (toasts) => setFrameToasts(toasts),
+        onTelemetry: (ev) => {
+          telemetry.record(
+            ev.level,
+            ev.event,
+            { ...ev.attrs, device: deviceKindRef.current, mode: viewRef.current.mode },
+            ev.msg,
+          );
+        },
+      }),
+  );
+  useEffect(() => () => recovery.dispose(), [recovery]);
+  const prevFrameId = useRef<string | null>(null);
+  useEffect(() => {
+    if (prevFrameId.current && prevFrameId.current !== activeFrameId) recovery.leaveFrame(prevFrameId.current);
+    prevFrameId.current = activeFrameId;
+  }, [activeFrameId, recovery]);
+  const activeErrorToast = activeFrameId ? (frameToasts.find((t) => t.frameId === activeFrameId) ?? null) : null;
+
   // ---- Data loading -------------------------------------------------------
   const refreshReviews = useCallback(() => {
     api.reviews().then(setReviews, (e: Error) => notify(`Reviews: ${e.message}`, 'error'));
@@ -264,14 +304,21 @@ export function App() {
   const rvRef = useRef(rv);
   rvRef.current = rv;
   useEffect(() => {
-    // Reload the frame only when the rendered bytes changed (new build or URL).
+    // Reload the frame automatically when `/sbr-build.json` changes, or nudge a failed frame on index updates.
     const refreshCurrent = (id: string) => {
       const before = rvRef.current;
       void loadReview(id).then((d) => {
         if (!d || !before) return;
-        if (d.buildId !== before.buildId || d.storybook !== before.storybook) {
-          setFrameNonce((n) => n + 1);
-          notify('Storybook updated — reloaded in place');
+        const buildChanged =
+          d.buildId !== before.buildId ||
+          d.storybook !== before.storybook ||
+          (before.state === 'unreachable' && d.state === 'ok');
+        const boardsChanged = JSON.stringify(d.boards) !== JSON.stringify(before.boards);
+        if (buildChanged) {
+          if (activeFrameIdRef.current) recovery.reportSourceUpdate(activeFrameIdRef.current, 'build');
+          else notify('Storybook updated — reloaded in place');
+        } else if (boardsChanged && activeFrameIdRef.current) {
+          recovery.reportSourceUpdate(activeFrameIdRef.current, 'index');
         }
       });
     };
@@ -316,7 +363,7 @@ export function App() {
         refreshCurrent(id);
       },
     );
-  }, [refreshReviews, loadReview, notify]);
+  }, [refreshReviews, loadReview, notify, recovery]);
 
   // ---- Bridge -------------------------------------------------------------
   const sendKeyboard = useCallback(
@@ -352,6 +399,12 @@ export function App() {
 
   handlerRef.current = (m, gen) => {
     if (gen !== bridge.currentGeneration) return;
+    // Any message over the MessageChannel proves the bridge is present (even if a story errored before `ready`).
+    if (missingTimer.current) {
+      clearTimeout(missingTimer.current);
+      missingTimer.current = null;
+    }
+    setBridgeMissing(false);
     const argsKey = JSON.stringify([rv?.id, storyId]);
     const settingsKey = JSON.stringify([rv?.id, 'settings']);
     const remember = (group: 'args' | 'settings', key: string, values: Record<string, Json>) => {
@@ -361,12 +414,11 @@ export function App() {
     };
     switch (m.type) {
       case 'ready': {
-        if (missingTimer.current) clearTimeout(missingTimer.current);
         bridgeWait.current?.end();
+        if (activeFrameIdRef.current) recovery.reportSuccess(activeFrameIdRef.current);
         if (bridge.currentOrigin)
           barModel.ready({ origin: bridge.currentOrigin, buildId: m.buildId, storyId: m.storyId }, gen);
         setReady(true);
-        setBridgeMissing(false);
         setLeader(m.leader);
         {
           const hasTouch = (m.features ?? []).includes('touch');
@@ -378,6 +430,7 @@ export function App() {
         break;
       }
       case 'story':
+        if (activeFrameIdRef.current) recovery.reportSuccess(activeFrameIdRef.current);
         barModel.story(m.argTypes, m.appliedArgs);
         remember('args', argsKey, m.appliedArgs);
         setStoryInfo({ review: m.review, argTypes: m.argTypes, appliedArgs: m.appliedArgs });
@@ -398,8 +451,12 @@ export function App() {
         break;
       case 'error':
         if (m.kind === 'runtime') barModel.settingsFailed();
-        notify(`Story ${m.kind}: ${m.message}`, 'error');
-        telemetry.record('error', 'host.story_error', { kind: m.kind, device: device.kind }, m.message);
+        recovery.reportError({
+          frameId: activeFrameIdRef.current ?? 'active',
+          storyTitle: storyLabelRef.current,
+          kind: m.kind,
+          message: m.message,
+        });
         break;
       case 'haptic':
         buzz(stageRef.current, m.ms);
@@ -475,7 +532,10 @@ export function App() {
   const touchPlatform = device.platform === 'android' ? 'android' : 'ios';
 
   // ---- Actions ------------------------------------------------------------
-  const reload = useCallback(() => setFrameNonce((n) => n + 1), []);
+  const reload = useCallback(() => {
+    if (activeFrameIdRef.current) recovery.reportManualReload(activeFrameIdRef.current);
+    setFrameNonce((n) => n + 1);
+  }, [recovery]);
 
   const onWidgetSet = (item: WidgetItem, value: Json) => {
     if (item.kind === 'setting' || item.kind === 'arg')
@@ -518,10 +578,18 @@ export function App() {
   const authored = declared?.key === barKey && barInfo?.state === 'ok' ? declared.bar : null;
   const activeBar = authored ?? fallbackBar;
   const hasBar = !!frameUrl && reviewMode && !bridgeMissing && barInfo?.state !== 'false';
+  const hasInlineStoryBar =
+    hasBar &&
+    activeBar
+      .slice(1)
+      .some((item) => !('pin' in item && item.pin === 'menu') && !(item.type === 'Action' && item.tone === 'danger'));
   useEffect(() => {
     if (!hasBar) setStoryAnchor(null);
   }, [hasBar]);
-  const showStory = (inline: boolean) =>
+  useEffect(() => {
+    if (!hasInlineStoryBar) setStoryBarWidth(0);
+  }, [hasInlineStoryBar]);
+  const showStory = (inline: boolean, dock = false) =>
     hasBar && (
       <StoryBar
         key={`${frameKey}:${bridge.currentGeneration}`}
@@ -530,6 +598,9 @@ export function App() {
         anchor={storyAnchor}
         setAnchor={setStoryAnchor}
         inline={inline}
+        dock={dock}
+        onNaturalWidth={dock ? setStoryBarWidth : undefined}
+        onPopupChange={setStoryPopupOpen}
         phone={prof.compact}
         warnings={barInfo?.warnings}
         legacy={
@@ -733,7 +804,7 @@ export function App() {
 
   // While Host UI owns the keyboard the frame is inert, and focus that is
   // still inside it is pulled back so the app cannot keep receiving keys.
-  const frameInert = picker !== null || customOpen || !!storyAnchor;
+  const frameInert = picker !== null || customOpen || !!storyAnchor || storyPopupOpen;
   useEffect(() => {
     if (!frameInert) return;
     // Chrome lets a child document re-focus an inert frame (apps that keep a
@@ -1008,25 +1079,7 @@ export function App() {
           </Box>
         </Box>
       )}
-      {inPage &&
-        (prof.compact ? (
-          showStory(false)
-        ) : (
-          <Box
-            sx={{
-              position: 'absolute',
-              top: 'calc(16px + var(--sat))',
-              left: '25%',
-              right: '25%',
-              zIndex: 9,
-              display: 'flex',
-              pointerEvents: 'none',
-              '& [aria-label="Story Bar"]': { pointerEvents: 'auto' },
-            }}
-          >
-            {showStory(true)}
-          </Box>
-        ))}
+      {inPage && (prof.compact || !hasInlineStoryBar) && showStory(false)}
 
       {/* Left: boards */}
       {inCanvas && boardsOpen && rv && (
@@ -1091,7 +1144,10 @@ export function App() {
 
       {inPage && rv && prof.compact && (
         // Phone dock: navigation and reload up front, the rest in one menu.
-        <Dock styleControl={false} autoCollapse={moreAnchor || variantAnchor || picker || storyAnchor ? 0 : 4000}>
+        <Dock
+          styleControl={false}
+          autoCollapse={moreAnchor || variantAnchor || picker || storyAnchor || storyPopupOpen ? 0 : 4000}
+        >
           <DockButton label="Back to the canvas" onClick={() => patchView({ mode: 'canvas' })}>
             <GridViewIcon sx={{ fontSize: 18 }} />
           </DockButton>
@@ -1121,7 +1177,7 @@ export function App() {
           <DockButton label="Reload the story" onClick={reload}>
             <RefreshIcon sx={{ fontSize: 18 }} />
           </DockButton>
-          {storyDockButton}
+          {!hasInlineStoryBar && storyDockButton}
           <DockButton label="More" active={Boolean(moreAnchor)} onClick={(e) => setMoreAnchor(e.currentTarget)}>
             <MoreIcon sx={{ fontSize: 20 }} />
           </DockButton>
@@ -1183,7 +1239,10 @@ export function App() {
       </FloatingMenu>
 
       {inPage && rv && !prof.compact && (
-        <Dock>
+        <Dock
+          secondary={hasInlineStoryBar ? showStory(true, true) : undefined}
+          secondaryWidth={hasInlineStoryBar ? storyBarWidth : 0}
+        >
           <DockButton label="Back to the canvas" onClick={() => patchView({ mode: 'canvas' })}>
             <GridViewIcon sx={{ fontSize: 18 }} />
           </DockButton>
@@ -1251,7 +1310,7 @@ export function App() {
           <DockButton label="Reload the story" onClick={reload}>
             <RefreshIcon sx={{ fontSize: 18 }} />
           </DockButton>
-          {storyDockButton}
+          {!hasInlineStoryBar && storyDockButton}
           <DockButton
             label="Open the raw story"
             disabled={!rv.storybook || !storyId}
@@ -1377,6 +1436,11 @@ export function App() {
           </Typography>
         </Box>
       </Popover>
+      <FrameErrorToast
+        toast={activeErrorToast}
+        onRetry={reload}
+        onDismiss={() => activeFrameId && recovery.dismissToast(activeFrameId)}
+      />
       <Snackbar
         open={toast !== null}
         autoHideDuration={toast?.severity === 'error' ? 6000 : 2500}

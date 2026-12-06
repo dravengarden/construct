@@ -177,6 +177,19 @@ test('default bar uses two compatible settings and the inline renderer mounts', 
       }),
     ),
   ).toContain('Story Bar');
+  expect(
+    renderToStaticMarkup(
+      createElement(StoryBar, {
+        model,
+        bar: fallback,
+        inline: true,
+        dock: true,
+        phone: false,
+        anchor: null,
+        setAnchor: () => undefined,
+      }),
+    ),
+  ).toContain('Story Bar');
 });
 
 test('failed extraction is not cached and retries after backoff without crossing builds', async () => {

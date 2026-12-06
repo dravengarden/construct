@@ -364,7 +364,7 @@ export class ReviewRegistry {
     await Promise.all(this.store.reviewRows().map((r) => this.reload(r.id, false)));
   }
 
-  /** Re-read build manifests; a new buildId (republish) reloads the review. */
+  /** Re-read build manifests and index; a new buildId (republish) or index change reloads the review. */
   async pollStorybooks(): Promise<void> {
     await Promise.all(
       this.store.reviewRows().map(async (row) => {
@@ -373,8 +373,22 @@ export class ReviewRegistry {
         const good = this.lastGood(row);
         if (!good) return this.reload(row.id, true);
         try {
-          const build = parseBuild(await this.fetcher(good.config.storybook, '/sbr-build.json'));
-          if (rt.state === 'unreachable' || build.buildId !== good.build.buildId) await this.reload(row.id, true);
+          const [manifest, idx] = await Promise.all([
+            this.fetcher(good.config.storybook, '/sbr-build.json'),
+            this.fetcher(good.config.storybook, '/index.json'),
+          ]);
+          const build = parseBuild(manifest);
+          const buildChanged =
+            build.buildId !== good.build.buildId ||
+            build.bridgeProtocol !== good.build.bridgeProtocol ||
+            build.addonVersion !== good.build.addonVersion;
+          const indexChanged =
+            idx === null ||
+            (() => {
+              const resolved = resolveBoards(good.config, idx);
+              return resolved.errors.length > 0 || JSON.stringify(resolved.boards) !== JSON.stringify(good.boards);
+            })();
+          if (rt.state === 'unreachable' || buildChanged || indexChanged) await this.reload(row.id, true);
         } catch {
           if (rt.state !== 'unreachable') await this.reload(row.id, true);
         }

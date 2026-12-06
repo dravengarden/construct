@@ -120,6 +120,39 @@ describe('review registry', () => {
     expect(seen.some((e) => e.type === 'review-changed')).toBe(true);
   });
 
+  test('pollStorybooks detects /index.json changes even when buildId stays constant', async () => {
+    const dir = tmpdir('sbr-idx-');
+    const store = new ReviewStore(path.join(dir, 'f.sqlite'));
+    const events = new EventHub();
+    const seen: ServerEvent[] = [];
+    events.subscribe((e) => seen.push(e));
+    const sb = fakeStorybook();
+    let variantTitle = 'A · Unified';
+    const fetcher = async (origin: string, pathname: string) => {
+      const res = await sb.fetcher(origin, pathname);
+      if (pathname === '/index.json' && res && typeof res === 'object') {
+        const clone = structuredClone(res) as { entries: Record<string, { name: string }> };
+        clone.entries['drafts-prompt-composer--a-unified']!.name = variantTitle;
+        return clone;
+      }
+      return res;
+    };
+    const registry = new ReviewRegistry(store, (e) => events.emit(e), fetcher);
+    const file = writeReview(dir);
+    await registry.register(file, 'agent:1000');
+    seen.length = 0;
+
+    // No change -> no event.
+    await registry.pollStorybooks();
+    expect(seen).toHaveLength(0);
+
+    // Story name updates in /index.json without changing /sbr-build.json buildId.
+    variantTitle = 'A · Unified (v2)';
+    await registry.pollStorybooks();
+    expect(seen.some((e) => e.type === 'review-changed')).toBe(true);
+    expect(registry.detail(REVIEW)!.boards[0]?.stories[0]?.name).toBe('A · Unified (v2)');
+  });
+
   test('unregister hides the review', async () => {
     const { registry } = await setup();
     expect(registry.unregister(REVIEW)).toBe(true);
