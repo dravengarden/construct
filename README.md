@@ -2,10 +2,11 @@
 
 Desktop-first review tool for Storybooks. Agents register a review file; the
 reviewer sees every design variant on a canvas of emulated devices (with a
-virtual keyboard and a floating app-state widget) and answers in the agent
+virtual keyboard and story-owned controls) and answers in the agent
 chat.
 
-Status: planned. The build contract is [`docs/plan.md`](docs/plan.md).
+The canonical contract is the [Living Specs map](specs/README.md). See the
+[documentation index](docs/INDEX.md) for historical design records.
 
 Components: Web Host, review service, `storybook-canvas` CLI, macOS desktop
 shell, and a NixOS module consumed by the Hawk machine configuration in

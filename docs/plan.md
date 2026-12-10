@@ -1,4 +1,14 @@
+---
+description: Original implementation plan and chronological decision record.
+status: historical
+---
+
 # Storybook Canvas — design and build plan
+
+> **Historical record.** The [Living Specs](../specs/README.md) are now the canonical contract. This
+> plan is retained as a historical implementation and decision record; later
+> sections supersede earlier ones. The surviving §15 decisions and their
+> explicit amendments are recorded in the [review architecture ADR](../specs/decisions/adr-5bc001-review-boundaries.md).
 
 Status: **Implemented. Revision 4 (§18) supersedes the worktree/publication model of §3, §7.2, and §8; see §17 for earlier deviations.**
 Revision 2 addressed the first high-risk design review (§16). Revision 3 moves
@@ -19,7 +29,7 @@ Storybook.
   published and collects feedback.
 
 Storybook Canvas builds on the per-worktree Storybook pipeline in
-[`storybook-worktree-previews.md`](storybook-worktree-previews.md):
+Columbus’s `docs/storybook-worktree-previews.md`:
 `project-defs/<id>/storybook.json`, `storybook-preview publish` with its
 isolated CDP QA, `hawk route` static sites, and the `storybook-ui-review`
 skill. It adds the review surface and a feedback store, and nothing else.

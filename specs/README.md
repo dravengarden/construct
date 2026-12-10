@@ -14,9 +14,37 @@ specifications managed by Vasco SDD (`vasco spec`).
   (`vasco spec history <chg-id>`)
 
 New design work belongs in change packages, not dated plans under docs/.
-See the [documentation index](../docs/INDEX.md) for legacy design notes.
+Living Specs take precedence over legacy design notes in the
+[documentation index](../docs/INDEX.md). Host, service, CLI and shared
+contracts have area coverage warnings enabled; packaging, desktop and
+tooling remain opt-in during initial adoption.
+
+For scoped or architectural changes, use `vasco spec new`, obtain approval
+of the canonical change digest, commit the approval checkpoint, implement
+and verify, then `vasco spec close` and commit with its emitted trailer.
+For an existing-contract fix, update the affected requirements and use
+`Vasco-Sync:` where applicable. Use `vasco spec context <paths...>` to find
+the owning specs.
 
 ## Living Spec index
 
 <!-- vasco:auto-index:start -->
+
+## specs/architecture
+
+- [Review system](architecture/review-system.md) — Read before changing repository ownership, publication delivery, the Host bridge, or release boundaries.
+
+## specs/decisions
+
+- [ADR: Review architecture boundaries](decisions/adr-5bc001-review-boundaries.md) — Read before revisiting the original publication-only architecture, review ownership, feedback, or routing decisions.
+
+## specs/domains
+
+- [Review registry and delivery](domains/reviews.md) — Read before changing review files, registration, validation, service APIs, preview capture, or CLI operations.
+- [Story Bar](domains/story-bar.md) — Read before changing the story-owned control declaration, validation, extraction cache, or runtime dispatch.
+
+## specs/ui
+
+- [Host experience](ui/host-experience.md) — Read before changing Host interaction, device presentation, chrome, appearance, or Story Bar layout.
+
 <!-- vasco:auto-index:end -->

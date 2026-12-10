@@ -1,4 +1,14 @@
+---
+description: Historical Story Bar design, authoring example and implementation record.
+status: historical
+---
+
 # Story Bar: declarative, AI-writable story controls (design)
+
+> **Historical record.** The canonical requirements are [Story Bar](../specs/domains/story-bar.md)
+> and [Host experience](../specs/ui/host-experience.md). This original design
+> is retained for context and authoring examples; consult the shared schema
+> and `storybook-canvas bar-catalog` for the current accepted fields.
 
 Status: implemented in the Host, service, and CLI (2026-12-04). Owner decisions: business
 controls leave the Host chrome entirely; the bar travels with the published

@@ -1,9 +1,17 @@
+---
+description: Historical Host visual design reference and brand guidelines.
+status: historical
+---
+
 # Storybook Canvas design language
 
+> **Historical record.** The canonical UI contract is [Host experience](../specs/ui/host-experience.md).
+> This document records the original design language and detailed visual
+> reference; current token values are owned by the Host source.
+
 The rules behind the Host UI. Code lives in `host/src/` (`theme.ts`,
-`tokens.ts`, `Chrome.tsx`, `Backdrop.tsx`, `Dock.tsx`); this document is the
-reference for extending it. When the code and this document disagree, fix one
-of them in the same change.
+`tokens.ts`, `Chrome.tsx`, `Backdrop.tsx`, `Dock.tsx`); this document was the
+reference for the original implementation.
 
 ## 1. Principles
 

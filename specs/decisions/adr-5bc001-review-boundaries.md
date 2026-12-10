@@ -1,0 +1,42 @@
+---
+description: Read before revisiting the original publication-only architecture, review ownership, feedback, or routing decisions.
+---
+
+# ADR: Review architecture boundaries
+
+## Status
+
+Accepted; records the surviving decisions in the original plan §15 and
+their explicit amendments in revisions §18, §20, §22 and §25.
+
+## Context
+
+The tool supplements the existing Storybook and agent workflow with a
+device review surface, rather than becoming another build or chat system.
+
+## Decision
+
+- Variants are stories; tweaks are args. No separate variant manifest.
+  The later review JSONC file and addon build manifest select and identify
+  those stories, rather than defining a new story authoring format.
+- Render supplied Storybook documents; do not spawn build/dev processes or
+  provide a relay. The later review registry permits externally served
+  Storybooks as well as static publications.
+- Host-to-story interaction uses a per-load MessageChannel, not the service.
+  Service-side metadata extraction and snapshot capture are separate.
+- The original SQLite feedback and Unix-socket resolve decisions are
+  superseded: the agent chat owns all feedback and verdicts. SQLite remains
+  the service-owned registry, never a worktree database; agent registry
+  operations remain on the Unix socket.
+- Keep the full reserved Host name storybook-canvas.columbus.stormbird.xyz.
+  Relax framing only for iframe.html on static preview sites, and only for
+  that Host.
+
+## Consequences
+
+The Host and service remain narrow review tooling. Changes to these
+boundaries require a new architecture change and explicit decision lineage.
+See [Review system](../architecture/review-system.md) and
+[Review registry](../domains/reviews.md). The historical
+[build plan](../../docs/plan.md#15-decisions-not-to-revisit-during-implementation)
+retains the original wording and rationale.

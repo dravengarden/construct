@@ -1,15 +1,21 @@
 # Storybook Canvas guidance
 
 Private repository registered in Columbus as an `external` project. Read
-[`docs/plan.md`](docs/plan.md) before changing anything; it is the build
-contract and lists decisions not to revisit (§15). New design changes belong under
-[specs/](specs/README.md), not new dated plans in docs/.
+[Living Specs](specs/README.md) before changing anything; they are the
+canonical contract. [Documentation](docs/INDEX.md) preserves historical design
+records and guides.
 
+- Use the Vasco `spec` workflow: discover requirements with
+  `vasco spec context <paths...>`; put new scoped or architecture designs in
+  `specs/changes/`. Obtain approval of the exact change digest and commit
+  the approval checkpoint before implementing; verify and close the change
+  with the emitted trailer. For existing-contract fixes use `Vasco-Sync:`
+  where applicable. Do not add new dated plans under docs/.
 - Communicate with the user in Chinese; code, comments, docs, and commit
   messages in English.
 - Enter the pinned dev shell (`nix develop`) for builds, lints, and tests.
 - `just verify` (typecheck, lint, unit tests, Host build, `nix build`,
-  `nix flake check`) must pass before every commit.
+  `nix flake check`, Vasco spec and documentation checks) must pass before every commit.
 - Work in a task worktree, never in the stable checkout under
   `~/columbus/projects/storybook-canvas`.
 - This repository owns only the Host, service, CLI, desktop shell, and Nix
@@ -19,5 +25,5 @@ contract and lists decisions not to revisit (§15). New design changes belong un
 - Build Hawk artifacts on Hawk; build and sign the desktop shell only on the
   Mac; never build on OVH.
 - Activating Hawk routing changes requires explicit user approval.
-- Host UI work follows [`docs/design-language.md`](docs/design-language.md);
+- Host UI work follows [Host experience](specs/ui/host-experience.md);
   update it in the same change when the UI language changes.

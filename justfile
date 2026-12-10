@@ -25,8 +25,12 @@ build: build-host build-cli
 dev-serve port="47622":
     bun cli/main.ts serve --port {{port}} --state-dir "${TMPDIR:?}/sbr-dev/state" --runtime-dir "${TMPDIR:?}/sbr-dev/run" --host-dir host/dist
 
+# Vasco validates the full spec and documentation graphs, not just changed files.
+spec-check:
+    vasco check --require-specs
+
 # Gate: required before every commit.
-verify: typecheck lint test build
+verify: spec-check typecheck lint test build
     nix build .#default --no-link
     nix flake check
 

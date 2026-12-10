@@ -6,37 +6,37 @@ export default defineSpecConfig({
   areas: {
     host: {
       paths: ['host/**', 'brand/**'],
-      specs: [],
-      requireSpec: false,
+      specs: ['specs/architecture/review-system.md', 'specs/ui/host-experience.md', 'specs/domains/story-bar.md'],
+      requireSpec: true,
     },
     service: {
       paths: ['service/**'],
-      specs: [],
-      requireSpec: false,
+      specs: ['specs/domains/reviews.md', 'specs/domains/story-bar.md', 'specs/architecture/review-system.md'],
+      requireSpec: true,
     },
     cli: {
       paths: ['cli/**', 'skills/**'],
-      specs: [],
-      requireSpec: false,
+      specs: ['specs/domains/reviews.md', 'specs/domains/story-bar.md'],
+      requireSpec: true,
     },
     desktop: {
       paths: ['desktop/**'],
-      specs: [],
+      specs: ['specs/architecture/review-system.md'],
       requireSpec: false,
     },
     shared: {
       paths: ['shared/**', 'schema/**'],
-      specs: [],
-      requireSpec: false,
+      specs: ['specs/architecture/review-system.md', 'specs/domains/reviews.md', 'specs/domains/story-bar.md'],
+      requireSpec: true,
     },
     tooling: {
       paths: ['tools/**', 'tests/**', 'justfile', 'package.json', 'bun.lock', 'biome.json', 'tsconfig.json'],
-      specs: [],
+      specs: ['specs/architecture/review-system.md', 'specs/domains/reviews.md'],
       requireSpec: false,
     },
     packaging: {
       paths: ['nix/**', 'flake.nix', 'flake.lock'],
-      specs: [],
+      specs: ['specs/architecture/review-system.md'],
       requireSpec: false,
     },
   },
