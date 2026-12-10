@@ -6,6 +6,7 @@
       "name": "construct-s1",
       "devDependencies": {
         "@construct/core": "workspace:*",
+        "@construct/device-catalogue": "workspace:*",
         "@construct/react": "workspace:*",
         "@effect/atom-react": "4.2.1",
         "@fontsource/roboto": "5.3.1",
@@ -52,11 +53,17 @@
         "storybook": "11.0.4",
       },
     },
+    "device-catalogue": {
+      "name": "@construct/device-catalogue",
+      "version": "0.1.0",
+    },
   },
   "packages": {
     "@blazediff/core": ["@blazediff/core@1.10.0", "", {}, "sha512-AOQff0zgR7cGsZL+4E7hVkmujoPUpm0J9xzWGWZj5wCjd3gmxESXAPfKyuzs93VdpQNFhHlBhfOjrcZ+XTERtQ=="],
 
     "@construct/core": ["@construct/core@workspace:construct-core"],
+
+    "@construct/device-catalogue": ["@construct/device-catalogue@workspace:device-catalogue"],
 
     "@construct/react": ["@construct/react@workspace:construct-react"],
 

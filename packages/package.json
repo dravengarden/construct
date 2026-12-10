@@ -5,7 +5,8 @@
   "type": "module",
   "workspaces": [
     "construct-core",
-    "construct-react"
+    "construct-react",
+    "device-catalogue"
   ],
   "scripts": {
     "typecheck": "tsc --noEmit -p tsconfig.json",
@@ -37,6 +38,7 @@
     "zod": "4.3.6",
     "@types/sinonjs__fake-timers": "^15.0.0",
     "@sinonjs/fake-timers": "15.5.0",
-    "@construct/react": "workspace:*"
+    "@construct/react": "workspace:*",
+    "@construct/device-catalogue": "workspace:*"
   }
 }

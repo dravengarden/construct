@@ -8,7 +8,7 @@ import { definePreview } from '@storybook/react-vite';
 import { application } from '../example/app-runtime';
 import { acquisitionAudit, graphBoot, marker } from '../example/task.fixtures';
 import { selection } from '../example/task.model';
-import { environment, preludeTime } from '../prelude';
+import { catalogueGeometry, environment, preludeTime } from '../prelude';
 import { pause, recordTrace, trace } from '../trace';
 import '../example/example.css';
 
@@ -56,6 +56,7 @@ export function diagnostics() {
     acquired: [...acquisitionAudit.acquired],
     released: [...acquisitionAudit.released],
     preludeTime,
+    catalogueGeometry,
     graphBoot,
     clock: environment.time(),
     marker: document.querySelector('[data-testid="marker"]')?.textContent,

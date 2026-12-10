@@ -1,4 +1,5 @@
 import { BRIDGE_PROTOCOL, type BridgeEvent, decodeEvent, type MountAssignment } from '@construct/core/bridge';
+import { type DeviceId, frameGeometry, type Orientation, type Shell } from '@construct/device-catalogue';
 import { afterEach, expect, it } from 'vitest';
 import type {} from '../conformance/frame-entry';
 import type {} from '../conformance/frame-session-entry';
@@ -15,10 +16,17 @@ class Client {
   generation = 0;
   closed = false;
 
-  constructor(mode: 'canvas' | 'capture' = 'canvas', theme = 'dark') {
+  constructor(
+    mode: 'canvas' | 'capture' = 'canvas',
+    theme = 'dark',
+    device?: { id: DeviceId; orientation: Orientation; shell: Shell },
+  ) {
     this.iframe = document.createElement('iframe');
-    this.iframe.style.cssText = 'width:540px;height:500px;border:0';
-    this.iframe.src = `/format/conformance/frame.html?mode=${mode}&theme=${theme}`;
+    const viewport = device
+      ? frameGeometry(device.id, device.orientation, device.shell).viewport
+      : { width: 540, height: 500 };
+    this.iframe.style.cssText = `width:${viewport.width}px;height:${viewport.height}px;border:0`;
+    this.iframe.src = `/format/conformance/frame.html?mode=${mode}&theme=${theme}${device ? `&device=${device.id}&orientation=${device.orientation}&shell=${device.shell}` : ''}`;
     document.body.append(this.iframe);
     this.channel.port1.onmessage = (event) => {
       const decoded = decodeEvent(event.data);
@@ -358,4 +366,21 @@ it('does not acknowledge cleanup of an uncooperative loader that never settles',
   await expect.poll(() => trace(c).includes('loader:uncooperative')).toBe(true);
   expect(await c.close()).toMatchObject({ type: 'error', error: { tag: 'IdleTimeout' } });
   expect(c.events.some((e) => e.type === 'disposed')).toBe(false);
+});
+
+it('uses catalogue geometry in the actual renderer document, not an independent preset table', async () => {
+  const device = { id: 'iphone18Pro' as const, orientation: 'landscape' as const, shell: 'pwa' as const };
+  const expected = frameGeometry(device.id, device.orientation, device.shell);
+  const c = await new Client('capture', 'light', device).connect({ story: 'Pure', playMode: 'auto' });
+  await c.ready();
+  expect(c.harness.diagnostics().catalogueGeometry).toEqual(expected);
+  expect([c.window.innerWidth, c.window.innerHeight, c.window.devicePixelRatio]).toEqual([
+    expected.viewport.width,
+    expected.viewport.height,
+    expected.viewport.dpr,
+  ]);
+  expect(
+    c.window.getComputedStyle(c.window.document.documentElement).getPropertyValue('--construct-safe-area-left'),
+  ).toBe(`${expected.geometry.safe.left}px`);
+  await c.close();
 });
