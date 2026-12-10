@@ -59,7 +59,7 @@ One noun per concept; skills, CLI, UI and docs use exactly these.
 | **Component** | A real production UI unit. Views are pure: props in, markup out. | Framework source file |
 | **Story** | One named state of one component. | CSF 4 `meta.story()` |
 | **Fixture** | The mocked dependencies a Story or Scene renders against: service implementations plus realistic data (curated samples and seeded Schema-derived generation) and initial atom values. A Fixture *is* an Effect Layer, so Fixtures compose with `Layer.merge`/`provide` and failure injection is just another Fixture. Same meaning as in Playwright/pytest. | Layer exported next to the service, `*.fixtures.ts` |
-| **Scene** | A composition of components (screen, panel, flow step) in a specific state under Fixtures, mounted through real Connectors. | CSF 4 story tagged `scene` |
+| **Scene** | A composition of components (screen, panel, flow step) in a specific state under Fixtures, mounted through real Connectors. | CSF 4 story built with `meta.story(scene({...}))` |
 | **Variant** | An alternative design of a Story or Scene, typically produced in parallel by agents. May change args, Fixtures, or draft component code. | Story/Scene in a variant file; draft code under `drafts/` |
 | **Script** | A typed interaction sequence on a Story or Scene (steps with stable selectors and idle waits). | CSF 4 `play` built from Construct steps |
 | **Canvas** | An infinite design surface document arranging frames for a purpose (a brief, a flow, a component library). | `*.canvas.ts` plus a layout sidecar |
@@ -107,7 +107,25 @@ is the production composition, not a redraw.
 | Option | Verdict |
 |---|---|
 | Keep rendering only published Storybook builds | Rejected: no per-frame Fixtures, slow parallel iteration, cannot host many live components in one surface. |
-| **Construct renderer on Vite, consuming CSF 4 files directly; Storybook remains a compatible second consumer** | **Proposed**, pending spike S1. Per-frame `RegistryProvider` + Layer gives isolation; heavy device frames use iframes, light component frames share a document. |
+| **Construct renderer on Vite, consuming CSF 4 files directly; Storybook remains a compatible second consumer** | **Chosen** (owner decision); S1 validates the mounting details. Per-frame `RegistryProvider` + Layer gives isolation; heavy device frames use iframes, light component frames share a document. |
+
+### Scene authoring
+
+| Option | Verdict |
+|---|---|
+| Plain CSF 4 story with a `scene` tag | Rejected: nothing enforces Fixtures or Connector mounting; a typo in the tag silently downgrades a Scene. |
+| Separate `scene()` story factory beside `meta.story()` | Rejected: a second export shape that Storybook, its indexer, codemods and official skills do not understand. |
+| **`scene()` annotation builder inside `meta.story()`** | **Chosen.** `meta.story(scene({ fixtures, render }))` stays valid CSF 4 for every consumer, while `scene()` adds the `scene` tag and makes Fixtures and Connector mounting type-required. |
+
+### Visual verification
+
+| Option | Verdict |
+|---|---|
+| Existing headless-Chrome capture service as the test engine | Rejected as verdict engine: a second render path that can disagree with the canvas, and it lives in a long-running service rather than the test gate. |
+| **Vitest browser mode (`toMatchScreenshot`) on the same Construct renderer** | **Chosen.** One renderer for canvas and tests; runs in the gate and from the CLI for agents; pinned Nix Chromium on Hawk keeps baselines stable. |
+
+The headless-Chrome service remains for canvas thumbnails and previews only;
+it never decides pass/fail.
 
 ### Framework support
 
@@ -191,32 +209,31 @@ Phases (each its own change package after this one is approved):
 
 | Phase | Outcome |
 |---|---|
+| P0 rename | Repository, package, CLI, Nix package, Hawk route host, skill and Columbus project registration renamed to Construct, behaviour unchanged. |
 | S1 spike | 2–3 Matrix components (pure view, async data, full screen) in the new style; prove CSF 4 mounting outside Storybook, per-frame Fixture isolation, iframe vs shared-document trade-off, determinism of Snapshots. |
 | P1 format | Construct addon types, Fixture/Script core and deterministic render environment, indexer, React adapter, lint/structure rules. |
 | P2 canvas | Canvas documents, Variant comparison, Fixture switcher, flows, Script playback. |
-| P3 verification | Snapshot capture and diff, interaction tests via the Vitest addon, capture mode. |
-| P4 rename | Repository, package, CLI, Nix package, Hawk route host, skill and Columbus project registration renamed to Construct. |
-| P5 Matrix | Migrate Matrix UI to the style and format; retire its ad hoc Storybook mocks. |
+| P3 verification | Snapshots via Vitest browser mode, interaction tests, capture mode. |
+| P4 Matrix | Migrate Matrix UI to the style and format; retire its ad hoc Storybook mocks. |
 | Later | Vue 3, Svelte 5, SolidJS adapters. |
 
 Compatibility: existing review JSONC files and published Storybooks keep
-working until P5 completes; Story Bar declarations become a typed Construct
+working until P4 completes; Story Bar declarations become a typed Construct
 annotation with the same schema. Requirements superseded by this change and
 to be formalized as MODIFIED/REMOVED deltas after design review:
 
 - req-5bc001 (no parallel story format; no builds or dev servers) —
   Construct owns its format extension and may run its renderer.
-- req-5bc003 (reserved `storybook-canvas` host) — renamed in P4.
+- req-5bc003 (reserved `storybook-canvas` host) — renamed in P0.
 - ADR-5bc001 — superseded by a new ADR recording these decisions.
 
-### Open questions
+### Resolved decisions
 
-1. Renderer (S1): own Vite renderer vs Storybook preview runtime as the
-   frame engine.
-2. Should Scene stay a tagged CSF 4 story, or get its own `scene()` factory?
-3. Rename timing: early (before P1) or as P4 as proposed.
-4. Visual diff engine: Vitest browser screenshots vs the existing
-   headless-Chrome capture service.
+1. Renderer: own Vite-based renderer (owner decision).
+2. Scene: `scene()` annotation builder inside `meta.story()`.
+3. Rename first, as P0 (owner decision).
+4. Visual verification: Vitest browser mode on the Construct renderer.
+5. Vocabulary approved by the owner.
 
 ## Delta
 
