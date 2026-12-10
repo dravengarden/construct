@@ -1,16 +1,17 @@
 [package]
-name = "storybook-canvas-desktop"
+name = "construct-desktop"
 version = "0.1.0"
-description = "Storybook Canvas desktop shell (macOS)"
+description = "Construct desktop shell (macOS)"
+repository = "https://github.com/dravengarden/construct"
 edition = "2021"
 publish = false
 
 [lib]
-name = "storybook_canvas_desktop"
+name = "construct_desktop"
 path = "src/lib.rs"
 
 [[bin]]
-name = "storybook-canvas-desktop"
+name = "construct-desktop"
 path = "src/main.rs"
 
 [build-dependencies]

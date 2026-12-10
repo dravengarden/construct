@@ -1,4 +1,4 @@
-# Storybook Canvas brand
+# Construct brand
 
 The mark is a **ray-traced** scene, not a drawing: a self-lit 16:10 screen
 with a faint lavender tint stands on a dark satin floor, seen from slightly

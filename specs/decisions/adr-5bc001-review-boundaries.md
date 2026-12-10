@@ -28,7 +28,7 @@ device review surface, rather than becoming another build or chat system.
   superseded: the agent chat owns all feedback and verdicts. SQLite remains
   the service-owned registry, never a worktree database; agent registry
   operations remain on the Unix socket.
-- Keep the full reserved Host name storybook-canvas.columbus.stormbird.xyz.
+- Keep the full reserved Host name construct.columbus.stormbird.xyz.
   Relax framing only for iframe.html on static preview sites, and only for
   that Host.
 

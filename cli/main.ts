@@ -1,12 +1,13 @@
 #!/usr/bin/env bun
 /**
- * storybook-canvas CLI. Agents drive the tool: write a review file (JSONC),
+ * construct CLI. Agents drive the tool: write a review file (JSONC),
  * `check` it, `register` it, hand the URL to the reviewer (feedback comes
  * back in the chat), and `unregister` when done. `serve` runs the service. Every command takes `--json` for machine-readable output.
  */
 import fs from 'node:fs';
 import net from 'node:net';
 import path from 'node:path';
+import type { ServeOptions } from '../service/main';
 import type { TelemetrySummary } from '../service/telemetry';
 import {
   type ConfigError,
@@ -21,43 +22,48 @@ import type { Board, ReviewDetail, ReviewSummary } from '../shared/types';
 
 type TelemetryReport = TelemetrySummary & { dir: string };
 
-export const DEFAULT_SOCKET = '/run/storybook-canvas/agent.sock';
-const DEFAULT_ORIGIN = 'https://storybook-canvas.columbus.stormbird.xyz';
+export const DEFAULT_SOCKET = '/run/construct/agent.sock';
+const DEFAULT_ORIGIN = 'https://construct.columbus.stormbird.xyz';
+const DEFAULT_LEGACY_ORIGINS = [
+  'https://storybook-canvas.columbus.stormbird.xyz',
+  'https://storybook-review.columbus.stormbird.xyz',
+].join(',');
 
-const USAGE = `storybook-canvas — review a Storybook on real device frames.
+const USAGE = `construct — review a Storybook on real device frames.
 
-Review files are JSONC; see \`storybook-canvas example\`.
+Review files are JSONC; see \`construct example\`.
 
 Usage:
-  storybook-canvas example                       print an annotated review file
-  storybook-canvas bar-catalog                   print the Story Bar authoring schema
-  storybook-canvas check <file> [--offline]      validate a review file (and its boards/stories
-                                                 against the Storybook unless --offline)
-  storybook-canvas register <file>               register (or re-register) a review file by path
-  storybook-canvas unregister <review-id>        stop showing a review
-  storybook-canvas list [--all]                  registered reviews and their state
-  storybook-canvas show <review-id>              one review: state, errors, boards, variants
-  storybook-canvas open <review-id> [--board TITLE|FILE] [--story ID] [--device ID]
+  construct example                       print an annotated review file
+  construct bar-catalog                   print the Story Bar authoring schema
+  construct check <file> [--offline]      validate a review file (and its boards/stories
+                                          against the Storybook unless --offline)
+  construct register <file>               register (or re-register) a review file by path
+  construct unregister <review-id>        stop showing a review
+  construct list [--all]                  registered reviews and their state
+  construct show <review-id>              one review: state, errors, boards, variants
+  construct open <review-id> [--board TITLE|FILE] [--story ID] [--device ID]
                         [--landscape] [--shell browser|pwa|native] [--no-navigate]
-                                                 print the Host URL and switch an open Host to it
-  storybook-canvas telemetry [--from 24h|7d]    errors, warnings, and performance percentiles the
-                                                 Host and service recorded (for AI analysis)
-  storybook-canvas serve [--port N] [--listen ADDR] [--host-origin URL] [--state-dir DIR]
+                                          print the Host URL and switch an open Host to it
+  construct telemetry [--from 24h|7d]    errors, warnings, and performance percentiles the
+                                          Host and service recorded (for AI analysis)
+  construct serve [--port N] [--listen ADDR] [--host-origin URL] [--state-dir DIR]
                          [--runtime-dir DIR] [--host-dir DIR] [--agent-uids UID,...]
                          [--legacy-origins URL,...]   (redirected to the Host)
                          [--cdp-url URL]   (canvas snapshots; empty disables)
 
 Global: --json for machine-readable output. Agent commands use the agent
-socket (${DEFAULT_SOCKET}; override with STORYBOOK_CANVAS_SOCKET).
+socket (${DEFAULT_SOCKET}; override with CONSTRUCT_SOCKET, or the legacy
+STORYBOOK_CANVAS_SOCKET fallback).
 Exit codes: 0 ok, 1 error, 2 usage or invalid review file.`;
 
-export const EXAMPLE = `// storybook-canvas review file (JSONC: comments and trailing commas are fine).
+export const EXAMPLE = `// construct review file (JSONC: comments and trailing commas are fine).
 // Keep it next to the work it reviews, then:
-//   storybook-canvas check ./storybook-canvas.jsonc
-//   storybook-canvas register ./storybook-canvas.jsonc
+//   construct check ./construct.jsonc
+//   construct register ./construct.jsonc
 {
   // Editor completion (optional): the schema ships with the CLI.
-  "$schema": "/run/current-system/sw/share/storybook-canvas/review.schema.json",
+  "$schema": "/run/current-system/sw/share/construct/review.schema.json",
   // Permanent id. Lowercase letters, digits, dashes.
   "id": "cowboy-prompt-composer",
   "title": "Prompt composer directions",
@@ -129,9 +135,7 @@ export function agentRequest(socketPath: string, req: unknown): Promise<unknown>
     sock.on('data', (c) => {
       buf += c.toString('utf8');
     });
-    sock.on('error', (e) =>
-      reject(new CliError(`cannot reach the storybook-canvas service at ${socketPath}: ${e.message}`)),
-    );
+    sock.on('error', (e) => reject(new CliError(`cannot reach the construct service at ${socketPath}: ${e.message}`)));
     sock.on('end', () => {
       try {
         const r = JSON.parse(buf) as {
@@ -214,7 +218,7 @@ export async function checkFile(file: string, offline: boolean): Promise<CheckRe
     }
     if (manifest === null) {
       warnings.push(
-        'this Storybook has no /sbr-build.json: it was not built with the current @columbus/storybook-addon-apple-device, so Review runs in plain mode (no device shims, controls, or pins)',
+        'this Storybook has no /sbr-build.json: it was not built with the current @columbus/storybook-addon-apple-device, so Construct runs in plain mode (no device shims, controls, or pins)',
       );
     }
     const { boards, errors } = resolveBoards(config, index);
@@ -266,10 +270,36 @@ function resolveBoardArg(boards: Board[], arg: string): Board | undefined {
   );
 }
 
+/** Resolve the service flags and environment once, including rename defaults. */
+export function parseServeOptions(
+  flags: Map<string, string | true>,
+  env: NodeJS.ProcessEnv = process.env,
+): ServeOptions {
+  const hostOrigin = flag(flags, 'host-origin') ?? env.SBR_HOST_ORIGIN ?? DEFAULT_ORIGIN;
+  return {
+    port: Number(flag(flags, 'port') ?? env.SBR_PORT ?? 47621),
+    listen: flag(flags, 'listen') ?? env.SBR_LISTEN ?? '127.0.0.1',
+    hostOrigin,
+    stateDir: flag(flags, 'state-dir') ?? env.STATE_DIRECTORY ?? '/var/lib/construct',
+    runtimeDir: flag(flags, 'runtime-dir') ?? env.RUNTIME_DIRECTORY ?? '/run/construct',
+    hostDir: flag(flags, 'host-dir') ?? env.SBR_HOST_DIR ?? null,
+    cdpUrl: (flag(flags, 'cdp-url') ?? env.SBR_CDP_URL ?? 'http://127.0.0.1:9222') || null,
+    clioBin: flag(flags, 'clio-bin') ?? env.SBR_CLIO_BIN ?? null,
+    legacyOrigins: (flag(flags, 'legacy-origins') ?? env.SBR_LEGACY_ORIGINS ?? DEFAULT_LEGACY_ORIGINS)
+      .split(',')
+      .map((x) => x.trim())
+      .filter((x) => x !== hostOrigin && /^https:\/\/[a-z0-9.-]+(:\d+)?$/.test(x)),
+    agentUids: (flag(flags, 'agent-uids') ?? env.SBR_AGENT_UIDS ?? '')
+      .split(',')
+      .map((x) => Number(x.trim()))
+      .filter(isUid),
+  };
+}
+
 export async function runCli(argv: string[], io = { out: console.log, cwd: process.cwd() }): Promise<number> {
   const [cmd, ...rest] = argv;
   const { positional, flags } = parseArgs(rest);
-  const sockPath = process.env.STORYBOOK_CANVAS_SOCKET || DEFAULT_SOCKET;
+  const sockPath = process.env.CONSTRUCT_SOCKET || process.env.STORYBOOK_CANVAS_SOCKET || DEFAULT_SOCKET;
   const asJson = flags.has('json');
   const out = (human: string, data: unknown) => io.out(asJson ? JSON.stringify(data, null, 2) : human);
   switch (cmd) {
@@ -284,25 +314,7 @@ export async function runCli(argv: string[], io = { out: console.log, cwd: proce
       return 0;
     case 'serve': {
       const { serve } = await import('../service/main');
-      const env = process.env;
-      serve({
-        port: Number(flag(flags, 'port') ?? env.SBR_PORT ?? 47621),
-        listen: flag(flags, 'listen') ?? env.SBR_LISTEN ?? '127.0.0.1',
-        hostOrigin: flag(flags, 'host-origin') ?? env.SBR_HOST_ORIGIN ?? DEFAULT_ORIGIN,
-        stateDir: flag(flags, 'state-dir') ?? env.STATE_DIRECTORY ?? '/var/lib/storybook-canvas',
-        runtimeDir: flag(flags, 'runtime-dir') ?? env.RUNTIME_DIRECTORY ?? '/run/storybook-canvas',
-        hostDir: flag(flags, 'host-dir') ?? env.SBR_HOST_DIR ?? null,
-        cdpUrl: (flag(flags, 'cdp-url') ?? env.SBR_CDP_URL ?? 'http://127.0.0.1:9222') || null,
-        clioBin: flag(flags, 'clio-bin') ?? env.SBR_CLIO_BIN ?? null,
-        legacyOrigins: (flag(flags, 'legacy-origins') ?? env.SBR_LEGACY_ORIGINS ?? '')
-          .split(',')
-          .map((x) => x.trim())
-          .filter((x) => /^https:\/\/[a-z0-9.-]+(:\d+)?$/.test(x)),
-        agentUids: (flag(flags, 'agent-uids') ?? env.SBR_AGENT_UIDS ?? '')
-          .split(',')
-          .map((x) => Number(x.trim()))
-          .filter(isUid),
-      });
+      serve(parseServeOptions(flags));
       await new Promise(() => undefined);
       return 0;
     }
@@ -311,7 +323,7 @@ export async function runCli(argv: string[], io = { out: console.log, cwd: proce
       return 0;
     case 'check': {
       const file = positional[0];
-      if (!file) throw new CliError('usage: storybook-canvas check <file> [--offline]', 2);
+      if (!file) throw new CliError('usage: construct check <file> [--offline]', 2);
       const r = await checkFile(path.resolve(io.cwd, file), flags.has('offline'));
       let barsChecked = false;
       if (r.ok && r.config && r.buildId) {
@@ -349,7 +361,7 @@ export async function runCli(argv: string[], io = { out: console.log, cwd: proce
     }
     case 'register': {
       const file = positional[0];
-      if (!file) throw new CliError('usage: storybook-canvas register <file>', 2);
+      if (!file) throw new CliError('usage: construct register <file>', 2);
       const abs = path.resolve(io.cwd, file);
       let real = abs;
       try {
@@ -363,13 +375,13 @@ export async function runCli(argv: string[], io = { out: console.log, cwd: proce
         io.out(`registered ${d.id} (${d.state}) from ${d.path}`);
         if (d.state !== 'ok')
           io.out(`${d.message ?? ''}${d.errors.length ? `\n${formatErrors(d.errors, d.path)}` : ''}`);
-        io.out(`next: storybook-canvas open ${d.id}`);
+        io.out(`next: construct open ${d.id}`);
       }
       return d.state === 'invalid' ? 2 : 0;
     }
     case 'unregister': {
       const id = positional[0];
-      if (!id) throw new CliError('usage: storybook-canvas unregister <review-id>', 2);
+      if (!id) throw new CliError('usage: construct unregister <review-id>', 2);
       const r = await agentRequest(sockPath, { op: 'unregister', id });
       out(`unregistered ${id}`, r);
       return 0;
@@ -379,14 +391,14 @@ export async function runCli(argv: string[], io = { out: console.log, cwd: proce
       out(
         list.length
           ? list.map(stateLine).join('\n')
-          : 'No reviews registered. Write one (storybook-canvas example) and register it.',
+          : 'No reviews registered. Write one (construct example) and register it.',
         list,
       );
       return 0;
     }
     case 'show': {
       const id = positional[0];
-      if (!id) throw new CliError('usage: storybook-canvas show <review-id>', 2);
+      if (!id) throw new CliError('usage: construct show <review-id>', 2);
       const d = (await agentRequest(sockPath, { op: 'show', id })) as ReviewDetail;
       const lines = [
         stateLine(d),
@@ -403,7 +415,7 @@ export async function runCli(argv: string[], io = { out: console.log, cwd: proce
     }
     case 'open': {
       const id = positional[0];
-      if (!id) throw new CliError('usage: storybook-canvas open <review-id> [--board …] [--story …] [--device …]', 2);
+      if (!id) throw new CliError('usage: construct open <review-id> [--board …] [--story …] [--device …]', 2);
       const req: Record<string, unknown> = { op: 'open', id, navigate: !flags.has('no-navigate') };
       const boardArg = flag(flags, 'board');
       if (boardArg) {
@@ -427,7 +439,7 @@ export async function runCli(argv: string[], io = { out: console.log, cwd: proce
         bridge: boolean;
       };
       const human = [r.url, r.deepLink];
-      if (r.state !== 'ok') human.push(`note: the review is ${r.state}; run \`storybook-canvas show ${id}\``);
+      if (r.state !== 'ok') human.push(`note: the review is ${r.state}; run \`construct show ${id}\``);
       if (!r.bridge)
         human.push('note: no review bridge in this Storybook (plain mode); rebuild it with the current addon');
       out(human.join('\n'), r);
@@ -436,7 +448,7 @@ export async function runCli(argv: string[], io = { out: console.log, cwd: proce
     case 'telemetry': {
       const from = flag(flags, 'from') ?? '24h';
       const m = /^(\d+)([hd])$/.exec(from);
-      if (!m) throw new CliError('usage: storybook-canvas telemetry [--from 24h|7d] [--json]', 2);
+      if (!m) throw new CliError('usage: construct telemetry [--from 24h|7d] [--json]', 2);
       const hours = Number(m[1]) * (m[2] === 'd' ? 24 : 1);
       const t = (await agentRequest(sockPath, { op: 'telemetry', hours })) as TelemetryReport;
       if (asJson) {

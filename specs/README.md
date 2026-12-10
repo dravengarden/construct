@@ -1,6 +1,6 @@
-# Storybook Canvas Living Specs
+# Construct Living Specs
 
-This directory is the canonical English source of truth for Storybook Canvas
+This directory is the canonical English source of truth for Construct
 specifications managed by Vasco SDD (`vasco spec`).
 
 ## Structure

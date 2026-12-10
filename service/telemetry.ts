@@ -1,7 +1,7 @@
 /**
  * Local error and performance telemetry, stored as a Clio LogFs stream so an
  * AI can analyse it later with `clio query/agg/stats` or
- * `storybook-canvas telemetry`. Nothing leaves the host.
+ * `construct telemetry`. Nothing leaves the host.
  *
  * Layout (Clio storage format): `policy.json`, `active-<n>.jsonl` written
  * here, `seg-<n>.jsonl.zst` + `seg-<n>.idx.json` produced by `clio maintain`.
@@ -38,8 +38,8 @@ const SEVERITY: Record<Level, [number, string]> = {
 
 /** Resource definition ids written at the top of every active file. */
 const RESOURCES: Record<Source, { id: number; service: string }> = {
-  server: { id: 1, service: 'storybook-canvas' },
-  host: { id: 2, service: 'storybook-canvas-host' },
+  server: { id: 1, service: 'construct' },
+  host: { id: 2, service: 'construct-host' },
 };
 
 export const POLICY = {

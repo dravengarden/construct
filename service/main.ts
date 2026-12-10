@@ -1,4 +1,4 @@
-/** `storybook-canvas serve`: wire the projection, store, HTTPS surface, SSE, and agent socket. */
+/** `construct serve`: wire the projection, store, HTTPS surface, SSE, and agent socket. */
 import { createHash, createHmac, randomBytes } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -39,10 +39,11 @@ export function csrfTokenFor(stateDir: string): string {
     secret = randomBytes(32);
     fs.writeFileSync(file, secret, { mode: 0o600 });
   }
+  // Keep the original derivation label so migrated secrets yield the same token.
   return createHmac('sha256', secret).update('storybook-canvas csrf v1').digest('base64url');
 }
 
-/** Before the rename the registry lived in `feedback.sqlite` (it once held comments). */
+/** Before the Storybook Review rename the registry lived in `feedback.sqlite` (it once held comments). */
 function migrateLegacyDb(stateDir: string, dbFile: string): void {
   const legacy = path.join(stateDir, 'feedback.sqlite');
   if (fs.existsSync(dbFile) || !fs.existsSync(legacy)) return;
@@ -243,7 +244,7 @@ export function serve(opts: ServeOptions): { stop(): void } {
     allowedUids: opts.agentUids,
     telemetryDir: telemetry.dir,
   });
-  console.log(`storybook-canvas serving ${opts.hostOrigin} on ${opts.listen}:${server.port}; agent socket ${sockPath}`);
+  console.log(`construct serving ${opts.hostOrigin} on ${opts.listen}:${server.port}; agent socket ${sockPath}`);
 
   return {
     stop() {

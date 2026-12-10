@@ -1,4 +1,4 @@
-# Storybook Canvas guidance
+# Construct guidance
 
 Private repository registered in Columbus as an `external` project. Read
 [Living Specs](specs/README.md) before changing anything; they are the
@@ -17,11 +17,12 @@ records and guides.
 - `just verify` (typecheck, lint, unit tests, Host build, `nix build`,
   `nix flake check`, Vasco spec and documentation checks) must pass before every commit.
 - Work in a task worktree, never in the stable checkout under
-  `~/columbus/projects/storybook-canvas`.
-- This repository owns only the Host, service, CLI, desktop shell, and Nix
-  packaging. Publisher, addon, `hawk-routes`, Hawk service enablement, and the
-  skill change in Columbus; adoption changes in Cowboy. Follow each
-  repository's own `AGENTS.md` there.
+  `~/columbus/projects/construct` (or its pre-rename
+  `~/columbus/projects/storybook-canvas` path).
+- This repository owns the Host, service, CLI, desktop shell, Nix packaging,
+  and the shipped skill. Publisher, addon, `hawk-routes`, Hawk service
+  enablement, and skill installation belong in Columbus; adoption changes
+  in Cowboy. Follow each repository's own `AGENTS.md` there.
 - Build Hawk artifacts on Hawk; build and sign the desktop shell only on the
   Mac; never build on OVH.
 - Activating Hawk routing changes requires explicit user approval.

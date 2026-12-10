@@ -7,10 +7,11 @@
   stdenvNoCC,
   bun,
   cacert,
+  makeWrapper,
   src,
 }:
 let
-  pname = "storybook-canvas";
+  pname = "construct";
   version = "0.1.0";
   source = lib.cleanSourceWith {
     inherit src;
@@ -54,7 +55,7 @@ in
 stdenvNoCC.mkDerivation {
   inherit pname version;
   src = source;
-  nativeBuildInputs = [ bun ];
+  nativeBuildInputs = [ bun makeWrapper ];
   dontConfigure = true;
   buildPhase = ''
     export HOME=$TMPDIR
@@ -65,14 +66,17 @@ stdenvNoCC.mkDerivation {
     ln -s ${bun}/bin/bun $TMPDIR/bin/node
     export PATH=$TMPDIR/bin:$PATH
     bun node_modules/vite/bin/vite.js build --config host/vite.config.ts
-    bun build --compile --no-compile-autoload-bunfig --no-compile-autoload-dotenv --no-compile-autoload-tsconfig --no-compile-autoload-package-json --target=bun-linux-x64 cli/main.ts --outfile dist/storybook-canvas
+    bun build --compile --no-compile-autoload-bunfig --no-compile-autoload-dotenv --no-compile-autoload-tsconfig --no-compile-autoload-package-json --target=bun-linux-x64 cli/main.ts --outfile dist/construct
   '';
   installPhase = ''
-    mkdir -p $out/bin $out/share/storybook-canvas
-    cp dist/storybook-canvas $out/bin/storybook-canvas
-    cp -R host/dist $out/share/storybook-canvas/host
-    cp schema/review.schema.json $out/share/storybook-canvas/review.schema.json
-    cp -R skills $out/share/storybook-canvas/skills
+    mkdir -p $out/bin $out/share/construct
+    cp dist/construct $out/bin/construct
+    # P0 compatibility only; stdout and exit status still belong to Construct.
+    makeWrapper "$out/bin/construct" "$out/bin/storybook-canvas" \
+      --run 'echo "storybook-canvas is deprecated; use construct instead." >&2'
+    cp -R host/dist $out/share/construct/host
+    cp schema/review.schema.json $out/share/construct/review.schema.json
+    cp -R skills $out/share/construct/skills
   '';
   # The CLI runs inside arbitrary repositories: never autoload their
   # bunfig.toml / .env / tsconfig / package.json (flags above).
@@ -82,9 +86,9 @@ stdenvNoCC.mkDerivation {
   dontPatchELF = true;
   passthru = { inherit deps; };
   meta = {
-    description = "Storybook Canvas: device review Host, feedback service, and agent CLI";
-    homepage = "https://github.com/dravengarden/storybook-canvas";
-    mainProgram = "storybook-canvas";
+    description = "Construct: device review Host, feedback service, and agent CLI";
+    homepage = "https://github.com/dravengarden/construct";
+    mainProgram = "construct";
     platforms = [ "x86_64-linux" ];
   };
 }

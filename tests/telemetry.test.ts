@@ -40,8 +40,15 @@ describe('telemetry', () => {
     t.record({ level: 'error', source: 'server', event: 'server.snapshot_failed', msg: 'story did not render' });
     t.flush();
     expect(JSON.parse(fs.readFileSync(path.join(dir, 'policy.json'), 'utf8')).max_bytes).toBe(64 * 1024 * 1024);
-    const first = fs.readFileSync(path.join(dir, 'active-00000000000000000001.jsonl'), 'utf8').split('\n')[0]!;
-    expect(JSON.parse(first)).toMatchObject({ clio_def: 'res', id: 1 });
+    const definitions = fs
+      .readFileSync(path.join(dir, 'active-00000000000000000001.jsonl'), 'utf8')
+      .split('\n')
+      .slice(0, 2)
+      .map((line) => JSON.parse(line));
+    expect(definitions).toEqual([
+      { clio_def: 'res', id: 1, resource: { attributes: { 'service.name': 'construct' } } },
+      { clio_def: 'res', id: 2, resource: { attributes: { 'service.name': 'construct-host' } } },
+    ]);
     const s = summarize(dir, 0);
     expect(s.errors[0]).toMatchObject({ event: 'server.snapshot_failed', count: 2 });
     expect(s.perf).toEqual([
@@ -49,16 +56,17 @@ describe('telemetry', () => {
     ]);
   });
 
-  test('compressed Clio segments are read too', () => {
+  test('compressed Clio segments from before the rename are read too', () => {
     const dir = path.join(tmpdir('sbr-tel-'), 'stream');
     const t = new Telemetry(dir, { clioBin: null });
     t.record({ level: 'warning', source: 'host', event: 'host.bridge_missing', attrs: { kind: 'phone' } });
     t.flush();
     const active = path.join(dir, 'active-00000000000000000001.jsonl');
-    fs.writeFileSync(
-      path.join(dir, 'seg-00000000000000000001.jsonl.zst'),
-      Bun.zstdCompressSync(fs.readFileSync(active)),
-    );
+    const legacy = fs
+      .readFileSync(active, 'utf8')
+      .replace('"service.name":"construct"', '"service.name":"storybook-canvas"')
+      .replace('"service.name":"construct-host"', '"service.name":"storybook-canvas-host"');
+    fs.writeFileSync(path.join(dir, 'seg-00000000000000000001.jsonl.zst'), Bun.zstdCompressSync(Buffer.from(legacy)));
     fs.rmSync(active);
     expect(summarize(dir, 0).warnings[0]).toMatchObject({ event: 'host.bridge_missing', count: 1 });
   });

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Regenerate the Storybook Canvas mark and every icon the Host ships.
+# Regenerate the Construct mark and every icon the Host ships.
 # Needs Nix (python3 with numpy + pillow, ImageMagick). Takes a few minutes.
 set -euo pipefail
 here=$(cd "$(dirname "$0")" && pwd)

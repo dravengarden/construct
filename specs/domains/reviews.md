@@ -12,6 +12,8 @@ select CSF files or titles, variants select stories in author order; omitted
 boards include all boards, drafts first. Validate syntax and shape with
 repairable line/column or JSON-path diagnostics and resolve references
 against the Storybook index. The published schema and CLI example must agree.
+The schema id is `construct/review.schema.json`, with the installed schema
+under `share/construct`. Existing review files need no content migration.
 
 - Verified-by: `test:tests/reviewConfig.test.ts::resolves titles, files, variant order, and notes; drafts first when omitted`
 - Verified-by: `test:tests/reviewConfig.test.ts::gives AI-repairable errors: paths, unknown keys with suggestions, and hints`
@@ -33,9 +35,14 @@ Unregister hides the review. Comments, pins and verdicts are not stored.
 The reviewer uses the same-origin HTTP API and event stream; enforce origin,
 fetch metadata and CSRF checks. Agent registration, unregistration and
 navigation use the Unix socket with kernel-attested peer uid admission,
-not a client-supplied identity. The CLI exposes check, register, list, show,
-open and unregister; open returns a shareable URL/deep link and can navigate
-already-open Hosts. Keep validation failures machine-readable.
+not a client-supplied identity. The `construct` CLI exposes check,
+register, list, show, open and unregister; open returns a shareable HTTPS
+URL and a `construct://` deep link and can navigate already-open Hosts.
+Keep validation failures machine-readable.
+
+The default agent socket is `/run/construct/agent.sock`.
+`CONSTRUCT_SOCKET` overrides this path, with `STORYBOOK_CANVAS_SOCKET`
+honored as a fallback.
 
 - Verified-by: `test:tests/service.test.ts::refuses cross-origin, cross-site, and token-less requests`
 - Verified-by: `test:tests/service.test.ts::rejects peers outside the uid allowlist`
@@ -57,9 +64,11 @@ can refresh in place.
 Capture story render failures and console diagnostics during preview
 capture. Host and service telemetry is bounded, local and best-effort;
 do not include story contents or sensitive fields. Agents can inspect
-summaries via the CLI. The interaction sweep in tools/explore.ts exercises
-visible controls within a finite action budget; a clean sweep does not
-prove unvisited states correct.
+summaries via the CLI. Store telemetry by default at
+`/var/lib/construct/telemetry`, with service names `construct-host` and
+`construct` respectively. The interaction sweep in tools/explore.ts
+exercises visible controls within a finite action budget; a clean sweep
+does not prove unvisited states correct.
 
 - Verified-by: `test:tests/telemetry.test.ts::host batches are validated: closed event names, no secret keys, bounded text`
 - Verified-by: `test:tests/explore.test.ts::findings group by message and preserve the shortest path with its context`

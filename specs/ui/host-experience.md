@@ -72,6 +72,7 @@ dismiss on successful rendering. Never obscure the stage centre.
 
 ### req-5bc00j: Brand
 
-The Storybook Canvas mark is the ray-traced glowing lavender-tinted screen
+The Construct mark is the ray-traced glowing lavender-tinted screen
 on a satin floor, with a physically rendered reflection, not a hand-drawn
-approximation. See the [brand asset guide](../../brand/README.md).
+approximation. See the brand asset guide (`brand/README.md`).
+Use Construct for all Host product labels, titles and install metadata.

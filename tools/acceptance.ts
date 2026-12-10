@@ -1,6 +1,6 @@
 #!/usr/bin/env bun
 /**
- * Storybook Canvas acceptance (plan §14) against Hawk's anonymous Chrome
+ * Construct acceptance (plan §14) against Hawk's anonymous Chrome
  * (CDP 127.0.0.1:9222) in a disposable browser context.
  *
  * `--loopback <http://127.0.0.1:PORT>` serves every *.columbus.stormbird.xyz
@@ -24,11 +24,11 @@ const opt = (k: string, d?: string) => {
   return typeof v === 'string' ? v : d;
 };
 const STORYBOOK = opt('storybook');
-const SOCKET = opt('socket', '/run/storybook-canvas/agent.sock')!;
+const SOCKET = opt('socket', '/run/construct/agent.sock')!;
 const HOST_LOOPBACK = opt('host-loopback');
 const LOOPBACK = opt('loopback') ?? HOST_LOOPBACK;
 const CDP = opt('cdp', 'http://127.0.0.1:9222')!;
-const HOST_ORIGIN = opt('host-origin', 'https://storybook-canvas.columbus.stormbird.xyz')!;
+const HOST_ORIGIN = opt('host-origin', 'https://construct.columbus.stormbird.xyz')!;
 const REPUBLISH = opt('republish');
 const DRAFT_STORY = opt('draft-story', 'drafts-review-example--a-floating')!;
 const LIVE_STORY = opt('live-story', 'app-cowboy-live-app--mobile-live-workspace')!;
@@ -40,7 +40,7 @@ const REVIEW = 'sbr-acceptance';
 const LIVE_BOARD = 'src/stories/App/CowboyLiveApp.stories.tsx';
 // The agent's side of the loop: write a review file and register it.
 const reviewDir = fs.mkdtempSync(path.join(process.env.TMPDIR ?? os.tmpdir(), 'sbr-acceptance-'));
-const reviewFile = path.join(reviewDir, 'storybook-canvas.jsonc');
+const reviewFile = path.join(reviewDir, 'construct.jsonc');
 const reviewText = `// acceptance review
 {
   "id": "${REVIEW}",
@@ -831,7 +831,7 @@ try {
     },
     15_000,
   ).catch(() => '');
-  check('7 `storybook-canvas open` switches the open Host', Boolean(navigated), navigated);
+  check('7 `construct open` switches the open Host', Boolean(navigated), navigated);
 
   // 8. Deleting the review file: friendly state, last good version, recovery.
   fs.rmSync(reviewFile);

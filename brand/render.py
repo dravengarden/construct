@@ -1,4 +1,4 @@
-"""Ray-traced Storybook Canvas mark: a self-lit 16:10 screen (lavender tint)
+"""Ray-traced Construct mark: a self-lit 16:10 screen (lavender tint)
 standing on a dark satin floor, seen from slightly above.
 
 Physics, not painting: the floor reflection is the screen mirrored about the

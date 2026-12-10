@@ -1,5 +1,5 @@
 {
-  description = "Storybook Canvas — device review Host, feedback service, and CLI for published Storybooks";
+  description = "Construct — device review Host, feedback service, and CLI for published Storybooks";
 
   # Match the NixOS release used by Hawk.
   inputs.nixpkgs.url = "github:NixOS/nixpkgs/nixos-26.05";
@@ -15,12 +15,38 @@
     let
       system = "x86_64-linux";
       pkgs = import nixpkgs { inherit system; };
-      storybook-canvas = pkgs.callPackage ./nix/package.nix { src = self; };
+      construct = pkgs.callPackage ./nix/package.nix { src = self; };
+      moduleConfig =
+        services:
+        (nixpkgs.lib.nixosSystem {
+          inherit system;
+          modules = [
+            self.nixosModules.default
+            {
+              boot.isContainer = true;
+              system.stateVersion = "26.05";
+              users.users.draven = {
+                isNormalUser = true;
+                uid = 1000;
+              };
+              inherit services;
+            }
+          ];
+        }).config;
+      serviceOptions = {
+        enable = true;
+        user = "draven";
+        agentUids = [ 1000 ];
+      };
+      canonicalConfig = moduleConfig { construct = serviceOptions; };
+      legacyConfig = moduleConfig {
+        storybook-canvas = serviceOptions // { port = 47622; };
+      };
     in
     {
       packages.${system} = {
-        inherit storybook-canvas;
-        default = storybook-canvas;
+        inherit construct;
+        default = construct;
       };
 
       nixosModules.default = import ./nix/module.nix { inherit self; };
@@ -36,27 +62,11 @@
       };
 
       checks.${system} = {
-        package = storybook-canvas;
-        module-eval =
-          (nixpkgs.lib.nixosSystem {
-            inherit system;
-            modules = [
-              self.nixosModules.default
-              {
-                boot.isContainer = true;
-                system.stateVersion = "26.05";
-                users.users.draven = {
-                  isNormalUser = true;
-                  uid = 1000;
-                };
-                services.storybook-canvas = {
-                  enable = true;
-                  user = "draven";
-                  agentUids = [ 1000 ];
-                };
-              }
-            ];
-          }).config.system.build.toplevel;
+        package = construct;
+        module-eval = canonicalConfig.system.build.toplevel;
+        rename-compat = pkgs.callPackage ./nix/rename-check.nix {
+          inherit construct canonicalConfig legacyConfig;
+        };
       };
     };
 }

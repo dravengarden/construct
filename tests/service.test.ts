@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, test } from 'bun:test';
 import fs from 'node:fs';
 import path from 'node:path';
-import { agentRequest, runCli } from '../cli/main';
+import { agentRequest, DEFAULT_SOCKET, parseArgs, parseServeOptions, runCli } from '../cli/main';
 import { createFetchHandler, EventHub } from '../service/http';
 import { ReviewRegistry } from '../service/reviews';
 import { SnapshotService } from '../service/snapshots';
@@ -11,7 +11,11 @@ import { BRIDGE_PROTOCOL } from '../shared/protocol';
 import type { ServerEvent } from '../shared/types';
 import { BOARD_KEY, fakeStorybook, REVIEW, REVIEW_FILE, SB, tmpdir, writeReview } from './fixtures';
 
-const ORIGIN = 'https://storybook-canvas.columbus.stormbird.xyz';
+const ORIGIN = 'https://construct.columbus.stormbird.xyz';
+const LEGACY_ORIGINS = [
+  'https://storybook-canvas.columbus.stormbird.xyz',
+  'https://storybook-review.columbus.stormbird.xyz',
+];
 const CSRF = 'test-token-1234567890';
 
 async function setup() {
@@ -235,6 +239,7 @@ describe('HTTPS API', () => {
 const servers: Array<{ close(): void }> = [];
 afterEach(() => {
   for (const s of servers.splice(0)) s.close();
+  delete process.env.CONSTRUCT_SOCKET;
   delete process.env.STORYBOOK_CANVAS_SOCKET;
 });
 
@@ -266,9 +271,43 @@ describe('agent socket and CLI', () => {
     await expect(agentRequest(sockPath, { op: 'info' })).rejects.toThrow(/forbidden/);
   });
 
+  test('CONSTRUCT_SOCKET takes precedence and STORYBOOK_CANVAS_SOCKET remains a fallback', async () => {
+    const { dir, sockPath } = await socketSetup();
+    expect(DEFAULT_SOCKET).toBe('/run/construct/agent.sock');
+    const out: string[] = [];
+    const io = { out: (line: string) => out.push(line), cwd: dir };
+
+    process.env.CONSTRUCT_SOCKET = sockPath;
+    process.env.STORYBOOK_CANVAS_SOCKET = path.join(dir, 'unused.sock');
+    expect(await runCli(['list', '--json'], io)).toBe(0);
+    expect(JSON.parse(out[0]!)[0]).toMatchObject({ id: REVIEW, state: 'ok' });
+
+    delete process.env.CONSTRUCT_SOCKET;
+    process.env.STORYBOOK_CANVAS_SOCKET = sockPath;
+    out.length = 0;
+    expect(await runCli(['list', '--json'], io)).toBe(0);
+    expect(JSON.parse(out[0]!)[0]).toMatchObject({ id: REVIEW, state: 'ok' });
+
+    // Empty overrides follow the same fallback rule.
+    process.env.CONSTRUCT_SOCKET = '';
+    expect(await runCli(['list', '--json'], io)).toBe(0);
+  });
+
+  test('existing review filenames and schema references still register', async () => {
+    const { dir, sockPath, registry } = await socketSetup();
+    process.env.CONSTRUCT_SOCKET = sockPath;
+    const text = REVIEW_FILE.replace(`"id": "${REVIEW}"`, '"id": "legacy-review"').replace(
+      '{',
+      '{ "$schema": "/run/current-system/sw/share/storybook-canvas/review.schema.json",',
+    );
+    const file = writeReview(dir, text, 'storybook-canvas.jsonc');
+    expect(await runCli(['register', file, '--json'], { out: () => undefined, cwd: dir })).toBe(0);
+    expect(registry.detail('legacy-review')).toMatchObject({ path: file, state: 'ok' });
+  });
+
   test('CLI: check, register, list, show, open (navigates), unregister', async () => {
     const { dir, sockPath, seen, file } = await socketSetup();
-    process.env.STORYBOOK_CANVAS_SOCKET = sockPath;
+    process.env.CONSTRUCT_SOCKET = sockPath;
     const out: string[] = [];
     const io = { out: (s: string) => out.push(s), cwd: dir };
 
@@ -280,7 +319,7 @@ describe('agent socket and CLI', () => {
     expect(out[0]).toContain(`ok: ${file}`);
 
     out.length = 0;
-    expect(await runCli(['register', 'storybook-canvas.jsonc'], io)).toBe(0);
+    expect(await runCli(['register', 'construct.jsonc'], io)).toBe(0);
     expect(out[0]).toContain(`registered ${REVIEW} (ok)`);
 
     out.length = 0;
@@ -297,7 +336,7 @@ describe('agent socket and CLI', () => {
       board: BOARD_KEY,
       device: 'iphone18Pro',
     });
-    expect(lines[1]).toStartWith('storybook-canvas://open?review=');
+    expect(lines[1]).toBe(`construct://open${opened.search}`);
     expect(seen.some((e) => e.type === 'navigate' && e.target.device === 'iphone18Pro')).toBe(true);
 
     await expect(runCli(['open', REVIEW, '--board', 'Nope'], io)).rejects.toThrow(/not in review/);
@@ -320,22 +359,42 @@ describe('protocol copy', () => {
 });
 
 describe('rename', () => {
+  test('serve defaults use the Construct origin, runtime and state directories', () => {
+    expect(parseServeOptions(new Map(), {})).toMatchObject({
+      hostOrigin: ORIGIN,
+      stateDir: '/var/lib/construct',
+      runtimeDir: '/run/construct',
+      legacyOrigins: LEGACY_ORIGINS,
+      port: 47621,
+    });
+    const { flags } = parseArgs(['--legacy-origins=']);
+    expect(parseServeOptions(flags, {})).toMatchObject({ legacyOrigins: [] });
+    // A custom Host equal to a former origin must not redirect to itself.
+    expect(parseServeOptions(new Map(), { SBR_HOST_ORIGIN: LEGACY_ORIGINS[0] })).toMatchObject({
+      hostOrigin: LEGACY_ORIGINS[0],
+      legacyOrigins: [LEGACY_ORIGINS[1]],
+    });
+  });
+
   test('legacy origins redirect to the Host origin', async () => {
-    const dir = tmpdir('sbr-legacy-');
-    const store = new ReviewStore(path.join(dir, 'r.sqlite'));
-    const events = new EventHub();
-    const registry = new ReviewRegistry(store, (e) => events.emit(e), fakeStorybook().fetcher);
+    const { registry, events, dir } = await setup();
+    const { hostOrigin, legacyOrigins } = parseServeOptions(new Map(), {});
     const fetch = createFetchHandler({
       registry,
-      hostDir: null,
-      hostOrigin: ORIGIN,
-      legacyOrigins: ['https://storybook-review.columbus.stormbird.xyz'],
+      hostDir: path.join(dir, 'host'),
+      hostOrigin,
+      legacyOrigins,
       csrfToken: CSRF,
       events,
     });
-    const res = await fetch(new Request('https://storybook-review.columbus.stormbird.xyz/?review=x&mode=page'));
-    expect(res.status).toBe(308);
-    expect(res.headers.get('location')).toBe(`${ORIGIN}/?review=x&mode=page`);
+    const route = '/review/path?review=x&mode=page';
+    for (const old of LEGACY_ORIGINS) {
+      const res = await fetch(new Request(`${old}${route}`));
+      expect(res.status).toBe(308);
+      expect(res.headers.get('location')).toBe(`${ORIGIN}${route}`);
+      expect(res.headers.get('cache-control')).toBe('no-store');
+    }
+    expect((await fetch(new Request(`${ORIGIN}/?review=x&mode=page`))).status).toBe(200);
     expect((await fetch(new Request(`${ORIGIN}/healthz`))).status).toBe(200);
   });
 });

@@ -1,20 +1,20 @@
 ---
 type: docs_index
-description: Storybook Canvas design history and operational references.
+description: Construct design history and operational references.
 ---
 
 # Documentation index
 
 ## Scope
 
-The [Living Specs](../specs/README.md) govern Storybook Canvas. This tree
+The [Living Specs](../specs/README.md) govern Construct. This tree
 preserves historical design documentation and pointers to operational
 references. Living Specs take precedence for normative requirements.
 
 ## Reading order
 
 - [Living Specs](../specs/README.md) — canonical requirements and area map.
-- [Agent skill](../skills/storybook-canvas/SKILL.md) — review workflow.
+- [Agent skill](../skills/construct/SKILL.md) — review workflow.
 - [Desktop shell guide](../desktop/README.md) — Mac build and installation.
 - [Brand asset guide](../brand/README.md) — ray-traced mark and regeneration.
 

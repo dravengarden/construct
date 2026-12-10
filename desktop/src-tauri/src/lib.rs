@@ -1,33 +1,36 @@
-//! Storybook Canvas desktop shell (plan §9).
+//! Construct desktop shell (plan §9).
 //!
 //! - One window that loads only the Host origin; navigation anywhere else
 //!   opens in the default browser.
 //! - A custom menu without the browser-like defaults that would steal keys
 //!   from the reviewed app (Close Window ⌘W, Reload ⌘R, history, zoom).
 //!   It keeps the app menu (Quit) and the Edit menu (copy/paste).
-//! - `storybook-canvas://open?…` deep links map to Host URL parameters on the
-//!   fixed origin; unknown parameters are dropped.
+//! - `construct://open?…` deep links map to Host URL parameters on the
+//!   fixed origin; unknown parameters are dropped. Legacy
+//!   `storybook-canvas://` links use the same mapping.
 //! - No IPC capabilities for the remote origin; no notifications.
 
 use tauri::menu::{Menu, MenuItemKind, PredefinedMenuItem, Submenu};
 use tauri::{AppHandle, Manager, Runtime, WebviewUrl, WebviewWindowBuilder};
 use url::Url;
 
-pub const HOST_ORIGIN: &str = "https://storybook-canvas.columbus.stormbird.xyz";
-pub const DEEP_LINK_SCHEME: &str = "storybook-canvas";
+pub const HOST_ORIGIN: &str = "https://construct.columbus.stormbird.xyz";
+pub const DEEP_LINK_SCHEME: &str = "construct";
+pub const LEGACY_DEEP_LINK_SCHEME: &str = "storybook-canvas";
 /// Host view parameters a deep link may carry (see the Host's `viewState.ts`).
 pub const ALLOWED_PARAMS: &[&str] = &["pub", "board", "story", "device", "o", "shell", "kb"];
 const MAIN: &str = "main";
 
-/// Map `storybook-canvas://open?pub=…&board=…` to a Host URL on the fixed
-/// origin. Returns `None` for any other scheme, host, or action.
+/// Map `construct://open?pub=…&board=…` to a Host URL on the fixed
+/// origin, also accepting the legacy scheme. Returns `None` for any other
+/// scheme, host, or action.
 pub fn deep_link_to_host(link: &str) -> Option<Url> {
     let parsed = Url::parse(link).ok()?;
-    if parsed.scheme() != DEEP_LINK_SCHEME {
+    if parsed.scheme() != DEEP_LINK_SCHEME && parsed.scheme() != LEGACY_DEEP_LINK_SCHEME {
         return None;
     }
-    // `storybook-canvas://open?…` parses with host "open"; accept the
-    // `storybook-canvas:open?…` form too.
+    // `construct://open?…` parses with host "open"; accept the
+    // `construct:open?…` form too.
     let action = parsed.host_str().unwrap_or_else(|| parsed.path().trim_matches('/'));
     if action != "open" {
         return None;
@@ -59,7 +62,7 @@ pub fn is_host_origin(url: &Url) -> bool {
 pub fn menu_spec() -> Vec<(&'static str, Vec<(&'static str, Option<&'static str>)>)> {
     vec![
         (
-            "Storybook Canvas",
+            "Construct",
             vec![
                 ("about", None),
                 ("separator", None),
@@ -136,7 +139,7 @@ pub fn run() {
                 .unwrap_or_else(|| Url::parse(HOST_ORIGIN).expect("valid origin"));
             let opener = handle.clone();
             WebviewWindowBuilder::new(app, MAIN, WebviewUrl::External(start))
-                .title("Storybook Canvas")
+                .title("Construct")
                 .inner_size(1600.0, 1000.0)
                 .min_inner_size(900.0, 600.0)
                 .on_navigation(move |url| {
@@ -166,7 +169,7 @@ pub fn run() {
             Ok(())
         })
         .run(tauri::generate_context!())
-        .expect("error while running Storybook Canvas");
+        .expect("error while running Construct");
 }
 
 #[cfg(test)]
@@ -177,6 +180,7 @@ mod tests {
     fn menu_has_no_key_stealing_shortcuts() {
         let forbidden = ["CmdOrCtrl+W", "CmdOrCtrl+R", "CmdOrCtrl+Shift+R", "CmdOrCtrl+[", "CmdOrCtrl+]", "CmdOrCtrl+Plus", "CmdOrCtrl+=", "CmdOrCtrl+-", "CmdOrCtrl+0", "CmdOrCtrl+M", "CmdOrCtrl+N", "CmdOrCtrl+T"];
         let spec = menu_spec();
+        assert_eq!(spec[0].0, "Construct");
         let ids: Vec<&str> = spec.iter().flat_map(|(_, items)| items.iter().map(|(id, _)| *id)).collect();
         for banned in ["close_window", "reload", "back", "forward", "zoom_in", "zoom_out", "minimize", "fullscreen"] {
             assert!(!ids.contains(&banned), "menu must not contain {banned}");
@@ -193,20 +197,24 @@ mod tests {
 
     #[test]
     fn deep_links_map_to_the_fixed_host_and_drop_unknown_params() {
-        let u = deep_link_to_host("storybook-canvas://open?pub=storybook-cowboy-1-abc&board=cowboy%3Asrc%2Fx.tsx&evil=1&story=a--b").unwrap();
-        assert_eq!(u.origin().ascii_serialization(), HOST_ORIGIN);
-        assert_eq!(u.as_str(), "https://storybook-canvas.columbus.stormbird.xyz/?pub=storybook-cowboy-1-abc&board=cowboy%3Asrc%2Fx.tsx&story=a--b");
-        assert!(deep_link_to_host("storybook-canvas://evil?pub=x").is_none());
+        for scheme in ["construct", "storybook-canvas"] {
+            let u = deep_link_to_host(&format!("{scheme}://open?pub=storybook-cowboy-1-abc&board=cowboy%3Asrc%2Fx.tsx&evil=1&story=a--b")).unwrap();
+            assert_eq!(u.origin().ascii_serialization(), HOST_ORIGIN);
+            assert_eq!(u.as_str(), "https://construct.columbus.stormbird.xyz/?pub=storybook-cowboy-1-abc&board=cowboy%3Asrc%2Fx.tsx&story=a--b");
+            assert!(deep_link_to_host(&format!("{scheme}://evil?pub=x")).is_none());
+            assert_eq!(deep_link_to_host(&format!("{scheme}://open")).unwrap().as_str(), "https://construct.columbus.stormbird.xyz/");
+            assert_eq!(deep_link_to_host(&format!("{scheme}:open?pub=x")).unwrap().as_str(), "https://construct.columbus.stormbird.xyz/?pub=x");
+        }
         assert!(deep_link_to_host("https://evil.example/open?pub=x").is_none());
-        assert_eq!(deep_link_to_host("storybook-canvas://open").unwrap().as_str(), "https://storybook-canvas.columbus.stormbird.xyz/");
     }
 
     #[test]
     fn navigation_stays_on_the_host_origin() {
-        assert!(is_host_origin(&Url::parse("https://storybook-canvas.columbus.stormbird.xyz/?pub=x").unwrap()));
-        assert!(!is_host_origin(&Url::parse("http://storybook-canvas.columbus.stormbird.xyz/").unwrap()));
-        assert!(!is_host_origin(&Url::parse("https://storybook-canvas.columbus.stormbird.xyz:8443/").unwrap()));
+        assert!(is_host_origin(&Url::parse("https://construct.columbus.stormbird.xyz/?pub=x").unwrap()));
+        assert!(!is_host_origin(&Url::parse("http://construct.columbus.stormbird.xyz/").unwrap()));
+        assert!(!is_host_origin(&Url::parse("https://construct.columbus.stormbird.xyz:8443/").unwrap()));
         assert!(!is_host_origin(&Url::parse("https://storybook-x.columbus.stormbird.xyz/").unwrap()));
-        assert!(!is_host_origin(&Url::parse("https://storybook-canvas.columbus.stormbird.xyz.evil.example/").unwrap()));
+        assert!(!is_host_origin(&Url::parse("https://storybook-canvas.columbus.stormbird.xyz/").unwrap()));
+        assert!(!is_host_origin(&Url::parse("https://construct.columbus.stormbird.xyz.evil.example/").unwrap()));
     }
 }
