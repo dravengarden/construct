@@ -5,3 +5,10 @@ cd "$(dirname "$0")"
 bun install --frozen-lockfile --registry=https://registry.npmjs.org
 bun run typecheck
 bun run test:unit
+
+repo="$(git rev-parse --show-toplevel)"
+chromium="$(nix build --no-link --print-out-paths --impure --expr \
+  "(builtins.getFlake \"git+file://$repo\").inputs.nixpkgs.legacyPackages.x86_64-linux.chromium")"
+export CONSTRUCT_CHROMIUM="$chromium/bin/chromium"
+"$CONSTRUCT_CHROMIUM" --version
+bun run test:browser

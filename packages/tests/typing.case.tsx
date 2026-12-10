@@ -1,5 +1,14 @@
 // Compile-only native CSF 4 and Effect boundary contracts.
-import { type ConstructParameters, effectFixture, emptyFixture, scene, seed, valueFixture } from '@construct/core';
+import {
+  type ConstructParameters,
+  defineAppRuntime,
+  effectFixture,
+  emptyFixture,
+  scene,
+  seed,
+  tracked,
+  valueFixture,
+} from '@construct/core';
 import { definePreview } from '@storybook/react-vite';
 import { Context, Effect } from 'effect';
 import { Atom } from 'effect/reactivity';
@@ -61,3 +70,9 @@ scene({
 });
 // @ts-expect-error missing R outside renderer
 Effect.runPromise(Data);
+
+// The app owns one runtime; another service cannot be smuggled into a Model.
+const application = defineAppRuntime<Data>();
+application.AppRuntime.atom(tracked('read', Data));
+// @ts-expect-error Other is not in this application's R
+application.AppRuntime.atom(Other);

@@ -8,7 +8,8 @@
   ],
   "scripts": {
     "typecheck": "tsc --noEmit -p tsconfig.json",
-    "test:unit": "vitest run --config vitest.node.config.ts"
+    "test:unit": "vitest run --config vitest.node.config.ts",
+    "test:browser": "vitest run --config vitest.config.ts"
   },
   "devDependencies": {
     "@construct/core": "workspace:*",
@@ -30,6 +31,8 @@
     "typescript": "5.9.3",
     "vite": "8.4.2",
     "vitest": "5.1.2",
-    "zod": "4.3.6"
+    "zod": "4.3.6",
+    "@types/sinonjs__fake-timers": "^15.0.0",
+    "@sinonjs/fake-timers": "15.5.0"
   }
 }
