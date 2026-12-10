@@ -22,12 +22,12 @@ the expensive parts of AI-driven UI work unsolved:
   own setup instead of reusing the same deterministic states.
 
 The project is renamed **Construct** (after the loading program in The
-Matrix: a blank space where any world is loaded on demand). It becomes three
+Matrix: a blank space where any program is loaded on demand). It becomes three
 things in one repository:
 
 1. **A practice**: a functional, strictly typed, composable way to write UI
    where components are pure views and all effects live in Effect services.
-2. **A format**: CSF 4 stories plus typed Construct annotations (World,
+2. **A format**: CSF 4 stories plus typed Construct annotations (Fixture,
    Scene, Script) and canvas documents that compose them.
 3. **A tool**: the canvas for parallel AI vibe design, visual testing and
    scripted, deterministic UI capture, delivered with CLI, skills and a
@@ -40,11 +40,11 @@ The first adopter and migration target is Matrix.
 | Principle | How Construct enforces it |
 |---|---|
 | Modular | Services are `Context` tags with Layer implementations; views depend only on props. |
-| Composable | Effects, Layers, Worlds, Stories and Canvases compose by value; no global registries. |
+| Composable | Effects, Layers, Fixtures, Stories and Canvases compose by value; no global registries. |
 | Explicit | `Effect<A, E, R>` states result, typed errors and dependencies; missing dependencies fail compilation. |
 | Local | A view change needs only its props interface; a service change only its tag. Lint forbids cross-layer imports. |
 | Verifiable | Every state is a deterministic Story/Scene that doubles as interaction test, visual baseline and capture source. |
-| Replaceable | Swapping a Layer swaps the world: live, mock, fixture or failure injection, with no monkey-patching. |
+| Replaceable | Swapping a Fixture (a Layer) swaps everything behind the view: live, mock data or failure injection, with no monkey-patching. |
 
 Only the latest major versions are supported (Effect 4, React 19, CSF 4,
 and later Vue 3, Svelte 5, SolidJS latest). No compatibility shims for older
@@ -58,14 +58,13 @@ One noun per concept; skills, CLI, UI and docs use exactly these.
 |---|---|---|
 | **Component** | A real production UI unit. Views are pure: props in, markup out. | Framework source file |
 | **Story** | One named state of one component. | CSF 4 `meta.story()` |
-| **World** | Everything a state needs to run: Effect Layer(s), atom seeds, fixtures, frozen clock, random seed, locale/theme. Deterministic by construction. | Typed Construct annotation |
-| **Fixture** | Realistic data for a World: curated samples plus Schema-derived generation with a fixed seed. | Typed module next to the domain Schema |
-| **Scene** | A composition of components (screen, panel, flow step) in a specific state under a World, mounted through real Connectors. | CSF 4 story tagged `scene` |
-| **Variant** | An alternative design of a Story or Scene, typically produced in parallel by agents. May change args, World, or draft component code. | Story/Scene in a variant file; draft code under `drafts/` |
+| **Fixture** | The mocked dependencies a Story or Scene renders against: service implementations plus realistic data (curated samples and seeded Schema-derived generation) and initial atom values. A Fixture *is* an Effect Layer, so Fixtures compose with `Layer.merge`/`provide` and failure injection is just another Fixture. Same meaning as in Playwright/pytest. | Layer exported next to the service, `*.fixtures.ts` |
+| **Scene** | A composition of components (screen, panel, flow step) in a specific state under Fixtures, mounted through real Connectors. | CSF 4 story tagged `scene` |
+| **Variant** | An alternative design of a Story or Scene, typically produced in parallel by agents. May change args, Fixtures, or draft component code. | Story/Scene in a variant file; draft code under `drafts/` |
 | **Script** | A typed interaction sequence on a Story or Scene (steps with stable selectors and idle waits). | CSF 4 `play` built from Construct steps |
 | **Canvas** | An infinite design surface document arranging frames for a purpose (a brief, a flow, a component library). | `*.canvas.ts` plus a layout sidecar |
 | **Section** | A titled group of frames on a Canvas (states, flow, variants). | Canvas DSL node |
-| **Frame** | One rendered Story, Scene or Variant on a Canvas, with device, theme and World overrides. | Canvas DSL node |
+| **Frame** | One rendered Story, Scene or Variant on a Canvas, with device, theme and Fixture overrides. | Canvas DSL node |
 | **Snapshot** | A visual baseline captured from a Frame or Story. | Test artifact |
 
 "Board" is not used. Storybook's own terms (Story, args, play) keep their
@@ -78,7 +77,7 @@ meaning so official Storybook tooling and agent skills stay applicable.
 | Option | Verdict |
 |---|---|
 | A. New Construct-only format | Rejected: loses Storybook ecosystem, official agent skills, Vitest addon and model familiarity. |
-| B. Plain CSF 4, conventions only | Rejected: Worlds, Scenes and Scripts would be untyped parameters; drift returns. |
+| B. Plain CSF 4, conventions only | Rejected: Fixtures, Scenes and Scripts would be untyped parameters; drift returns. |
 | **C. CSF 4 + typed Construct addon annotations + separate Canvas documents** | **Chosen.** CSF 4 addon type extension, `preview.type` and `.extend` cover per-story needs; layout of many frames is a different concern and lives in `*.canvas.ts`, which imports story objects (rename-safe, compile-checked references). |
 
 ### State and effects in the UI
@@ -93,26 +92,26 @@ Layering, enforced by lint and structure checks:
 
 ```
 Domain    Schema types, pure functions
-Service   Context tags + Layers (Live / Mock / Fixture)   — Effect
+Service   Context tags + Layers (Live / Fixture)   — Effect
 Model     Atoms (Atom.runtime(layer)), framework-agnostic — Effect reactivity
 Connector thin per-framework hook: atoms -> props          — the only bridge
 View      pure component, props only                       — no Effect, no fetch, no stores
 ```
 
 Views must not import services, atoms, API clients or call `fetch`. A Scene
-renders real Connectors against a World, so a composed screen in the canvas
+renders real Connectors against Fixtures, so a composed screen in the canvas
 is the production composition, not a redraw.
 
 ### Renderer
 
 | Option | Verdict |
 |---|---|
-| Keep rendering only published Storybook builds | Rejected: no per-frame Worlds, slow parallel iteration, cannot host many live components in one surface. |
+| Keep rendering only published Storybook builds | Rejected: no per-frame Fixtures, slow parallel iteration, cannot host many live components in one surface. |
 | **Construct renderer on Vite, consuming CSF 4 files directly; Storybook remains a compatible second consumer** | **Proposed**, pending spike S1. Per-frame `RegistryProvider` + Layer gives isolation; heavy device frames use iframes, light component frames share a document. |
 
 ### Framework support
 
-Core (canvas DSL, World/Fixture/Script core, indexer, renderer protocol,
+Core (canvas DSL, Fixture/Script core and deterministic render environment, indexer, renderer protocol,
 capture, Host) is framework-agnostic. Each framework ships a small adapter:
 `mount(story, element, registry) -> unmount` plus its Atom binding and CSF 4
 renderer. React ships first; Vue 3, Svelte 5 and SolidJS follow (Solid CSF 4
@@ -123,8 +122,10 @@ support is ours to provide).
 1. **Zero drift**: every frame on a Canvas renders real components through
    real Connectors. Design artifacts are code; promotion means merging the
    chosen Variant and deleting the others. No parallel mockup format.
-2. **Deterministic Worlds**: identical World + Story yields identical pixels
-   (frozen clock, seeded fixtures, controlled animation, pinned fonts). A
+2. **Deterministic rendering**: identical Story + Fixtures yields identical
+   pixels. Determinism is a property of every Construct render (frozen clock,
+   fixed random seed, controlled animation, pinned fonts, locale and theme),
+   not something authors declare; Stories only override it explicitly. A
    state that cannot be made deterministic is a defect.
 3. **Unmocked access fails loudly**: a Scene that reaches an unprovided
    service fails at compile time (missing `R`) or with a typed render error,
@@ -153,9 +154,9 @@ resilient rendering) is kept. Extensions:
   from code, positions from a layout sidecar written by dragging (code stays
   semantic, diffs stay clean).
 - **Variant comparison**: Variants of one Story/Scene sit side by side with
-  synchronized World, device and scroll; pending Variants show progress and
+  synchronized Fixtures, device and scroll; pending Variants show progress and
   appear only once they render successfully.
-- **World switcher**: Story Bar gains World/fixture selection, failure
+- **Fixture switcher**: Story Bar gains Fixture selection, failure
   injection (typed errors from the service's `E`), latency and empty/huge
   data presets.
 - **Flows**: Scenes connected by Script transitions; play a flow in place.
@@ -173,11 +174,11 @@ Shipped in this repository and installed by adopters:
   bindings) and the v4 migration guide, plus our usage notes.
 - `knowledge/csf4/` — official CSF 4, addon type extension, Vitest addon and
   visual-testing references, plus our conventions.
-- `knowledge/practice/` — the Construct style: layering, Connectors, Worlds,
+- `knowledge/practice/` — the Construct style: layering, Connectors,
   Fixtures, Scripts, lint rules, with canonical examples that compile in CI.
 - Skills (names provisional): `construct-design` (brief -> parallel Variants
   -> canvas -> chat -> promote), `construct-author` (write components,
-  Stories, Scenes, Worlds in the style), `construct-test` (interaction and
+  Stories, Scenes, Fixtures in the style), `construct-test` (interaction and
   visual tests), `construct-adopt` (migrate a project, starting with Matrix).
   They compose with Storybook's official agent skills rather than replace them.
 
@@ -190,9 +191,9 @@ Phases (each its own change package after this one is approved):
 
 | Phase | Outcome |
 |---|---|
-| S1 spike | 2–3 Matrix components (pure view, async data, full screen) in the new style; prove CSF 4 mounting outside Storybook, per-frame World isolation, iframe vs shared-document trade-off, determinism of Snapshots. |
-| P1 format | Construct addon types, World/Fixture/Script core, indexer, React adapter, lint/structure rules. |
-| P2 canvas | Canvas documents, Variant comparison, World switcher, flows, Script playback. |
+| S1 spike | 2–3 Matrix components (pure view, async data, full screen) in the new style; prove CSF 4 mounting outside Storybook, per-frame Fixture isolation, iframe vs shared-document trade-off, determinism of Snapshots. |
+| P1 format | Construct addon types, Fixture/Script core and deterministic render environment, indexer, React adapter, lint/structure rules. |
+| P2 canvas | Canvas documents, Variant comparison, Fixture switcher, flows, Script playback. |
 | P3 verification | Snapshot capture and diff, interaction tests via the Vitest addon, capture mode. |
 | P4 rename | Repository, package, CLI, Nix package, Hawk route host, skill and Columbus project registration renamed to Construct. |
 | P5 Matrix | Migrate Matrix UI to the style and format; retire its ad hoc Storybook mocks. |
@@ -234,17 +235,19 @@ Connectors are the only bridge. Views must not import services, atoms, API
 clients or call `fetch`, enforced by lint and structure checks.
 - Verified-by: manual:proposal review of chg-r4vyjb
 
-### ADDED req-cx0003: Deterministic Worlds
+### ADDED req-cx0003: Fixtures and deterministic rendering
 
-A World fully determines a state's data, time, randomness and environment.
+Fixtures are Effect Layers supplying services, data and initial atom values.
+Every render runs in a deterministic environment (time, randomness,
+animation, fonts, locale, theme).
 Unprovided services fail at compile time or with a typed render error;
 silent fallback responses are forbidden.
 - Verified-by: manual:proposal review of chg-r4vyjb
 
 ### ADDED req-cx0004: Zero-drift canvas
 
-Every canvas frame renders real components through real Connectors under a
-World. Variants are code; promotion merges the chosen Variant and removes
+Every canvas frame renders real components through real Connectors under
+Fixtures. Variants are code; promotion merges the chosen Variant and removes
 the rest. Feedback and selection stay in agent chat.
 - Verified-by: manual:proposal review of chg-r4vyjb
 
