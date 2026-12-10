@@ -4,8 +4,14 @@
   # Match the NixOS release used by Hawk.
   inputs.nixpkgs.url = "github:NixOS/nixpkgs/nixos-26.05";
 
+  # Vasco SDD CLI, pinned to the same API v3 revision as Matrix.
+  inputs.vasco = {
+    url = "github:dravengarden/vasco/134d21fb6309e546d8526443d593bba9376ed2ee";
+    inputs.nixpkgs.follows = "nixpkgs";
+  };
+
   outputs =
-    { self, nixpkgs }:
+    { self, nixpkgs, vasco }:
     let
       system = "x86_64-linux";
       pkgs = import nixpkgs { inherit system; };
@@ -25,6 +31,7 @@
           pkgs.nodejs_24
           pkgs.just
           pkgs.sqlite
+          vasco.packages.${system}.default
         ];
       };
 

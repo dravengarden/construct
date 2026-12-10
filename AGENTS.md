@@ -2,7 +2,8 @@
 
 Private repository registered in Columbus as an `external` project. Read
 [`docs/plan.md`](docs/plan.md) before changing anything; it is the build
-contract and lists decisions not to revisit (§15).
+contract and lists decisions not to revisit (§15). New design changes belong under
+[specs/](specs/README.md), not new dated plans in docs/.
 
 - Communicate with the user in Chinese; code, comments, docs, and commit
   messages in English.
