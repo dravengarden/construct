@@ -22,6 +22,10 @@ export interface FixtureAnnotation<P extends AuthorParameters = AuthorParameters
   readonly latency?: Readonly<Record<string, ClosedFixture>>;
   readonly failures?: Readonly<Record<string, ClosedFixture>>;
   readonly parameters?: P;
+  readonly loaders?: readonly ((context: {
+    readonly abortSignal: AbortSignal;
+    readonly loaded: object;
+  }) => object | Promise<object>)[];
 }
 
 const description = 'construct/fixture';
@@ -63,7 +67,7 @@ export function fixtureAnnotation<P extends AuthorParameters>(input: FixtureAnno
     parameters: { ...input.parameters, construct },
     // Fresh symbol per loader occurrence: even reused annotations contribute
     // independently through the native preview/meta/story/extend merge order.
-    loaders: [() => ({ [Symbol(description)]: new Contribution(annotation) })],
+    loaders: [() => ({ [Symbol(description)]: new Contribution(annotation) }), ...(input.loaders ?? [])],
   };
 }
 

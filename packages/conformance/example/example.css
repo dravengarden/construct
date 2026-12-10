@@ -1,0 +1,74 @@
+@import "@fontsource/roboto/400.css";
+@import "@fontsource/roboto/700.css";
+:root {
+  font-family: Roboto, sans-serif;
+  color: #e2e6f0;
+  background: #161b25;
+}
+:root[data-construct-theme="light"] {
+  color: #252b39;
+  background: #f2f4f8;
+}
+* {
+  box-sizing: border-box;
+}
+body {
+  margin: 0;
+  padding: 0;
+}
+button {
+  font: inherit;
+  color: inherit;
+  background: transparent;
+  border: 1px solid #77829a;
+  border-radius: 6px;
+  padding: 6px 12px;
+}
+.scene {
+  max-width: 520px;
+  margin: 0 auto;
+  padding: 24px;
+}
+.eyebrow {
+  color: #a7a2e8;
+  font-size: 12px;
+  letter-spacing: 0.2em;
+}
+h1 {
+  font-size: 26px;
+  margin: 14px 0 20px;
+}
+h2 {
+  font-size: 18px;
+  margin: 0;
+}
+.task-list {
+  border: 1px solid #788299;
+  border-radius: 12px;
+  padding: 16px;
+}
+.task-list header,
+.meta,
+.task-badge {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+.meta {
+  margin: 16px 0;
+}
+.items {
+  font-size: 14px;
+}
+.task-badge {
+  padding: 12px 0;
+  border-bottom: 1px solid #697489;
+}
+.status {
+  color: #c3baf6;
+}
+:root[data-construct-theme="light"] .status,
+:root[data-construct-theme="light"] .eyebrow {
+  color: #625a9b;
+}

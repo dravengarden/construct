@@ -1,0 +1,214 @@
+import {
+  type Application,
+  bindScript,
+  collectFixtures,
+  createFrame,
+  type FixtureSlot,
+  type Frame,
+  type FrameEnvironment,
+  initialSelection,
+  MissingService,
+  type PlayMode,
+  RenderCause,
+  resolveSelection,
+  type ScriptHandle,
+  type SlotSelection,
+} from '@construct/core';
+import { RegistryContext, scheduleTask, useAtomValue } from '@effect/atom-react';
+import type { Decorator, StoryContext } from '@storybook/react';
+import { Cause, Context, Option } from 'effect';
+import type { Atom } from 'effect/reactivity';
+import { AsyncResult } from 'effect/reactivity';
+import { Component, type ReactNode } from 'react';
+import { STORY_RENDER_PHASE_CHANGED, STORY_UNCHANGED } from 'storybook/internal/core-events';
+import { addons } from 'storybook/preview-api';
+
+const frameKey = Symbol('construct/frame-binding');
+
+export interface FrameBinding {
+  readonly frame: Frame;
+  readonly slots: readonly FixtureSlot[];
+  readonly selection: readonly SlotSelection[];
+  readonly context: StoryContext;
+  readonly onError: (error: unknown) => void;
+  script?: ScriptHandle;
+}
+export interface MountBinding {
+  readonly mode: PlayMode;
+  readonly fixture?: string;
+  readonly selection?: readonly SlotSelection[];
+  readonly signal: AbortSignal;
+  readonly onFrame: (binding: FrameBinding) => void;
+  readonly onError: (error: unknown) => void;
+}
+class Boundary extends Component<{ children: ReactNode; onError: (error: unknown) => void }, { error?: unknown }> {
+  state: { error?: unknown } = {};
+  static getDerivedStateFromError(error: unknown) {
+    return { error };
+  }
+  componentDidCatch(error: unknown) {
+    this.props.onError(error);
+  }
+  render() {
+    if (this.state.error !== undefined) {
+      const error = this.state.error;
+      return (
+        <div role="alert" data-construct-render-error>
+          {error instanceof Error ? error.message : String(error)}
+        </div>
+      );
+    }
+    return this.props.children;
+  }
+}
+
+// Expected domain errors remain ordinary AsyncResult view states. Missing
+// service failures and defects are render failures with the full Effect Cause.
+export function useConstructResult<A, E>(atom: Atom.Atom<AsyncResult.AsyncResult<A, E>>) {
+  const result = useAtomValue(atom);
+  if (AsyncResult.isFailure(result)) {
+    const error = Option.getOrUndefined(Cause.findErrorOption(result.cause));
+    if (
+      error instanceof MissingService ||
+      result.cause.reasons.some(
+        (r) => Cause.isDieReason(r) || (Cause.isFailReason(r) && r.error instanceof MissingService),
+      )
+    )
+      throw new RenderCause(result.cause);
+  }
+  return result;
+}
+
+// One instance per document; no ambient Registry, no second runtime wrapper.
+export function reactLifecycle<R, E>(
+  app: Application<R, E>,
+  env: FrameEnvironment,
+  observe?: (binding: FrameBinding | undefined) => void,
+) {
+  let pending: MountBinding | undefined;
+  let current: FrameBinding | undefined;
+  let reportNative: (error: unknown) => void = () => {};
+  function begin(binding: MountBinding) {
+    if (pending) throw new Error('Concurrent portable mount in one document');
+    pending = binding;
+    return () => {
+      if (pending === binding) pending = undefined;
+    };
+  }
+  async function beforeEach(context: StoryContext) {
+    const request = pending;
+    const signal = request?.signal ?? context.abortSignal;
+    signal.throwIfAborted();
+    // Native Controls may re-render without draining story cleanup callbacks.
+    // P1 does not claim in-place parity: never leave an earlier Registry live.
+    if (current) {
+      await env.drive(current.frame.dispose(), 'previous Frame cleanup');
+      current = undefined;
+    }
+    signal.throwIfAborted();
+    const slots = collectFixtures(context.loaded);
+    const selected = request?.selection ?? initialSelection(slots, request?.fixture);
+    const resolved = resolveSelection(slots, selected);
+    const frame = createFrame(app, { ...resolved, clock: env.effectClock, scheduleTask });
+    // The Frame type is erased only here, after typed Model/Layer construction.
+    const binding: FrameBinding = {
+      frame,
+      slots,
+      selection: resolved.selection,
+      context,
+      onError: request?.onError ?? reportNative,
+    };
+    current = binding;
+    env.observeRoot(context.canvasElement);
+    Reflect.set(context.loaded, frameKey, binding);
+    bindScript(context.loaded, {
+      mode: request?.mode ?? 'auto',
+      signal,
+      awaitIdle: () => env.awaitIdle(context.canvasElement, () => frame, undefined, signal),
+      bind: (runner) => {
+        binding.script = runner;
+      },
+    });
+    request?.onFrame(binding);
+    observe?.(binding);
+    return async () => {
+      await env.drive(frame.dispose(), 'Frame Scope cleanup');
+      if (current === binding) {
+        current = undefined;
+        env.observeRoot(undefined);
+        observe?.(undefined);
+      }
+    };
+  }
+  const decorator: Decorator = (Story, context) => {
+    const binding = Reflect.get(context.loaded, frameKey) as FrameBinding | undefined;
+    if (!binding) throw new Error('Construct preview lifecycle did not bind a Frame');
+    return (
+      <RegistryContext.Provider value={binding.frame.registry}>
+        <Boundary onError={binding.onError}>
+          <Story />
+        </Boundary>
+      </RegistryContext.Provider>
+    );
+  };
+
+  // Document setup/release are not part of an individual story cleanup.
+  function beforeAll(setup: () => void | (() => void | Promise<void>) | Promise<void | (() => void | Promise<void>)>) {
+    return async () => {
+      const release = await env.drive(Promise.resolve().then(setup), 'beforeAll');
+      let closing: Promise<void> | undefined;
+      return () =>
+        (closing ??= env.drive(
+          Promise.resolve().then(() => release?.()),
+          'beforeAll release',
+        ));
+    };
+  }
+
+  // Native Storybook drives its own actual hooks. The documented render-phase
+  // events delimit the internal bounded pump; no duplicate portable lifecycle.
+  // Pin this adapter with CSF 11.0.4 conformance.
+  function nativeDriver(onError: (error: unknown) => void) {
+    reportNative = onError;
+    const channel = addons.getChannel();
+    const phases = new Map<string, () => void>();
+    const onPhase = ({ storyId, renderId, newPhase }: { storyId: string; renderId: number; newPhase: string }) => {
+      const id = `${storyId}:${renderId}`;
+      if (newPhase === 'finished' || newPhase === 'aborted') {
+        phases.get(id)?.();
+        phases.delete(id);
+        return;
+      }
+      if (newPhase === 'preparing' || newPhase === 'loading') {
+        if (newPhase === 'loading') env.resetCanvasEpoch();
+        if (phases.has(id)) return;
+        let finish!: () => void;
+        const completion = new Promise<void>((resolve) => {
+          finish = resolve;
+        });
+        phases.set(id, finish);
+        void env.drive(completion, `native Storybook ${storyId}`).catch((error) => {
+          phases.delete(id);
+          onError(error);
+        });
+      }
+    };
+    const onUnchanged = (storyId: string) => {
+      for (const [id, finish] of phases)
+        if (id.startsWith(storyId + ':')) {
+          finish();
+          phases.delete(id);
+        }
+    };
+    channel.on(STORY_RENDER_PHASE_CHANGED, onPhase);
+    channel.on(STORY_UNCHANGED, onUnchanged);
+    return () => {
+      channel.off(STORY_RENDER_PHASE_CHANGED, onPhase);
+      channel.off(STORY_UNCHANGED, onUnchanged);
+      for (const finish of phases.values()) finish();
+      phases.clear();
+    };
+  }
+  return { begin, beforeEach, decorator, beforeAll, nativeDriver, current: () => current };
+}
+export type ReactLifecycle = ReturnType<typeof reactLifecycle>;

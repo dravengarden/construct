@@ -4,12 +4,15 @@
   "private": true,
   "type": "module",
   "workspaces": [
-    "construct-core"
+    "construct-core",
+    "construct-react"
   ],
   "scripts": {
     "typecheck": "tsc --noEmit -p tsconfig.json",
     "test:unit": "vitest run --config vitest.node.config.ts",
-    "test:browser": "vitest run --config vitest.config.ts"
+    "test:browser": "vitest run --config vitest.config.ts",
+    "build:renderer": "vite build",
+    "build:storybook": "storybook build --quiet --config-dir conformance/.storybook --output-dir dist/storybook"
   },
   "devDependencies": {
     "@construct/core": "workspace:*",
@@ -33,6 +36,7 @@
     "vitest": "5.1.2",
     "zod": "4.3.6",
     "@types/sinonjs__fake-timers": "^15.0.0",
-    "@sinonjs/fake-timers": "15.5.0"
+    "@sinonjs/fake-timers": "15.5.0",
+    "@construct/react": "workspace:*"
   }
 }

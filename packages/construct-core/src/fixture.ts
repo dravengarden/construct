@@ -107,5 +107,11 @@ export function composeFixtures(fixtures: readonly ClosedFixture[]): ClosedFixtu
 export type AtomSeed = (registry: AtomRegistry.AtomRegistry) => void;
 
 export function seed<A, W>(atom: Atom.Writable<A, W>, value: NoInfer<W>): AtomSeed {
-  return (registry) => registry.set(atom, value);
+  return (registry) => {
+    // The seed is a Frame-lifetime value, including time spent in async
+    // loaders/hooks before the first Connector subscribes. The Registry
+    // owns this mount and releases it on disposal.
+    registry.mount(atom);
+    registry.set(atom, value);
+  };
 }

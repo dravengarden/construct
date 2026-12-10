@@ -402,7 +402,7 @@ describe('T2 Frame runtime and provenance', () => {
         huge: { layer: resource('huge', a), latency: { slow: resource('huge-slow', a) } },
       },
     });
-    const slots = collectFixtures(annotation.loaders[0]!());
+    const slots = collectFixtures(annotation.loaders[0]!({ abortSignal: new AbortController().signal, loaded: {} }));
     const selected = resolveSelection(slots, initialSelection(slots));
     const old = createFrame(app, selected);
     await read(old.registry, app.AppRuntime);

@@ -12,3 +12,7 @@ chromium="$(nix build --no-link --print-out-paths --impure --expr \
 export CONSTRUCT_CHROMIUM="$chromium/bin/chromium"
 "$CONSTRUCT_CHROMIUM" --version
 bun run test:browser
+
+bun run build:renderer
+bun run build:storybook
+node --experimental-transform-types scripts/native-parity.ts

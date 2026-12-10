@@ -6,7 +6,8 @@
   "exports": {
     ".": "./src/index.ts",
     "./bar": "./src/bar.ts",
-    "./environment": "./src/environment.ts"
+    "./environment": "./src/environment.ts",
+    "./bridge": "./src/bridge.ts"
   },
   "dependencies": {
     "effect": "4.2.1",

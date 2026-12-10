@@ -32,7 +32,12 @@ class Resource extends Context.Service<Resource, string>()('format/Resource') {}
 class ReadFailure extends Schema.TaggedError<ReadFailure>()('ReadFailure', { message: Schema.String }) {}
 
 function loaded(...annotations: ReturnType<typeof fixtureAnnotation>[]) {
-  return Object.assign({}, ...annotations.flatMap((a) => a.loaders.map((load) => load())));
+  return Object.assign(
+    {},
+    ...annotations.flatMap((a) =>
+      a.loaders.map((load) => load({ abortSignal: new AbortController().signal, loaded: {} })),
+    ),
+  );
 }
 
 describe('T1 typed authoring and Fixture choices', () => {

@@ -313,6 +313,7 @@ export function installEnvironment(input: EnvironmentOptions) {
   const waiters = new Set<Waiter>();
   let pumping = false;
   let steps = 0;
+  let renderRoot: HTMLElement | undefined;
 
   async function pump() {
     if (pumping) return;
@@ -325,6 +326,7 @@ export function installEnvironment(input: EnvironmentOptions) {
           await realTask();
         } else await realTask(16);
         await Promise.resolve();
+        if (fake && renderRoot) animations(renderRoot);
         for (const waiter of [...waiters]) waiter.tick();
       }
     } catch (error) {
@@ -389,7 +391,12 @@ export function installEnvironment(input: EnvironmentOptions) {
     return settled.value;
   }
 
-  async function awaitIdle(root: HTMLElement, frame: () => IdleFrame | undefined, limits?: IdleLimits) {
+  async function awaitIdle(
+    root: HTMLElement,
+    frame: () => IdleFrame | undefined,
+    limits?: IdleLimits,
+    signal?: AbortSignal,
+  ) {
     let quiet = 0;
     let changed = false;
     const observer = new MutationObserver(() => {
@@ -400,6 +407,7 @@ export function installEnvironment(input: EnvironmentOptions) {
       return await wait(
         'DOM not quiescent',
         () => {
+          signal?.throwIfAborted();
           const current = frame();
           const busy = [
             ...(current && !current.disposed ? [...current.work.busy(), ...current.pendingAtoms()] : []),
@@ -424,6 +432,9 @@ export function installEnvironment(input: EnvironmentOptions) {
   return {
     options,
     effectClock,
+    observeRoot(root: HTMLElement | undefined) {
+      renderRoot = root;
+    },
     drive,
     awaitIdle,
     freeze: (root: HTMLElement, frame: () => IdleFrame | undefined, limits?: IdleLimits) =>
