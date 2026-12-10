@@ -8,6 +8,8 @@
       "!host/dist",
       "!spike/s1/artifacts",
       "!spike/s1/.vitest",
+      "!packages/artifacts",
+      "!packages/.vitest",
       "!desktop/src-tauri/target",
       "!desktop/src-tauri/gen",
       "!**/*.md",

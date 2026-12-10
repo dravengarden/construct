@@ -29,8 +29,12 @@ dev-serve port="47622":
 spec-check:
     vasco check --require-specs
 
+# Format conformance grows with the approved P1 tasks.
+verify-format:
+    bash packages/verify.sh
+
 # Gate: required before every commit.
-verify: spec-check typecheck lint test build
+verify: spec-check typecheck lint test build verify-format
     nix build .#default --no-link
     nix flake check
 

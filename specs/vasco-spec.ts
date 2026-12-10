@@ -5,8 +5,13 @@ export default defineSpecConfig({
   visibility: 'private',
   areas: {
     host: {
-      paths: ['host/**', 'brand/**'],
-      specs: ['specs/architecture/review-system.md', 'specs/ui/host-experience.md', 'specs/domains/story-bar.md'],
+      paths: ['host/**', 'brand/**', 'packages/construct-react/**'],
+      specs: [
+        'specs/architecture/review-system.md',
+        'specs/architecture/construct-format.md',
+        'specs/ui/host-experience.md',
+        'specs/domains/story-bar.md',
+      ],
       requireSpec: true,
     },
     service: {
@@ -15,8 +20,8 @@ export default defineSpecConfig({
       requireSpec: true,
     },
     cli: {
-      paths: ['cli/**', 'skills/**'],
-      specs: ['specs/domains/reviews.md', 'specs/domains/story-bar.md'],
+      paths: ['cli/**', 'skills/**', 'knowledge/**'],
+      specs: ['specs/domains/reviews.md', 'specs/domains/story-bar.md', 'specs/architecture/construct-format.md'],
       requireSpec: true,
     },
     desktop: {
@@ -25,13 +30,31 @@ export default defineSpecConfig({
       requireSpec: false,
     },
     shared: {
-      paths: ['shared/**', 'schema/**'],
-      specs: ['specs/architecture/review-system.md', 'specs/domains/reviews.md', 'specs/domains/story-bar.md'],
+      paths: ['shared/**', 'schema/**', 'packages/construct-core/**', 'packages/device-catalogue/**'],
+      specs: [
+        'specs/architecture/review-system.md',
+        'specs/architecture/construct-format.md',
+        'specs/domains/reviews.md',
+        'specs/domains/story-bar.md',
+      ],
       requireSpec: true,
     },
     tooling: {
-      paths: ['tools/**', 'tests/**', 'justfile', 'package.json', 'bun.lock', 'biome.json', 'tsconfig.json'],
-      specs: ['specs/architecture/review-system.md', 'specs/domains/reviews.md'],
+      paths: [
+        'tools/**',
+        'tests/**',
+        'justfile',
+        'package.json',
+        'bun.lock',
+        'biome.json',
+        'tsconfig.json',
+        'packages/**',
+      ],
+      specs: [
+        'specs/architecture/review-system.md',
+        'specs/architecture/construct-format.md',
+        'specs/domains/reviews.md',
+      ],
       requireSpec: false,
     },
     packaging: {
