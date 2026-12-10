@@ -1,0 +1,46 @@
+{
+  "name": "construct-s1",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "lint": "biome check .",
+    "build": "vite build",
+    "build:storybook": "storybook build --quiet --output-dir dist/storybook",
+    "test:unit": "vitest run --config vitest.node.config.ts",
+    "test:browser": "vitest run --config vitest.config.ts",
+    "dev": "vite --host 127.0.0.1",
+    "typecheck:variants": "tsc --noEmit -p tsconfig.variants.json"
+  },
+  "dependencies": {
+    "@effect/atom-react": "4.2.1",
+    "@emotion/react": "11.14.0",
+    "@emotion/styled": "11.14.1",
+    "@fontsource/jetbrains-mono": "5.3.1",
+    "@fontsource/roboto": "5.3.1",
+    "@mui/icons-material": "7.3.11",
+    "@mui/material": "7.3.11",
+    "@sinonjs/fake-timers": "15.5.0",
+    "@storybook/react": "11.0.4",
+    "@storybook/react-vite": "11.0.4",
+    "effect": "4.2.1",
+    "react": "19.3.1",
+    "react-dom": "19.3.1",
+    "storybook": "11.0.4"
+  },
+  "devDependencies": {
+    "@biomejs/biome": "2.6.10",
+    "@types/node": "^24.0.0",
+    "@types/react": "19.3.3",
+    "@types/react-dom": "19.3.0",
+    "@types/sinonjs__fake-timers": "^15.0.0",
+    "@vitejs/plugin-react": "6.3.1",
+    "@vitest/browser": "5.1.2",
+    "@vitest/browser-playwright": "5.1.2",
+    "playwright": "1.65.2",
+    "typescript": "5.9.3",
+    "vite": "8.4.2",
+    "vitest": "5.1.2"
+  }
+}

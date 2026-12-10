@@ -1,0 +1,90 @@
+Construct S1 verification receipts (Hawk, 2026-12-10 UTC)
+Approved package: chg-t5w5eb; doc-pwc51dnx; exact digest sha256:e75607589c74be26e3f96cd239f2e8bc6e6684dec8b2db4ce64ce28f46f9a319
+Approval checkpoint ab8fc6d; parent proposal 42d3625; source Matrix port 0261ae9a5a7f2a88078fabf751d809fe47a7cf92.
+Root locked nixpkgs 02c2b5b48355961ddce5bb2b7d5dd1a56449ed65; Nix Chromium 158.0.8127.88.
+No production/service activation.
+
+Approval checkpoint: nix develop -c just verify — exit 0; 75 root tests passed; Nix build and all flake checks passed.
+Final code pre-integration: nix develop -c bash spike/s1/scripts/verify.sh — exit 0.
+Root pre-integration: nix develop -c just verify — exit 0; 75 root tests passed; Nix build and all flake checks passed.
+Default branch integration: git fetch origin main — exit 0; FETCH_HEAD fc90b36.
+git merge --no-edit --no-commit FETCH_HEAD — exit 0; Already up to date.
+Post-integration: nix develop -c bash spike/s1/scripts/verify.sh — exit 0.
+
+Both complete standalone pre/post gates:
+- bun install --frozen-lockfile --registry=https://registry.npmjs.org: locked dependency install succeeded.
+- tsc --noEmit, tsc --noEmit -p tsconfig.variants.json, biome check .: passed.
+- Vitest Node: 4 files / 21 tests passed, including compile-adjacent runtime, AST, seeds and layer graph tests.
+- vite build (base renderer) and storybook build (native consumer): passed.
+- bun build --compile ... scripts/index-cli.ts --outfile dist/index-canvas: passed.
+- dist/index-canvas review.canvas.ts: exit 0, JSON retained as canvas-index.json.
+- Vitest browser: 1 file / 8 tests passed, actual Vite iframe pipeline.
+- Two additional independent screenshot runs: 2/2 tests passed in each; unchanged snapshot hashes each time.
+- Native Storybook vs portable lifecycle comparison: passed, including native config refresh beforeAll teardown. lifecycle.json retained.
+- Real 2/3/6-frame and six-frame/two-admission benchmark: exit 0, all correctness/acquisition/eviction assertions passed. Pan threshold is an observation, not a gate assertion. Raw pre/post and earlier measurements retained.
+
+Intermediate screenshot experiment: strict comparison of intermediate raster settings reported 71 differing glyph-edge pixels. Final pinned raster flags use software rendering, no LCD text/subpixel positioning, fixed DPR/locale/UTC/fonts. Final baseline generated once, reviewed, and then three separate screenshot-only runs plus full browser run passed with zero mismatched pixels (threshold 0, includeAA true). Full pre/post verification times also passed, hashes unchanged. No baseline update or tolerance widening in verify.sh.
+
+Expected diagnostics: MissingService and broken/missing Variant intentional negative cases emit React/Vite errors but have local status assertions; no unhandled browser errors. Parent transition overlap warning is expected while both packages active. Root existing Biome deprecation/useOptionalChain notices and Nix renamed-option trace are not gate failures.
+
+=== pre standalone log projection ===
+Chromium 158.0.8127.88
+$ tsc --noEmit
+$ tsc --noEmit -p tsconfig.variants.json
+$ biome check .
+$ vitest run --config vitest.node.config.ts
+ Test Files  4 passed (4)
+      Tests  21 passed (21)
+$ vite build
+$ storybook build --quiet --output-dir dist/storybook
+└  Storybook build completed successfully
+tests/__screenshots__/frame.browser.case.ts/review-overview-chromium-linux.png: OK
+tests/__screenshots__/frame.browser.case.ts/review-played-patch-chromium-linux.png: OK
+$ vitest run --config vitest.config.ts
+ Test Files  1 passed (1)
+      Tests  8 passed (8)
+Independent strict screenshot run 1
+$ vitest run --config vitest.config.ts -t screenshot
+ Test Files  1 passed (1)
+      Tests  2 passed | 6 skipped (8)
+tests/__screenshots__/frame.browser.case.ts/review-overview-chromium-linux.png: OK
+tests/__screenshots__/frame.browser.case.ts/review-played-patch-chromium-linux.png: OK
+Independent strict screenshot run 2
+$ vitest run --config vitest.config.ts -t screenshot
+ Test Files  1 passed (1)
+      Tests  2 passed | 6 skipped (8)
+tests/__screenshots__/frame.browser.case.ts/review-overview-chromium-linux.png: OK
+tests/__screenshots__/frame.browser.case.ts/review-played-patch-chromium-linux.png: OK
+Native Storybook and composeStory: same two story states, hook traces, wrapper order and switch teardowns.
+
+=== post standalone log projection ===
+Chromium 158.0.8127.88
+$ tsc --noEmit
+$ tsc --noEmit -p tsconfig.variants.json
+$ biome check .
+$ vitest run --config vitest.node.config.ts
+ Test Files  4 passed (4)
+      Tests  21 passed (21)
+$ vite build
+$ storybook build --quiet --output-dir dist/storybook
+└  Storybook build completed successfully
+tests/__screenshots__/frame.browser.case.ts/review-overview-chromium-linux.png: OK
+tests/__screenshots__/frame.browser.case.ts/review-played-patch-chromium-linux.png: OK
+$ vitest run --config vitest.config.ts
+ Test Files  1 passed (1)
+      Tests  8 passed (8)
+Independent strict screenshot run 1
+$ vitest run --config vitest.config.ts -t screenshot
+ Test Files  1 passed (1)
+      Tests  2 passed | 6 skipped (8)
+tests/__screenshots__/frame.browser.case.ts/review-overview-chromium-linux.png: OK
+tests/__screenshots__/frame.browser.case.ts/review-played-patch-chromium-linux.png: OK
+Independent strict screenshot run 2
+$ vitest run --config vitest.config.ts -t screenshot
+ Test Files  1 passed (1)
+      Tests  2 passed | 6 skipped (8)
+tests/__screenshots__/frame.browser.case.ts/review-overview-chromium-linux.png: OK
+tests/__screenshots__/frame.browser.case.ts/review-played-patch-chromium-linux.png: OK
+Native Storybook and composeStory: same two story states, hook traces, wrapper order and switch teardowns.
+
+Post-integration root gate: nix develop -c just verify — exit 0, Vasco/doc check ok, root typecheck and Biome passed, 75 tests passed / 0 failed, Host and CLI builds passed, nix build .#default --no-link passed, nix flake check: all checks passed.

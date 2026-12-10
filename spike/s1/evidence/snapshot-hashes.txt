@@ -1,0 +1,2 @@
+4345d7602beb02b0a99f95b6327c7ff9547c076ed13a245cbb61449dd5a20153  tests/__screenshots__/frame.browser.case.ts/review-overview-chromium-linux.png
+37ef5a70606c16134de5b408112c1f26177db038ab6756b65c3d2f3d1aed000d  tests/__screenshots__/frame.browser.case.ts/review-played-patch-chromium-linux.png

@@ -1,0 +1,571 @@
+{
+  "environment": {
+    "chromium": "158.0.8127.88",
+    "path": "/nix/store/p0frqxc6jrlcxnhy0jk4di8hv691fcry-chromium-158.0.8127.88/bin/chromium",
+    "cpu": "Intel(R) Core(TM) Ultra 7 270K Plus",
+    "logicalCpus": 24,
+    "ramGiB": 94,
+    "viewport": [1280, 1300],
+    "headless": true,
+    "launchArgs": [
+      "--force-color-profile=srgb",
+      "--font-render-hinting=none",
+      "--disable-gpu",
+      "--disable-lcd-text",
+      "--disable-font-subpixel-positioning",
+      "--disable-dev-shm-usage",
+      "--disable-background-timer-throttling",
+      "--disable-renderer-backgrounding",
+      "--disable-backgrounding-occluded-windows"
+    ]
+  },
+  "methodology": "Fresh browser context per tier, one warmed Vite dev server; 80-file commit scene, 390x600 iframes, two 1500ms rAF pan samples and three warm replacements under pan. Heap after explicit GC is renderer-wide; PSS sums isolated Chromium process tree; no physical devices or production Host blur.",
+  "tiers": [
+    {
+      "budget": 2,
+      "coldSettleMs": 2527.9,
+      "stablePans": [
+        {
+          "p95Ms": 16.700000000000273,
+          "longFrames": 0,
+          "samples": 91,
+          "maxMs": 16.800000000000182,
+          "degrade": false
+        },
+        {
+          "p95Ms": 16.799999999999272,
+          "longFrames": 0,
+          "samples": 91,
+          "maxMs": 16.800000000000182,
+          "degrade": false
+        }
+      ],
+      "swaps": [
+        {
+          "settleMs": 255.5,
+          "pacing": {
+            "p95Ms": 16.800000000000182,
+            "longFrames": 0,
+            "samples": 91,
+            "maxMs": 16.800000000000182,
+            "degrade": false
+          },
+          "slots": [
+            {
+              "generation": 1,
+              "acquired": 3,
+              "released": 2
+            },
+            {
+              "generation": 1,
+              "acquired": 3,
+              "released": 2
+            }
+          ]
+        },
+        {
+          "settleMs": 376.3,
+          "pacing": {
+            "p95Ms": 16.700000000000728,
+            "longFrames": 1,
+            "samples": 85,
+            "maxMs": 83.29999999999927,
+            "degrade": false
+          },
+          "slots": [
+            {
+              "generation": 1,
+              "acquired": 5,
+              "released": 3
+            },
+            {
+              "generation": 1,
+              "acquired": 5,
+              "released": 3
+            }
+          ]
+        },
+        {
+          "settleMs": 322.9,
+          "pacing": {
+            "p95Ms": 16.799999999999272,
+            "longFrames": 0,
+            "samples": 88,
+            "maxMs": 49.899999999999636,
+            "degrade": false
+          },
+          "slots": [
+            {
+              "generation": 1,
+              "acquired": 7,
+              "released": 5
+            },
+            {
+              "generation": 1,
+              "acquired": 7,
+              "released": 5
+            }
+          ]
+        }
+      ],
+      "evictionSettleMs": 242.8,
+      "thumbnail": {
+        "id": "tile-1",
+        "status": "thumbnail",
+        "hasSnapshot": true
+      },
+      "memory": {
+        "baseline": {
+          "usedJSHeapMiB": 1.3,
+          "totalJSHeapMiB": 2.3,
+          "documents": 1,
+          "nodes": 16,
+          "jsEventListeners": 18,
+          "chromiumProcessPssMiB": 341.2,
+          "chromiumProcesses": 7
+        },
+        "live": {
+          "usedJSHeapMiB": 52.9,
+          "totalJSHeapMiB": 54.9,
+          "documents": 3,
+          "nodes": 1768,
+          "jsEventListeners": 646,
+          "chromiumProcessPssMiB": 535.3,
+          "chromiumProcesses": 7
+        },
+        "afterReuse": {
+          "usedJSHeapMiB": 54.8,
+          "totalJSHeapMiB": 56.4,
+          "documents": 3,
+          "nodes": 1792,
+          "jsEventListeners": 661,
+          "chromiumProcessPssMiB": 544.6,
+          "chromiumProcesses": 7
+        },
+        "afterDispose": {
+          "usedJSHeapMiB": 3.2,
+          "totalJSHeapMiB": 8.3,
+          "documents": 1,
+          "nodes": 40,
+          "jsEventListeners": 31,
+          "chromiumProcessPssMiB": 484.4,
+          "chromiumProcesses": 7
+        }
+      },
+      "finalScopes": [
+        {
+          "acquired": 7,
+          "released": 7
+        },
+        {
+          "acquired": 8,
+          "released": 8
+        }
+      ]
+    },
+    {
+      "budget": 3,
+      "coldSettleMs": 3606.1,
+      "stablePans": [
+        {
+          "p95Ms": 16.700000000000728,
+          "longFrames": 0,
+          "samples": 91,
+          "maxMs": 16.800000000000182,
+          "degrade": false
+        },
+        {
+          "p95Ms": 16.700000000000728,
+          "longFrames": 0,
+          "samples": 91,
+          "maxMs": 16.800000000000182,
+          "degrade": false
+        }
+      ],
+      "swaps": [
+        {
+          "settleMs": 255.2,
+          "pacing": {
+            "p95Ms": 16.700000000000728,
+            "longFrames": 0,
+            "samples": 91,
+            "maxMs": 16.800000000000182,
+            "degrade": false
+          },
+          "slots": [
+            {
+              "generation": 1,
+              "acquired": 3,
+              "released": 2
+            },
+            {
+              "generation": 1,
+              "acquired": 3,
+              "released": 2
+            },
+            {
+              "generation": 1,
+              "acquired": 3,
+              "released": 2
+            }
+          ]
+        },
+        {
+          "settleMs": 406.5,
+          "pacing": {
+            "p95Ms": 16.799999999999272,
+            "longFrames": 2,
+            "samples": 83,
+            "maxMs": 100,
+            "degrade": false
+          },
+          "slots": [
+            {
+              "generation": 1,
+              "acquired": 5,
+              "released": 3
+            },
+            {
+              "generation": 1,
+              "acquired": 5,
+              "released": 3
+            },
+            {
+              "generation": 1,
+              "acquired": 5,
+              "released": 3
+            }
+          ]
+        },
+        {
+          "settleMs": 371.2,
+          "pacing": {
+            "p95Ms": 16.80000000000109,
+            "longFrames": 1,
+            "samples": 85,
+            "maxMs": 83.29999999999927,
+            "degrade": false
+          },
+          "slots": [
+            {
+              "generation": 1,
+              "acquired": 7,
+              "released": 5
+            },
+            {
+              "generation": 1,
+              "acquired": 7,
+              "released": 5
+            },
+            {
+              "generation": 1,
+              "acquired": 7,
+              "released": 5
+            }
+          ]
+        }
+      ],
+      "evictionSettleMs": 246.8,
+      "thumbnail": {
+        "id": "tile-2",
+        "status": "thumbnail",
+        "hasSnapshot": true
+      },
+      "memory": {
+        "baseline": {
+          "usedJSHeapMiB": 1.3,
+          "totalJSHeapMiB": 2.3,
+          "documents": 1,
+          "nodes": 16,
+          "jsEventListeners": 18,
+          "chromiumProcessPssMiB": 342.5,
+          "chromiumProcesses": 7
+        },
+        "live": {
+          "usedJSHeapMiB": 72.3,
+          "totalJSHeapMiB": 73.5,
+          "documents": 4,
+          "nodes": 2644,
+          "jsEventListeners": 960,
+          "chromiumProcessPssMiB": 569.5,
+          "chromiumProcesses": 7
+        },
+        "afterReuse": {
+          "usedJSHeapMiB": 74.6,
+          "totalJSHeapMiB": 76.3,
+          "documents": 4,
+          "nodes": 2680,
+          "jsEventListeners": 976,
+          "chromiumProcessPssMiB": 580,
+          "chromiumProcesses": 7
+        },
+        "afterDispose": {
+          "usedJSHeapMiB": 2.4,
+          "totalJSHeapMiB": 7.6,
+          "documents": 1,
+          "nodes": 16,
+          "jsEventListeners": 31,
+          "chromiumProcessPssMiB": 475,
+          "chromiumProcesses": 7
+        }
+      },
+      "finalScopes": [
+        {
+          "acquired": 7,
+          "released": 7
+        },
+        {
+          "acquired": 7,
+          "released": 7
+        },
+        {
+          "acquired": 8,
+          "released": 8
+        }
+      ]
+    },
+    {
+      "budget": 6,
+      "coldSettleMs": 7402,
+      "stablePans": [
+        {
+          "p95Ms": 16.700000000000728,
+          "longFrames": 0,
+          "samples": 92,
+          "maxMs": 16.80000000000109,
+          "degrade": false
+        },
+        {
+          "p95Ms": 16.700000000000728,
+          "longFrames": 0,
+          "samples": 91,
+          "maxMs": 16.80000000000109,
+          "degrade": false
+        }
+      ],
+      "swaps": [
+        {
+          "settleMs": 309.4,
+          "pacing": {
+            "p95Ms": 16.700000000000728,
+            "longFrames": 0,
+            "samples": 91,
+            "maxMs": 16.80000000000109,
+            "degrade": false
+          },
+          "slots": [
+            {
+              "generation": 1,
+              "acquired": 3,
+              "released": 2
+            },
+            {
+              "generation": 1,
+              "acquired": 3,
+              "released": 2
+            },
+            {
+              "generation": 1,
+              "acquired": 3,
+              "released": 2
+            },
+            {
+              "generation": 1,
+              "acquired": 3,
+              "released": 2
+            },
+            {
+              "generation": 1,
+              "acquired": 3,
+              "released": 2
+            },
+            {
+              "generation": 1,
+              "acquired": 3,
+              "released": 2
+            }
+          ]
+        },
+        {
+          "settleMs": 862.8,
+          "pacing": {
+            "p95Ms": 150,
+            "longFrames": 4,
+            "samples": 57,
+            "maxMs": 200,
+            "degrade": true
+          },
+          "slots": [
+            {
+              "generation": 1,
+              "acquired": 5,
+              "released": 3
+            },
+            {
+              "generation": 1,
+              "acquired": 5,
+              "released": 3
+            },
+            {
+              "generation": 1,
+              "acquired": 5,
+              "released": 3
+            },
+            {
+              "generation": 1,
+              "acquired": 5,
+              "released": 3
+            },
+            {
+              "generation": 1,
+              "acquired": 5,
+              "released": 3
+            },
+            {
+              "generation": 1,
+              "acquired": 5,
+              "released": 3
+            }
+          ]
+        },
+        {
+          "settleMs": 720.4,
+          "pacing": {
+            "p95Ms": 50,
+            "longFrames": 3,
+            "samples": 68,
+            "maxMs": 183.29999999999927,
+            "degrade": true
+          },
+          "slots": [
+            {
+              "generation": 1,
+              "acquired": 7,
+              "released": 5
+            },
+            {
+              "generation": 1,
+              "acquired": 7,
+              "released": 5
+            },
+            {
+              "generation": 1,
+              "acquired": 7,
+              "released": 5
+            },
+            {
+              "generation": 1,
+              "acquired": 7,
+              "released": 5
+            },
+            {
+              "generation": 1,
+              "acquired": 7,
+              "released": 5
+            },
+            {
+              "generation": 1,
+              "acquired": 7,
+              "released": 5
+            }
+          ]
+        }
+      ],
+      "evictionSettleMs": 246.6,
+      "thumbnail": {
+        "id": "tile-5",
+        "status": "thumbnail",
+        "hasSnapshot": true
+      },
+      "memory": {
+        "baseline": {
+          "usedJSHeapMiB": 1.3,
+          "totalJSHeapMiB": 2.3,
+          "documents": 1,
+          "nodes": 16,
+          "jsEventListeners": 18,
+          "chromiumProcessPssMiB": 344.2,
+          "chromiumProcesses": 7
+        },
+        "live": {
+          "usedJSHeapMiB": 130.5,
+          "totalJSHeapMiB": 133.1,
+          "documents": 7,
+          "nodes": 5272,
+          "jsEventListeners": 1902,
+          "chromiumProcessPssMiB": 658.9,
+          "chromiumProcesses": 7
+        },
+        "afterReuse": {
+          "usedJSHeapMiB": 134,
+          "totalJSHeapMiB": 138.2,
+          "documents": 7,
+          "nodes": 5344,
+          "jsEventListeners": 1921,
+          "chromiumProcessPssMiB": 696.8,
+          "chromiumProcesses": 7
+        },
+        "afterDispose": {
+          "usedJSHeapMiB": 2.5,
+          "totalJSHeapMiB": 6.1,
+          "documents": 1,
+          "nodes": 16,
+          "jsEventListeners": 31,
+          "chromiumProcessPssMiB": 508.6,
+          "chromiumProcesses": 7
+        }
+      },
+      "finalScopes": [
+        {
+          "acquired": 7,
+          "released": 7
+        },
+        {
+          "acquired": 7,
+          "released": 7
+        },
+        {
+          "acquired": 7,
+          "released": 7
+        },
+        {
+          "acquired": 7,
+          "released": 7
+        },
+        {
+          "acquired": 7,
+          "released": 7
+        },
+        {
+          "acquired": 8,
+          "released": 8
+        }
+      ]
+    }
+  ],
+  "variantGraph": {
+    "base": 34,
+    "amber": 30,
+    "blue": 30,
+    "patchIds": [
+      "./src/matrix/commit/CommitPatch.view.tsx",
+      "./drafts/commit/amber.variant.tsx?s1variant=amber",
+      "./drafts/commit/blue.variant.tsx?s1variant=blue"
+    ]
+  },
+  "discoveredVariants": ["amber", "blue", "broken", "missing"],
+  "renderedVariants": [
+    {
+      "id": "base",
+      "variant": null
+    },
+    {
+      "id": "amber",
+      "variant": "amber"
+    },
+    {
+      "id": "blue",
+      "variant": "blue"
+    }
+  ]
+}

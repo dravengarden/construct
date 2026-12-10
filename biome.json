@@ -6,6 +6,8 @@
       "!**/node_modules",
       "!**/dist",
       "!host/dist",
+      "!spike/s1/artifacts",
+      "!spike/s1/.vitest",
       "!desktop/src-tauri/target",
       "!desktop/src-tauri/gen",
       "!**/*.md",
