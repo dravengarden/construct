@@ -1,8 +1,10 @@
 # Construct: Effect-based component format and vibe-design canvas
 
 > Status: proposal draft for owner review, revised after the first design
-> review (call-xf079739). Each phase package stamps the formal
-> MODIFIED/REMOVED deltas for the requirements it touches (see Migration).
+> review (call-xf079739) and the completed S1 spike (chg-t5w5eb;
+> [findings](../../../spike/s1/RESULTS.md)). Each implementation phase package
+> stamps the formal MODIFIED/REMOVED deltas for the requirements it touches
+> (see Migration).
 
 ## Context
 
@@ -59,7 +61,7 @@ One noun per concept; skills, CLI, UI and docs use exactly these.
 | **Component** | A real production UI unit. Views are pure: props in, markup out. | Framework source file |
 | **Story** | One named state of one component. | CSF 4 `meta.story()` |
 | **Fixture** | The mocked dependencies a Story or Scene renders against: service implementations plus realistic data (curated samples and seeded Schema-derived generation). A Fixture *is* an Effect Layer, so Fixtures compose with `Layer.merge`/`provideMerge`; failure injection is just another Fixture. Initial values of standalone UI atoms are not services and travel separately as a typed `atoms` seed. Same meaning as in Playwright/pytest. | Layer exported next to the service, `*.fixtures.ts` |
-| **Scene** | A composition of components (screen, panel, flow step) in a specific state under Fixtures, mounted through real Connectors. | CSF 4 story built with `meta.story(scene({...}))` |
+| **Scene** | A composition of components (screen, panel, flow step) in a specific state under Fixtures, mounted through real Connectors. | CSF 4 story built with `meta.story({ ...scene({ fixtureName, fixtures, atoms }), args, render, play })` |
 | **Variant** | An alternative design of a Story or Scene, typically produced in parallel by agents. May change args, Fixtures, or draft component code. | One `*.variant.tsx` per Variant under `drafts/<brief>/`, discovered by glob |
 | **Script** | A typed interaction sequence on a Story or Scene (steps with stable selectors and idle waits). | CSF 4 `play` built from Construct steps |
 | **Canvas** | An infinite design surface document arranging frames for a purpose (a brief, a flow, a component library). | `*.canvas.ts` (statically analyzable subset) plus `*.canvas.layout.json` |
@@ -78,20 +80,37 @@ meaning so official Storybook tooling and agent skills stay applicable.
 |---|---|
 | A. New Construct-only format | Rejected: loses Storybook ecosystem, official agent skills, Vitest addon and model familiarity. |
 | B. Plain CSF 4, conventions only | Rejected: Fixtures, Scenes and Scripts would be untyped parameters; drift returns. |
-| **C. CSF 4 + typed Construct addon annotations + separate Canvas documents** | **Chosen.** CSF 4 addon type extension, `preview.type` and `.extend` cover per-story needs; layout of many frames is a different concern and lives in `*.canvas.ts`, which references stories by static named imports (rename-safe, compile-checked) and Variants by glob (see Canvas documents). |
+| **C. CSF 4 + typed Construct addon annotations + separate Canvas documents** | **Chosen.** Standard CSF 4 typed annotations, `preview.type`, loader closures and `.extend()` cover per-story needs; layout of many frames is a different concern and lives in `*.canvas.ts`, which references stories by static named imports (rename-safe, compile-checked) and Variants by glob (see Canvas documents). |
 
 **CSF 4 integration.** The Construct renderer runs stories through
-Storybook's portable-stories API (`composeStory`, as the Vitest addon does),
-so preview/meta/story annotations, `args`, `globals`, `loaders`,
+Storybook's actual portable-stories API (`composeStory`, as the Vitest addon
+does), unwrapping the factory's `.input` and `.meta.input` without
+installing the composed preview annotations twice. A conformance suite
+renders the same stories in Storybook and Construct and compares the
+preview/meta/story/extend annotations, `args`, `globals`, `loaders`,
 `beforeAll`/`beforeEach`/`afterEach` and their teardowns, `decorators` and
-`play` behave exactly as in Storybook; a conformance suite renders the same
-stories in both and compares results. Fixtures live in a typed, non-serialized
-`construct` annotation (never in `parameters`, which Storybook merges and
-serializes); only serializable fixture names appear in `parameters` for
-tooling. Fixtures compose preview -> meta -> story -> `.extend()` -> Frame
-override with `Layer.provideMerge`, later levels winning. One Construct
-decorator creates the Frame runtime and `RegistryProvider` in both Storybook
-and Construct, so there is one execution path and never a double wrap.
+`play`. One preview lifecycle hook owns the Frame's Registry and runtime;
+its single decorator binds the existing Registry through the framework's
+context provider (React's `RegistryContext.Provider`) in both consumers,
+so there is one execution path and never a double wrap.
+Call and release `beforeAll` per document, and expose an awaited teardown
+that runs upstream cleanups. Pin and conformance-test any temporary portable
+cleanup adapter (S1's empty-story `load()` drain) or require a supported
+upstream disposal API. Do not claim in-place `update(args)` parity until
+tested against a supported portable update path; remount/reset is an
+explicit fallback.
+
+The Construct addon uses standard typed CSF 4 annotations and per-level
+non-serialized loader closures (symbol-keyed loaded data), not an arbitrary
+new CSF 4 top-level field or a Layer in `parameters`, which Storybook merges
+and serializes. Only serializable fixture names appear in `parameters` for
+tooling; Layers and standalone atom seeds travel in the loader payloads.
+Compose the payloads in preview -> meta -> story -> `.extend()` -> Frame
+override order. `Layer.provideMerge(later, earlier)` makes later levels win
+in the visible service Context, not by eliminating earlier acquisitions.
+For scoped/resourceful replacements, prefer selecting/composing the final
+provider before acquisition; P1 must reject or explicitly account for
+overlapping resourceful providers.
 
 ### State and effects in the UI
 
@@ -126,16 +145,24 @@ checker (which also covers future `.vue`/`.svelte` files):
   side-effect globals (`fetch`, `WebSocket`, `EventSource`, `localStorage`)
   are forbidden in Views.
 
-**Runtime binding.** An app has exactly one root `AtomRuntime` (`AppRuntime`)
-whose layer is read from a layer atom with no default; Models build every
-effectful atom on it and never bind a Layer themselves. The app entry seeds
-the layer atom with the Live layer; each Frame creates its own `Registry`
-seeded with the Frame's composed Fixture layer and `atoms` seed. Each Frame
-therefore owns one `ManagedRuntime` and `Scope` shared by all its Models
-(one in-memory store/bus per Frame), and a service missing from the Fixture
-fails with a typed error naming the service. Closing the Frame closes the
-Scope and interrupts its fibers. S1 proves this on the `effect/reactivity`
-API before P1 fixes it.
+**Runtime binding.** An app defines exactly one root `AtomRuntime`
+(`AppRuntime`, a registry-scoped Context-building atom, not a
+`ManagedRuntime`) whose layer is read from a layer atom with no default.
+Models build every effectful atom on it and never bind a Layer themselves;
+there is no separate runtime per Model. The app entry explicitly seeds the
+layer atom with the Live layer; each Frame seeds one Registry with its
+composed Fixture Layer in the layer atom and standalone `atoms` values. All Models see one
+winning service instance per tag in the resulting Context; effects/streams
+have their own evaluation lifetimes. The Frame explicitly owns the
+acquisition Scope, binds its Registry through the framework's context
+provider, cancels/awaits tracked evaluations and interrupts any interruptible
+layer construction, then awaits `Scope.close` on disposal. The Host/pool
+must await an explicit dispose acknowledgement before reassignment/removal.
+`R` remains checked at Model/Layer boundaries; where rendering erases `R`,
+convert the named `ServiceNotFoundError` defect into a tagged
+`MissingService` render failure. No default Live layer or silent fallback.
+Pin the Effect 4.2 minor tested by S1 (4.2.1) and gate upgrades on the
+disposal and service-error conformance tests.
 
 A Scene renders real Connectors against Fixtures, so a composed screen in
 the canvas is the production composition, not a redraw.
@@ -145,15 +172,30 @@ the canvas is the production composition, not a redraw.
 | Option | Verdict |
 |---|---|
 | Keep rendering only published Storybook builds | Rejected: no per-frame Fixtures, slow parallel iteration, cannot host many live components in one surface. |
-| **Construct renderer on Vite, consuming CSF 4 files directly; Storybook remains a compatible second consumer** | **Chosen** (owner decision); S1 validates the mounting details. Every live Frame is its own same-origin iframe served by the adopter's Vite renderer; the Host document never mounts adopter code. |
+| **Construct renderer on Vite, consuming CSF 4 files directly; Storybook remains a compatible second consumer** | **Chosen** (owner decision); S1 supports this mounting direction with the lifetime and admission constraints below. Every live Frame is its own same-origin iframe served by the adopter's Vite renderer; the Host document never mounts adopter code. |
 
 Mounting light frames in a shared document was considered and rejected:
 clock, timers, `Math.random`, `Intl`, `matchMedia`, focus, `document.head`
 styles and `body` portals are document-global, so sibling frames could not
 have their own theme, viewport, clock or Script state, a crashing draft could
 take down the Host, and non-React adopters could not mount into the React
-Host. Cost is managed with a pool of reusable iframes and static thumbnails
-for frames outside the live-frame budget (req-5bc00f); S1 measures the pool.
+Host. Cost is managed with a pool of reusable iframe elements and static
+thumbnails for frames outside the live-frame budget (req-5bc00f). Keep
+6/3/2 (desktop/tablet/phone) as provisional upper bounds, gated by measured
+device performance and memory. Retain static thumbnails until a new Frame is ready; prewarm/reserve
+a bounded pool and stagger new-document admission and expensive swaps off
+the active pan path (a bounded admission queue alone is not a substitute
+for deferring heavy work during gestures). S1 found steady six-frame pans
+viable on Hawk but unrestricted concurrent heavy swaps during a pan no-go
+under the existing adaptive threshold. Reuse an interactive document only
+for the same graph with verified cleanup/reset; navigate a new document when
+the graph changes, in capture mode, or when adopter document-global state
+cannot be reset. Wait for disposal or mark the slot failed before
+reassignment. P2 acceptance measures cold/settle latency, sustained-pan p95
+and >50ms frame intervals, heap/memory and repeated eviction on target
+desktop/tablet/phone with the real Host (including physical iOS/WKWebView),
+and retains/adapts the existing degradation mechanism. Target-device
+admission evidence is still required; S1 did not measure physical devices.
 
 ### Runtime topology and security
 
@@ -180,15 +222,16 @@ for frames outside the live-frame budget (req-5bc00f); S1 measures the pool.
 |---|---|
 | Plain CSF 4 story with a `scene` tag | Rejected: nothing enforces Fixtures or Connector mounting; a typo in the tag silently downgrades a Scene. |
 | Separate `scene()` story factory beside `meta.story()` | Rejected: a second export shape that Storybook, its indexer, codemods and official skills do not understand. |
-| **`scene()` annotation builder inside `meta.story()`** | **Chosen.** `meta.story(scene({ fixtures, atoms?, render }))` stays valid CSF 4 for every consumer, while `scene()` adds the `scene` tag and makes `fixtures` type-required. |
+| **`scene()` annotation builder spread into literal `meta.story({...})`** | **Chosen.** `meta.story({ ...scene({ fixtureName, fixtures, atoms }), args, render, play })` stays valid CSF 4 for every consumer, while `scene()` adds the `scene` tag and makes `fixtures` type-required. |
 
 Limits stated honestly: framework component types erase `R`, so TypeScript
 cannot prove that `fixtures` covers every service the Connectors inside
-`render` reach; that case fails loudly at render (Invariant 3). Connector-only
-mounting in Scene `render` is enforced by lint, not types. S1 checks that
-`args` and `play` stay contextually typed from `meta` through `scene()`; if
-not, `scene()` becomes a typed `construct` annotation on the plain
-`meta.story({...})` object instead of a wrapper.
+`render` reach; that case fails loudly at render (Invariant 3). Standalone
+`atoms` seeds remain optional. Lint requires the helper for Scenes and
+Connector-only mounting in Scene `render`.
+S1 found that the generic wrapper loses native contextual typing; spreading
+the typed annotation into the literal story preserves `args` and `play`
+contextual typing from `meta`.
 
 ### Visual verification
 
@@ -206,14 +249,18 @@ Core (canvas DSL, Fixture/Script core and deterministic render environment, inde
 capture, Host) is framework-agnostic. Each framework ships a small adapter
 plus its Atom binding and CSF 4 renderer. The adapter returns a frame handle:
 `mount(story, element, frame) -> { update(args), unmount() }`, where `frame`
-owns the Registry, runtime and Scope; `unmount` closes the Scope. React ships
-first; Vue 3, Svelte 5 and SolidJS follow (Solid CSF 4 support is ours to
-provide).
+owns the Registry, runtime Context and acquisition Scope. Until P1 verifies
+a supported in-place portable update path, `update(args)` explicitly
+remounts/resets; `unmount` awaits tracked cleanup and Scope closure. React
+ships first; Vue 3, Svelte 5 and SolidJS follow (Solid CSF 4 support is ours
+to provide). S1 proves the React path only; cross-framework proof remains
+outstanding.
 
 The Host talks to each frame iframe over `BRIDGE_PROTOCOL` 2 (req-5bc002
 successor): `updateArgs`, `setFixture`, `setLatency`, `injectFailure`,
 `runScript`/`stepScript`/`resetScript`, `awaitIdle`, `freeze`, structured
-render and Effect `Cause` error events, and `dispose`.
+render and Effect `Cause` error events, and `dispose` with an explicit
+awaited acknowledgement.
 
 ## Decision & Invariants
 
@@ -247,24 +294,35 @@ render and Effect `Cause` error events, and `dispose`.
 
 - **Modes.** Canvas mode (interactive) starts every Frame at a fixed epoch
   `T0` with real timers, so latency presets and debounces behave naturally.
-  Capture mode (Snapshots, tests, external capture) runs on a virtual clock:
-  `Date`, `performance.now`, timers and `requestAnimationFrame` advance only
-  when `awaitIdle` steps time, and the Frame's Effect `Clock` reads the same
-  clock. Microtasks and `MessageChannel` are never faked, so React's
-  scheduler keeps running; S1 is a go/no-go for React 19 under this clock.
-- **`awaitIdle`** resolves when the Frame has no in-flight one-shot fibers,
-  no pending atom evaluations, drained microtasks, `document.fonts.ready`,
-  decoded images and no running animations. Long-lived streams and
-  subscriptions are marked persistent (a Construct atom/fiber annotation)
-  and do not block idle. Timeout raises a typed error listing busy fibers.
+  Capture mode (Snapshots, tests, external capture) installs its clock before
+  the adopter graph mounts and uses a fresh document at Frame assignment.
+  Browser wall/monotonic time (`Date`, `performance.now`), timers,
+  `requestAnimationFrame` and the Frame's Effect `Clock` use the same
+  virtual source and advance only in the bounded `awaitIdle` driver. Leave
+  the real task scheduler, microtasks and `MessageChannel` available. P1 must seed
+  the deterministic environment before time-dependent loaders in both
+  consumers.
+- **`awaitIdle`** is a bounded observed quiescence barrier. All one-shot
+  app effects must be registered through the tracked Model/Service boundary;
+  persistent streams/subscriptions use an explicit atom/fiber annotation and
+  do not block idle. Idle includes tracked fibers, pending observed atom
+  nodes, real task/commit quiescence, `document.fonts.ready`, image decode
+  (typed asset failure on rejection) and settled animations; timeout raises
+  a typed error reporting busy labels. Untracked async resources or
+  unsupported animation opt-ins are defects requiring adapters, not promises
+  of generic introspection.
 - **Animation**: CSS animations and transitions jump to their end state in
-  capture mode; Stories may opt a specific animation back in.
+  capture mode; Stories may opt a specific animation back in under the
+  supported animation policy.
 - **Randomness**: no global seed. Each Fixture and generated entity derives
   its seed from Story id, Fixture name and entity path, so reordering or
   merging Fixtures does not change data.
-- **Environment**: bundled web fonts only; pinned Nix Chromium with fixed
-  rendering flags on Hawk is the canonical baseline. Runs elsewhere report
-  diffs but never update baselines.
+- **Environment**: the canonical baseline on Hawk pins Nix Chromium,
+  rendering flags (S1's software raster, no LCD text/subpixel positioning),
+  DPR, locale/timezone and bundled web fonts only. A strict pixel gate with
+  immutable baselines is required across fresh runs (zero mismatched pixels,
+  including antialiasing). Runs elsewhere report diffs but never update
+  baselines.
 
 ## Canvas tool
 
@@ -275,22 +333,31 @@ resilient rendering) is kept. Extensions:
 - **Canvas documents**: open any `*.canvas.ts`; Sections and Frames come
   from code, positions from `*.canvas.layout.json` written by dragging (code
   stays semantic, diffs stay clean). Canvases use a statically analyzable
-  subset (one top-level `canvas()` call, literal structure, Story references
-  as named imports, Variant globs as string literals), so the compiled CLI
-  and service index them from the AST, as Storybook indexes CSF, without
-  executing adopter code. Only the Vite renderer evaluates them.
+  subset (one default-exported top-level `canvas()` call, literal structure,
+  Story references as named imports, Variant globs as string literals), so
+  the compiled CLI and service index them from the AST, as Storybook indexes
+  CSF, without resolving story modules or executing adopter code. Only the
+  Vite renderer evaluates them.
+  P1/P2 define the closed AST grammar explicitly, keep layout sidecars
+  separate, and add safe path resolution at the consuming CLI boundary.
 - **Variant comparison**: `variants(StoryRef, "./drafts/<brief>/*.variant.tsx")`
-  discovers Variant files through `import.meta.glob`, each compiled and
-  rendered in isolation: a missing, failing or still-building Variant is a
-  status tile, never a broken canvas. A Variant that redesigns a nested View
-  declares module overrides (original module -> draft module); the renderer
-  applies them only inside that Variant's frame, so the real Connectors and
-  ancestors stay untouched. Variants sit side by side with synchronized
+  discovers Variant files through literal `import.meta.glob` imports
+  generated from indexed Canvas globs, not a runtime glob string. Each is
+  compiled and rendered in isolation: a missing, failing or still-building
+  Variant is a local status tile, never a broken canvas. A Variant that
+  redesigns a nested View declares module overrides (original module -> draft
+  module); the renderer applies them only inside that Variant's Frame, so the
+  real Connectors and ancestors stay untouched. Preserve per-Variant graph
+  identity in Vite cache keys (iframe identity alone is insufficient; no
+  process-wide resolver aliases), reload/reset on graph changes, and
+  invalidate affected scoped graphs on draft edits/removal. Variants sit side by side with synchronized
   Fixtures, device and scroll. `construct promote <variant>` moves the chosen
   draft modules over the originals and deletes the brief's other drafts.
   `drafts/` is excluded from production builds and the default type-check;
   `construct check` type-checks each Variant on its own, and lint forbids
-  production imports from `drafts/`.
+  production imports from `drafts/`. S1 verified static nested-View
+  overrides; general multi-module descriptors, HMR/watch invalidation and
+  promotion are untested and remain P2 work.
 - **Fixture switcher**: Story Bar gains Fixture selection, latency and
   empty/huge data presets, and failure injection. TypeScript erases `E`, so
   injectable failures are a named `failures` map of Layers exported with the
@@ -324,15 +391,16 @@ type-checked and rendered in CI so guidance cannot rot.
 
 ## Migration / Compatibility
 
-Phases (each its own change package after this one is approved):
+Phases (remaining phases each have their own change package after this one
+is approved):
 
 | Phase | Outcome |
 |---|---|
 | P0 rename | Done in chg-zft5nw and live on Hawk: repository, package, CLI, Nix module and service, state-dir migration, socket, route with legacy-host redirects, desktop identity and skill renamed, behaviour unchanged. |
-| S1 spike | 2–3 Matrix components (pure view, async data, full screen) in the new style. Go/no-go: (a) one `AppRuntime` with per-Frame layer seeding works on `effect/reactivity`; (b) CSF 4 lifecycle parity via portable stories, `args`/`play` typing through `scene()`; (c) pooled iframe frame cost within the live-frame budget; (d) React 19 under the capture-mode virtual clock with stable Snapshots; (e) AST indexing of `*.canvas.ts`; (f) per-Variant module overrides. |
-| P1 format | Construct annotations, Fixture/Script core, deterministic runtime, indexer, React adapter, bridge protocol 2, device catalogue, lint/import-graph rules; `knowledge/` skeleton with link gate and `construct-author` skill. |
-| P2 canvas | `construct dev` and its registration/routing, canvas documents and layout sidecar, Variant discovery and `promote`, Fixture switcher, flows, Script playback; `construct-design` skill. |
-| P3 verification | Snapshots via Vitest browser mode, interaction tests, visual diff, capture mode; `construct-test` skill. |
+| S1 spike | Done in chg-t5w5eb: three Matrix components (pure view, async data, full screen) in the new style. (a) AppRuntime/Scope, (b) CSF 4 lifecycle/typing, (c) iframe pool cost and (d) React 19/clock/Snapshots: go-with-changes, incorporated above. (e) AST indexing and (f) per-Variant module overrides: go. See [S1 findings](../../../spike/s1/RESULTS.md). |
+| P1 format | Construct annotations, Fixture/Script core, deterministic runtime (general tracking discipline, CSS animation opt-in policy, locale/viewport/theme controls), closed AST grammar and indexer, React adapter and portable teardown/update conformance, bridge protocol 2, device catalogue, lint/import-graph rules; `knowledge/` skeleton with link gate and `construct-author` skill. |
+| P2 canvas | `construct dev` and its registration/routing/service integration, canvas documents, safe CLI path resolution and layout sidecar writes, Variant discovery (generated literal globs, scoped graph invalidation) and `promote`, Fixture switcher, flows, Script playback, target-device admission evidence with the real Host; `construct-design` skill. |
+| P3 verification | Snapshots via Vitest browser mode, canonical CI/browser acceptance, interaction tests, visual diff, capture mode; `construct-test` skill. |
 | P4 Matrix | Migrate Matrix UI to the style and format; retire its ad hoc Storybook mocks; `construct-adopt` skill. |
 | Later | Vue 3, Svelte 5, SolidJS adapters. |
 
@@ -365,29 +433,41 @@ desktop identity in req-5bc004 and the brand name in req-5bc00j.
 ### Resolved decisions
 
 1. Renderer: own Vite-based renderer (owner decision).
-2. Scene: `scene()` annotation builder inside `meta.story()`.
+2. Scene: `scene()` annotation builder spread into literal `meta.story({...})`
+   (the S1-validated fallback; no separate story factory).
 3. Rename first, as P0 (owner decision).
 4. Visual verification: Vitest browser mode on the Construct renderer.
 5. Vocabulary approved by the owner.
 
-### Decisions from design review (pending owner confirmation)
+### Decisions from design review (S1 validation, pending proposal approval)
 
-6. Every live Frame is an iframe; no shared-document frames.
+6. Every live Frame is an iframe; no shared-document frames. Confirmed by
+   S1 (c), (d), (f), with the pool/admission constraints above and P2
+   target-device evidence still required.
 7. Adopter code runs only in a per-worktree `construct dev` as the owning
-   user, never in the hardened service.
+   user, never in the hardened service. S1 respected this process topology
+   but did not test route/socket registration or service integration;
+   validation is deferred to P2.
 8. Layout sidecars are committed and written only by the serving dev server.
+   S1 indexed static semantic documents but did not test sidecar writes or
+   drag persistence; validation is deferred to P2.
 9. One `AppRuntime` per app with per-Frame layer seeding; Models never bind
-   Layers.
+   Layers. Confirmed by S1 (a) with the Context/acquisition and evaluation
+   lifetime clarifications above.
 
 ## Delta
 
 ### ADDED req-cx0001: Construct vocabulary and format
 
 Construct uses the vocabulary in this change. Stories, Scenes and Scripts
-are CSF 4 with typed Construct annotations and run through Storybook's
-portable-stories lifecycle; Canvases are statically analyzable `*.canvas.ts`
-documents that reference Stories by named import and Variants by glob. No
-parallel story format is introduced.
+are CSF 4 with standard typed Construct annotations and non-serialized
+Fixture loader closures. Scenes use the literal `meta.story({...})` form
+with the type-required Fixture helper, enforced by lint along with
+Connector-only mounts; the portable-stories lifecycle runs with one Frame
+lifecycle hook and decorator, per-document `beforeAll` and
+awaited upstream teardown. Canvases are statically analyzable `*.canvas.ts`
+documents that reference Stories by named import and Variants by literal
+glob. No parallel story format is introduced.
 - Verified-by: manual:proposal review of chg-r4vyjb
 
 ### ADDED req-cx0002: Pure views and Effect services
@@ -402,11 +482,17 @@ import-graph check.
 ### ADDED req-cx0003: Fixtures and deterministic rendering
 
 Fixtures are Effect Layers supplying services and data; initial atom values
-are a separate typed seed. Each Frame owns one isolated runtime and Scope.
-Every render follows the deterministic runtime contract (modes, virtual
-clock, `awaitIdle`, animation, derived seeds, canonical environment).
-Unprovided services fail at compile time where `R` is visible, otherwise
-with a typed render error; silent fallback responses are forbidden.
+are a separate typed seed. One root `AppRuntime` builds a Context per Frame
+Registry, with one winning service instance per tag, an explicitly owned
+acquisition Scope and distinct evaluation lifetimes. Dispose interrupts and
+awaits tracked work and Scope closure; the Host/pool awaits its acknowledgement.
+Overlapping resourceful providers are rejected or explicitly accounted for,
+not assumed to disappear under composition. Every render follows the
+deterministic runtime contract (fresh capture documents, virtual clock,
+tracked `awaitIdle`, animation, derived seeds, canonical environment).
+Unprovided services fail at compile time where `R` is visible; otherwise the
+named `ServiceNotFoundError` defect becomes a tagged `MissingService` render
+failure. No default Live layer or silent fallback.
 - Verified-by: manual:proposal review of chg-r4vyjb
 
 ### ADDED req-cx0004: Zero-drift canvas
@@ -419,8 +505,10 @@ the rest. Feedback and selection stay in agent chat.
 ### ADDED req-cx0005: One state, many uses
 
 The same Story, Scene and Script feed canvas rendering, interaction tests,
-visual Snapshots and the external capture control API. Construct does not
-encode video.
+visual Snapshots and the external capture control API through the portable
+lifecycle. In-place arg updates require tested parity; remount/reset is
+an explicit fallback. Snapshots use the strict immutable pixel gate across
+fresh runs on the canonical environment. Construct does not encode video.
 - Verified-by: manual:proposal review of chg-r4vyjb
 
 ### ADDED req-cx0006: Framework-agnostic core
@@ -440,6 +528,14 @@ examples are type-checked and rendered in CI.
 ### ADDED req-cx0008: Runtime isolation and topology
 
 Every live Frame is an isolated iframe; the Host never mounts adopter code.
+The bounded pool reuses iframe elements, reuses interactive documents only
+for the same graph with verified cleanup/reset, and navigates fresh
+documents for graph changes, capture or unresettable global state. Await
+disposal or mark the slot failed before reassignment; retain thumbnails
+until ready and defer heavy admission/swaps off the active pan path. The
+6/3/2 upper bounds are provisional pending target-device performance and
+memory evidence under the Renderer P2 acceptance criteria with the real
+Host; retain/adapt the degradation mechanism.
 Adopter code runs only in a per-worktree dev server owned by the user and
 registered over the agent socket; the hardened service never executes it
 or writes worktrees. Layout sidecars are written only by the serving dev
