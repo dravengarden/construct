@@ -25,4 +25,12 @@ export default defineSpecChange({
     at: '2026-12-11T03:22:42.003Z',
     by: 'owner (approval relayed by planner for doc-af3146n9)',
   },
+  amendments: [
+    {
+      reason:
+        'Owner selected admission-only expiry semantics (option A) after the verified T1b counterexample: preserve one-use grants and fenced lock handoff without a hard filesystem completion deadline.',
+      at: '2026-12-11T03:53:19.349Z',
+      priorDigest: 'sha256:637c6a3937b46b717be5f3502d91ed8d6f145045906bc8aec24697867c8faed8',
+    },
+  ],
 });
