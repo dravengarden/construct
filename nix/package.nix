@@ -10,6 +10,7 @@
   nodejs_24,
   cacert,
   makeWrapper,
+  chromium,
   src,
 }:
 let
@@ -137,6 +138,9 @@ stdenvNoCC.mkDerivation {
   installPhase = ''
     mkdir -p $out/bin $out/share/construct
     cp dist/construct $out/bin/construct
+    # Promotion preflight has its own owner-private locked browser. It
+    # never borrows the service's production CDP endpoint.
+    wrapProgram "$out/bin/construct" --set-default CONSTRUCT_CHROMIUM "${chromium}/bin/chromium"
     # P0 compatibility only; stdout and exit status still belong to Construct.
     makeWrapper "$out/bin/construct" "$out/bin/storybook-canvas" \
       --run 'echo "storybook-canvas is deprecated; use construct instead." >&2'

@@ -21,3 +21,4 @@ export CONSTRUCT_CHROMIUM="$chromium/bin/chromium"
 just build-host
 bun tests/canvas-p2/run-verifier.ts
 bun tests/canvas-p2/run-variants.ts
+bun tests/canvas-p2/run-promotion.ts

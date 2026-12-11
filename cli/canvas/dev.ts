@@ -28,6 +28,7 @@ import {
   startOwnerControl,
 } from './control';
 import { DevIndexStore } from './dev-index';
+import { formatDirectory } from './format-root';
 import { LayoutWriter, type LayoutWriterHooks, type LeaseWindow } from './layout';
 import { WorktreeMutationLock } from './lock';
 import { graphScope } from './scoped-graph';
@@ -61,36 +62,6 @@ function currentFence(lease: DevLease) {
 function credential(lease: DevLease) {
   return { sessionId: lease.sessionId, incarnation: lease.incarnation, lease: lease.lease };
 }
-function formatDirectory(explicit?: string) {
-  const executable = path.dirname(process.execPath);
-  const candidates = explicit
-    ? [explicit]
-    : [
-        path.resolve(import.meta.dir, '../../packages'),
-        path.resolve(executable, '../packages'),
-        path.resolve(executable, '../share/construct/packages'),
-      ];
-  for (const candidate of candidates) {
-    const root = path.resolve(candidate);
-    if (
-      fs.existsSync(path.join(root, 'scripts/dev-vite.ts')) &&
-      fs.existsSync(path.join(root, 'node_modules/vite/package.json'))
-    ) {
-      const pinned = JSON.parse(fs.readFileSync(path.join(root, 'node_modules/vite/package.json'), 'utf8')) as {
-        version?: string;
-      };
-      if (pinned.version !== '8.4.2')
-        throw new CanvasInputError('DevDependency', root, 'Pinned Vite 8.4.2 required', true);
-      return root;
-    }
-  }
-  throw new CanvasInputError(
-    'DevDependency',
-    '.',
-    'Pinned format workspace is not installed; no automatic dependency installation',
-    true,
-  );
-}
 export async function startOwnerDev(cwd: string, adapters: OwnerDevAdapters): Promise<OwnerDev> {
   if (
     !httpsOriginSchema.safeParse(adapters.hostOrigin).success &&
@@ -108,6 +79,7 @@ export async function startOwnerDev(cwd: string, adapters: OwnerDevAdapters): Pr
   let descriptor: ControlDescriptor | undefined;
   let control: Awaited<ReturnType<typeof startOwnerControl>> | undefined;
   let heartbeat: ReturnType<typeof setInterval> | undefined;
+  let refreshTimer: ReturnType<typeof setTimeout> | undefined;
   let renewing = false,
     stopping = false,
     startupReady = false;
@@ -186,11 +158,23 @@ export async function startOwnerDev(cwd: string, adapters: OwnerDevAdapters): Pr
     },
     adapters.writerHooks,
   );
-  function write(mutation: unknown) {
+  async function refreshIndex() {
+    const result = await lock.indexSnapshot(() => indexes.scan());
+    if (result.acquired) return result.value;
+    return indexes.snapshot();
+  }
+  function changed() {
+    if (stopping || refreshTimer !== undefined) return;
+    refreshTimer = setTimeout(() => {
+      refreshTimer = undefined;
+      if (!stopping) void refreshIndex().catch(() => undefined);
+    }, 50);
+  }
+  async function write(mutation: unknown) {
     const accepted = decodeLayoutMutation(mutation);
     if (!accepted || !active()?.value.writeReady)
       throw new CanvasInputError('StaleLease', tree.root, 'No current registered writer or invalid mutation', true);
-    const canvas = indexes.scan().canvases.find((c) => c.id === accepted.canvasId);
+    const canvas = (await refreshIndex())?.canvases.find((c) => c.id === accepted.canvasId);
     if (canvas?.status !== 'static-only')
       throw new CanvasInputError('InvalidCanvas', tree.root, 'Canvas not currently indexed', true);
     const operation = writer.write(canvas.path, accepted);
@@ -248,7 +232,9 @@ export async function startOwnerDev(cwd: string, adapters: OwnerDevAdapters): Pr
     if (!current || !route || !sameRoute(await adapters.routes.read(route.origin), route)) return;
     const request = await decodeFrameUrl(url);
     if (!request || !active() || request.address.sessionId !== current.value.sessionId) return;
-    const canvas = indexes.scan().canvases.find((c) => c.id === request.address.canvasId);
+    const snapshot = await lock.indexSnapshot(() => indexes.scan());
+    if (!snapshot.acquired) return;
+    const canvas = snapshot.value.canvases.find((c) => c.id === request.address.canvasId);
     const member = canvas?.members.find((m) => m.id === request.address.memberId);
     if (
       canvas?.status !== 'static-only' ||
@@ -286,6 +272,7 @@ export async function startOwnerDev(cwd: string, adapters: OwnerDevAdapters): Pr
     if (shutdown) return shutdown;
     stopping = true;
     if (heartbeat) clearInterval(heartbeat);
+    if (refreshTimer !== undefined) clearTimeout(refreshTimer);
     const retiring = lease;
     lease = undefined;
     shutdown = (async () => {
@@ -338,7 +325,8 @@ export async function startOwnerDev(cwd: string, adapters: OwnerDevAdapters): Pr
   }
   try {
     // Initial static index is bounded before a listener or route is acquired.
-    indexes.scan();
+    const initialIndex = await lock.indexSnapshot(() => indexes.scan(), true);
+    if (!initialIndex.acquired) throw new Error('Complete initial publication unavailable');
     const formatRoot = formatDirectory(adapters.formatRoot);
     const module = (await import(pathToFileURL(path.join(formatRoot, 'scripts/dev-vite.ts')).href)) as {
       startDevVite: typeof startDevVite;
@@ -349,11 +337,11 @@ export async function startOwnerDev(cwd: string, adapters: OwnerDevAdapters): Pr
       cacheDir,
       hostOrigin: adapters.hostOrigin,
       identity: () => ({ protocol: 2, ownerUid: tree.ownerUid, incarnation, endpoint: vite?.endpoint }),
-      index: () => indexes.scan(),
+      index: refreshIndex,
       frame,
       layout,
       graph: (scope) => indexes.graph(scope),
-      changed: () => indexes.changed(),
+      changed,
     });
     const endpoint = vite.endpoint;
     const claim: RouteClaim = {

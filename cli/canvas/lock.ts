@@ -6,6 +6,7 @@ import path from 'node:path';
 import { z } from 'zod';
 import { wireGeneration, wireKey } from '../../packages/construct-core/src/wire';
 import { CanvasInputError, hashData, type WorktreeIdentity } from '../../shared/canvasPaths';
+import { recoverPromotion } from './promotion-journal';
 import { DirectoryHandle, ownerUid, sourceText } from './worktree';
 
 const fenceSchema = z.strictObject({ sessionId: wireKey, incarnation: wireKey, writeFence: wireGeneration });
@@ -104,11 +105,15 @@ export class WorktreeMutationLock {
     this.root = path.resolve(this.root);
     this.key = hashData([tree.ownerUid, tree.root]).slice(7);
   }
-  async withLock<T>(operation: (held: LockedWorktree) => T | Promise<T>, timeoutMs = 30000): Promise<T> {
+  private async namedLock<T>(
+    suffix: string,
+    operation: (state: DirectoryHandle) => T | Promise<T>,
+    timeoutMs: number,
+  ): Promise<T> {
     const state = privateDirectory(this.root, this.tree.ownerUid);
     let fd: number | undefined;
     try {
-      const file = state.child(`${this.key}.lock`);
+      const file = state.child(`${this.key}${suffix}`);
       fd = fs.openSync(
         file,
         fs.constants.O_CREAT | fs.constants.O_RDWR | fs.constants.O_NOFOLLOW | fs.constants.O_NONBLOCK,
@@ -127,11 +132,53 @@ export class WorktreeMutationLock {
       if (current.ino !== stat.ino || current.dev !== stat.dev)
         throw new CanvasInputError('LockUnavailable', file, 'Mutation lock inode changed', true);
       state.assertAttached();
-      return await operation(new LockedWorktree(state, this.key));
+      return await operation(state);
     } finally {
       // Closing the descriptor (including process death) releases flock.
       if (fd !== undefined) fs.closeSync(fd);
       state.close();
+    }
+  }
+  async withLock<T>(operation: (held: LockedWorktree) => T | Promise<T>, timeoutMs = 30000): Promise<T> {
+    return this.namedLock(
+      '.lock',
+      async (state) => {
+        await this.publication(() => recoverPromotion(this.tree, state, this.key), timeoutMs);
+        return operation(new LockedWorktree(state, this.key));
+      },
+      timeoutMs,
+    );
+  }
+  // Mutations always use .lock. A second kernel gate makes source publication
+  // observe the entire promotion transaction without deadlocking layout's
+  // registry grant RPC (the registry reads the index while .lock is held).
+  publication<T>(operation: () => T | Promise<T>, timeoutMs = 30000): Promise<T> {
+    return this.namedLock('.index.lock', operation, timeoutMs);
+  }
+  async indexSnapshot<T>(
+    operation: () => T,
+    wait = false,
+  ): Promise<{ acquired: true; value: T } | { acquired: false }> {
+    const timeout = wait ? 30000 : 0;
+    try {
+      for (let attempt = 0; attempt < 2; attempt++) {
+        const result = await this.namedLock(
+          '.index.lock',
+          (state) => {
+            if (state.entries().some((e) => e.name === `${this.key}.promotion`)) return { recover: true as const };
+            return { recover: false as const, value: operation() };
+          },
+          timeout,
+        );
+        if (!result.recover) return { acquired: true, value: result.value };
+        // A crashed transaction released its kernel locks but retained
+        // the durable journal. Never scan until recovery under both locks.
+        await this.withLock(() => undefined, timeout);
+      }
+      return { acquired: false };
+    } catch (error) {
+      if (!wait && error instanceof CanvasInputError && error.code === 'LockTimeout') return { acquired: false };
+      throw error;
     }
   }
   async installFence(next: FenceIdentity, validateCurrent: () => Promise<boolean>) {

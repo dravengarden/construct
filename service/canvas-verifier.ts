@@ -140,7 +140,7 @@ export function defaultBoot(member: IndexedMember): BootEnvironment {
   });
 }
 export async function admissionFor(
-  canvas: PublicCanvas,
+  canvas: Pick<PublicCanvas, 'status' | 'origin' | 'sessionId' | 'id'>,
   member: IndexedMember,
   boot = defaultBoot(member),
   assignment = member.assignment,

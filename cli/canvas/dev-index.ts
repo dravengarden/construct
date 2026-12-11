@@ -15,17 +15,18 @@ export class DevIndexStore {
   private history = new Map<string, { digest: string; revision: number }>();
   private current = new Map<string, ScopedGraph>();
   private typeCache = new Map<string, AuthoringDiagnostic[]>();
-  private dirty = true;
+  private last?: DevIndex;
   constructor(
     readonly tree: Worktree,
     readonly incarnation: string,
   ) {}
-  changed() {
-    this.dirty = true;
-  }
   graph(scope: string) {
-    if (this.dirty) this.scan();
+    // Only a complete locked publication replaces this map. A transform
+    // served while promotion holds the mutation lock uses the old snapshot.
     return this.current.get(scope);
+  }
+  snapshot() {
+    return this.last;
   }
   scan(): DevIndex {
     const canvases: CanvasSource[] = this.tree.discover().map((relative) => {
@@ -92,7 +93,7 @@ export class DevIndexStore {
     this.fingerprint = fingerprint;
     this.revision = revision;
     this.current = next;
-    this.dirty = false;
+    this.last = result;
     for (const graph of next.values())
       this.history.set(graph.graphId, { digest: graph.digest, revision: graph.revision });
     return result;

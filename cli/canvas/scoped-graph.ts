@@ -208,6 +208,9 @@ export class ScopedGraphCompiler {
     this.cache.set(relative, data);
     return data;
   }
+  snapshots() {
+    return new Map([...this.cache].filter((entry): entry is [string, FileSnapshot] => entry[1] !== undefined));
+  }
   private required(relative: string) {
     const result = this.file(relative);
     return result ?? graphError(relative, 'Missing contained local graph source');

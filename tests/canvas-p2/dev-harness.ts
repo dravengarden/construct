@@ -85,12 +85,16 @@ export function realTree(parent: string, name: string) {
     lock,
     cleanLock() {
       // Test-only isolated worktree key, after every owner process has exited.
-      for (const suffix of ['.dev.json', '.fence.json', '.lock'])
+      for (const suffix of ['.dev.json', '.fence.json', '.lock', '.index.lock'])
         fs.rmSync(path.join(lock.root, `${lock.key}${suffix}`), { force: true });
       if (fs.existsSync(lock.root))
         for (const n of fs.readdirSync(lock.root))
-          if (n.startsWith(`${lock.key.slice(0, 24)}-`) && n.endsWith('.sock'))
-            fs.rmSync(path.join(lock.root, n), { force: true });
+          if (
+            (n.startsWith(`${lock.key.slice(0, 24)}-`) && n.endsWith('.sock')) ||
+            n.startsWith(`${lock.key}.plan-`) ||
+            n.startsWith(`${lock.key}.promotion`)
+          )
+            fs.rmSync(path.join(lock.root, n), { force: true, recursive: true });
     },
   };
 }
@@ -190,7 +194,7 @@ export async function devHarness(options?: { browserHost?: boolean; runner?: Job
       stdout = new Response(child.stdout).text();
     const ready = async (): Promise<DevReady> => {
       const result = await Promise.race([
-        untilFile(path.join(signals, 'ready')).then(
+        untilFile(path.join(signals, 'ready'), 60000).then(
           () => JSON.parse(fs.readFileSync(path.join(signals, 'ready'), 'utf8')) as DevReady,
         ),
         child.exited.then(async (exit) => {

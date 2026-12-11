@@ -44,6 +44,10 @@ Usage:
   construct layout <canvas.ts> [--json]    read Canvas layout and revision
   construct layout <canvas.ts> --edit --json | --repair --confirm --json
                                           submit an edit/repair to the serving dev
+  construct promote <variant> [--canvas ID-or-path]
+                                          plan explicit source promotion (JSON)
+  construct promote <variant> --apply --plan-digest SHA256
+                                          apply an exact reviewed promotion plan
   construct register <file>               register (or re-register) a review file by path
   construct unregister <review-id>        stop showing a review
   construct list [--all]                  registered reviews and their state
@@ -113,7 +117,18 @@ export class CliError extends Error {
 export function parseArgs(argv: string[]): { positional: string[]; flags: Map<string, string | true> } {
   const positional: string[] = [];
   const flags = new Map<string, string | true>();
-  const booleans = new Set(['json', 'all', 'offline', 'landscape', 'no-navigate', 'help', 'edit', 'repair', 'confirm']);
+  const booleans = new Set([
+    'json',
+    'all',
+    'offline',
+    'landscape',
+    'no-navigate',
+    'help',
+    'edit',
+    'repair',
+    'confirm',
+    'apply',
+  ]);
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i]!;
     if (a.startsWith('--')) {
@@ -415,6 +430,16 @@ export async function runCli(
       if (!file) throw new CliError('usage: construct layout <canvas.ts> [--json]', 2);
       const { layoutCanvas } = await import('./canvas/commands');
       return layoutCanvas(file, flags, asJson, io);
+    }
+    case 'promote': {
+      const selector = positional[0];
+      if (!selector || positional.length !== 1)
+        throw new CliError(
+          'usage: construct promote <variant> [--canvas <canvas>] [--apply --plan-digest <digest>]',
+          2,
+        );
+      const { promoteCanvas } = await import('./canvas/promotion');
+      return promoteCanvas(selector, flags, io, (request) => agentRequest(sockPath, request));
     }
     case 'register': {
       const file = positional[0];

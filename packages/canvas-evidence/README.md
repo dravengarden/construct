@@ -190,3 +190,65 @@ validity; a literal nonexistent Fixture passes static checks but fails actual
 renderer verification and online exit 2. Online fully valid requires all
 current local graph digests and actual ready/idle/document-disposed receipts.
 Real Host pool revision replacement remains T7.
+
+## T5 — explicit promotion and durable worktree transaction
+
+The default `construct promote <variant> [--canvas <id-or-path>]` returns
+a JSON plan (no worktree/Git mutation). Its digest binds the exact selected
+maps, source/graph and byte/mode/owner/parent identities, all reviewed
+write/delete targets and private directory identities, the current
+declared-winner receipt, and an unoverridden candidate-base receipt with
+the exact relocated content digest. The bounded reviewed-plan cache is
+owner-private, outside the worktree. Only `--apply --plan-digest <digest>`
+admits that exact plan.
+
+[Promotion](../../cli/canvas/promotion.ts) uses
+[the actual private candidate](../../cli/canvas/candidate.ts): a fresh
+owner-local loopback Vite overlay, exact Host-origin one-use parent and
+locked local Chromium/CDP, not a production route/service execution.
+The candidate has no draft graph, descriptor args/Fixture patch or group
+override. Its relocated resolved local edges must match the reviewed
+effective modules. Actual applied args, globals, selected Fixture slots/
+presets and boot must match the declared winner. Input-only/unmaterialized,
+missing/stale/failed receipts, unknown private files, unmapped imports
+and type errors reject without deletion.
+
+Reproduce `nix develop -c bun test tests/canvas-p2/promotion-journal.test.ts`
+(2 tests / 20 assertions). The [durable journal](../../cli/canvas/promotion-journal.ts)
+is fsynced before mutation and recovery runs under the same canonical
+worktree flock. A separate kernel publication gate excludes partial
+index/graph reads without blocking layout grant RPCs. Injected mid-apply
+failure restored exact original bytes and modes. A separate process was
+terminated after its first real write; the durable backup existed, a
+reader could not publish partial state, and the next reader recovered
+the original files before acquiring a snapshot. Successful cleanup
+deletes only the reviewed brief tree.
+
+`nix develop -c just verify-canvas` also runs
+[run-promotion.ts](../../tests/canvas-p2/run-promotion.ts) with the built
+Host, actual owner Vite and private candidate Chrome. Two separate CLI
+processes applied plans made at identical old production hashes. One
+committed; the other returned PromotionConflict under the lock with no
+write/delete. The winning production hash in the local receipt was
+`sha256:9e6cc11fd3ec0a1986319c76630298e804518c080356065a3f502ab8cfbb85b5`.
+The real promoted base rendered the chosen code; other brief, unrelated
+dirty file, sidecar and Git index were unchanged. Permissions-only drift,
+missing agent, retired session, unknown files, actual input mismatch,
+unmapped private import, invalid native type and nonexistent Fixture
+all rejected.
+
+Q2 positive: explicit Story and preview replacements materialized title
+`Materialized tasks` and the actual huge Fixture without an input patch
+on the candidate base. The local candidate content digest was
+`sha256:8d1c9864de7406c7d3facd792599129e2748ba2ae74a5caa5b0d9a5f87b71b10`.
+Actual declared-winner receipt:
+`sha256:4cd4d5834cce3bc9768ad9dc0c3d33cb7a8788d30093688376aa7eace7b37c91`.
+Unoverridden candidate and post-apply real base both:
+`sha256:c190780c43bab9dea4df95b1683edcdd8e6952e27a62c08234b069fab46bd230`.
+The actual base acquired huge, not base; selected drafts were deleted
+only after the candidate receipt and exact-plan revalidation.
+
+The writer regressions (17 tests, 184 assertions locally) still pass
+including the revised deterministic pre-grant preparation barrier, actual
+3500 ms delayed rename with 2000 ms admission grant, and successor fencing.
+No real Hawk route or external repo was modified.

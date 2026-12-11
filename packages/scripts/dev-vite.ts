@@ -23,7 +23,7 @@ export interface DevViteOptions {
   cacheDir: string;
   hostOrigin: string;
   identity(): unknown;
-  index(): unknown;
+  index(): unknown | Promise<unknown>;
   frame(url: URL): Promise<DevFrameModule | undefined>;
   layout(request: Request): Promise<Response>;
   graph(scope: string): ScopedGraph | undefined;
@@ -272,7 +272,7 @@ startDevFrame(${JSON.stringify({ ...config, variantKeys: glob.keys })},()=>impor
               json(res, { error: { code: 'invalid' } }, 400);
               return;
             }
-            json(res, pathname.endsWith('/identity') ? options.identity() : options.index());
+            json(res, pathname.endsWith('/identity') ? options.identity() : await options.index());
             return;
           }
           if (pathname.startsWith('/__construct/v2/frame/')) {
