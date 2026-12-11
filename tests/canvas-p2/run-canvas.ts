@@ -301,7 +301,12 @@ export const BadCleanup = meta.story({
       document.querySelector('[data-testid="construct-canvas-document"]')?.getAttribute('data-write-ready') === 'true',
   );
   await page.locator('[data-testid="canvas-thumbnail"][data-freshness="current"]').first().waitFor({ timeout: 60000 });
-  assert.equal(await page.locator('iframe').count(), 0, 'T6 is read-only thumbnail/drag Host, no live pool claim');
+  // T7 adds the real pool; T6 still tests the independent thumbnail and
+  // layout path, with the same exact source policy.
+  for (const iframe of await page.locator('iframe[data-pool-slot]').all()) {
+    const src = await iframe.getAttribute('src');
+    if (src) assert.equal(new URL(src).origin, ready.origin);
+  }
   let writes = 0;
   const layoutTraffic: string[] = [];
   page.on('request', (req) => {

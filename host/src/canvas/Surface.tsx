@@ -7,6 +7,7 @@ import {
   useCallback,
   useEffect,
   useImperativeHandle,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -58,11 +59,26 @@ interface Props {
   onZoom(z: number): void;
   onGesture(active: boolean): void;
   onVisible(members: VisibleMember[]): void;
+  onGeometry?(): void;
 }
 const empty = { version: 1 as const, positions: [] };
 const clamp = (z: number) => Math.min(2, Math.max(0.02, z));
 export const CanvasSurface = forwardRef<SurfaceHandle, Props>(function CanvasSurface(
-  { canvas, selected, writable, boot, render, select, focus, page, moveLayout, onZoom, onGesture, onVisible },
+  {
+    canvas,
+    selected,
+    writable,
+    boot,
+    render,
+    select,
+    focus,
+    page,
+    moveLayout,
+    onZoom,
+    onGesture,
+    onVisible,
+    onGeometry,
+  },
   ref,
 ) {
   const host = useRef<HTMLDivElement>(null);
@@ -148,7 +164,15 @@ export const CanvasSurface = forwardRef<SurfaceHandle, Props>(function CanvasSur
     },
   }));
   const points = useRef(new Map<number, Point>()),
-    gesture = useRef<{ base: Camera; start: Point; pinch?: { distance: number; mid: Point } } | null>(null);
+    gesture = useRef<{
+      base: Camera;
+      start: Point;
+      moved: boolean;
+      tap?: string;
+      pinch?: { distance: number; mid: Point };
+    } | null>(null);
+  const noClickUntil = useRef(0),
+    lastTap = useRef<{ id: string; at: number } | null>(null);
   const wheelTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const meter = useRef<{ raf: number; last: number; gaps: number[] } | null>(null);
   const active = useRef(false),
@@ -217,8 +241,9 @@ export const CanvasSurface = forwardRef<SurfaceHandle, Props>(function CanvasSur
       if (wheelTimer.current) clearTimeout(wheelTimer.current);
       if (raf.current) cancelAnimationFrame(raf.current);
       if (meter.current) cancelAnimationFrame(meter.current.raf);
+      if (active.current) onGesture(false);
     },
-    [],
+    [onGesture],
   );
   useEffect(() => {
     if (moving) return;
@@ -242,6 +267,9 @@ export const CanvasSurface = forwardRef<SurfaceHandle, Props>(function CanvasSur
     };
   });
   const visibleJson = JSON.stringify(visible);
+  useLayoutEffect(() => {
+    onGeometry?.();
+  });
   useEffect(() => {
     if (!moving) onVisible(JSON.parse(visibleJson));
   }, [moving, visibleJson, onVisible]);
@@ -267,14 +295,25 @@ export const CanvasSurface = forwardRef<SurfaceHandle, Props>(function CanvasSur
     points.current.set(e.pointerId, local(e));
     e.currentTarget.setPointerCapture(e.pointerId);
     startGesture();
-    if (points.current.size === 1) gesture.current = { base: cameraRef.current, start: local(e) };
-    else if (points.current.size === 2) gesture.current = { base: cameraRef.current, start: local(e), pinch: pinch() };
+    if (points.current.size === 1)
+      gesture.current = {
+        base: cameraRef.current,
+        start: local(e),
+        moved: false,
+        ...(e.pointerType !== 'mouse'
+          ? { tap: target.closest<HTMLElement>('[data-canvas-member]')?.dataset.canvasMember }
+          : {}),
+      };
+    else if (points.current.size === 2)
+      gesture.current = { base: cameraRef.current, start: local(e), moved: true, pinch: pinch() };
   };
   const pan = (e: React.PointerEvent) => {
     if (!points.current.has(e.pointerId) || !gesture.current) return;
     const p = local(e);
     points.current.set(e.pointerId, p);
     const g = gesture.current;
+    if (!g.moved && Math.hypot(p.x - g.start.x, p.y - g.start.y) > 4) g.moved = true;
+    if (!g.moved) return;
     if (g.pinch && points.current.size >= 2) {
       const q = pinch(),
         z = clamp((g.base.z * q.distance) / g.pinch.distance),
@@ -282,12 +321,24 @@ export const CanvasSurface = forwardRef<SurfaceHandle, Props>(function CanvasSur
       scheduleCamera({ z, x: q.mid.x - (g.pinch.mid.x - g.base.x) * k, y: q.mid.y - (g.pinch.mid.y - g.base.y) * k });
     } else scheduleCamera({ ...g.base, x: g.base.x + p.x - g.start.x, y: g.base.y + p.y - g.start.y });
   };
-  const up = (e: React.PointerEvent) => {
+  const up = (e: React.PointerEvent, cancel = false) => {
     if (!points.current.delete(e.pointerId)) return;
     if (points.current.size === 1)
-      gesture.current = { base: pending.current ?? cameraRef.current, start: [...points.current.values()][0]! };
+      gesture.current = {
+        base: pending.current ?? cameraRef.current,
+        start: [...points.current.values()][0]!,
+        moved: true,
+      };
     else if (!points.current.size) {
+      const g = gesture.current;
       gesture.current = null;
+      if (g?.moved) noClickUntil.current = performance.now() + 250;
+      else if (!cancel && g?.tap) {
+        const last = lastTap.current;
+        if (last?.id === g.tap && performance.now() - last.at < 350) focus(g.tap);
+        else select(g.tap);
+        lastTap.current = { id: g.tap, at: performance.now() };
+      }
       if (!wheelTimer.current) endGesture();
     }
   };
@@ -356,7 +407,7 @@ export const CanvasSurface = forwardRef<SurfaceHandle, Props>(function CanvasSur
         pan(e);
       }}
       onPointerUp={up}
-      onPointerCancel={up}
+      onPointerCancel={(e) => up(e, true)}
       onPointerLeave={spotlight.hide}
       sx={{
         position: 'absolute',
@@ -434,8 +485,12 @@ export const CanvasSurface = forwardRef<SurfaceHandle, Props>(function CanvasSur
             }
             data-testid={`canvas-member-${c.member.id}`}
             sx={{ position: 'absolute', left: c.world.x, top: c.world.y, width: c.w, height: c.h }}
-            onClick={() => select(c.member.id)}
-            onDoubleClick={() => focus(c.member.id)}
+            onClick={() => {
+              if (performance.now() > noClickUntil.current) select(c.member.id);
+            }}
+            onDoubleClick={() => {
+              if (performance.now() > noClickUntil.current) focus(c.member.id);
+            }}
           >
             <Box
               data-layout-handle

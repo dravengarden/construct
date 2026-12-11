@@ -15,6 +15,8 @@ import {
   record,
   selectFixture,
 } from '@construct/core';
+import type { CanvasRequest } from '@construct/core/canvas-bridge';
+import { canonicalJson } from '@construct/core/identity';
 import { composeStory, type Meta, type ReactRenderer } from '@storybook/react';
 import { createElement } from 'react';
 import type { Args, StoryAnnotationsOrFn } from 'storybook/internal/types';
@@ -52,6 +54,7 @@ export interface MountedFrame {
   unmount(): Promise<void>;
 }
 type Composed = ReturnType<typeof composeStory>;
+type SessionRequest = BridgeRequest | Extract<CanvasRequest, { type: 'mountFrame' }>;
 type Generation = {
   readonly id: number;
   readonly assignment: MountAssignment;
@@ -66,6 +69,7 @@ type Generation = {
   operation?: Promise<unknown>;
   teardown?: Promise<void>;
   error?: unknown;
+  frameAcknowledged?: boolean;
 };
 function fail(tag: string, message: string): never {
   throw new BridgeError(tag, message);
@@ -384,7 +388,7 @@ export function createDocumentSession(options: DocumentOptions) {
     }
   }
 
-  async function execute(request: BridgeRequest): Promise<BridgeEvent> {
+  async function execute(request: SessionRequest): Promise<BridgeEvent> {
     const base = { ...envelope, requestId: request.requestId };
     const addressed = 'generation' in request ? request.generation : undefined;
     try {
@@ -398,12 +402,43 @@ export function createDocumentSession(options: DocumentOptions) {
           fail('StaleGeneration', 'Frame generation mismatch');
         }
         cancelTransition();
-        await unmount(current);
+        const retiring = current;
+        await unmount(retiring);
+        retiring.frameAcknowledged = true;
         return { ...base, type: 'disposed', scope: 'frame', generation: request.generation };
       }
       if (closing || failed) fail('DocumentClosed', 'Document is closing or failed');
       const g = current;
       if (!g || g.id !== request.generation) fail('StaleGeneration', 'Frame generation mismatch');
+      if (request.type === 'mountFrame') {
+        if (!options.reuseInteractive || env.options.mode !== 'canvas')
+          fail('UnsupportedFeature', 'Interactive same-document reset is unavailable');
+        if (g.status !== 'disposed' || !g.frameAcknowledged || busy !== undefined || transition)
+          fail('NotReady', 'A successful Frame dispose ACK is required');
+        if (
+          request.assignment.story !== g.assignment.story ||
+          canonicalJson(request.assignment.globals ?? {}) !== canonicalJson(g.assignment.globals ?? {})
+        )
+          fail('InvalidTarget', 'New document required for a different graph or globals');
+        const operation = { cancelled: false };
+        transition = operation;
+        busy = request.requestId;
+        try {
+          const successor = await mountGeneration(request.assignment);
+          if (operation.cancelled || closing || successor.controller.signal.aborted)
+            fail('Cancelled', 'Mount transition retired');
+          return {
+            ...base,
+            type: 'applied',
+            generation: g.id,
+            appliedGeneration: successor.id,
+            state: state(successor),
+          };
+        } finally {
+          if (transition === operation) transition = undefined;
+          if (busy === request.requestId) busy = undefined;
+        }
+      }
       if (g.status !== 'ready') fail('NotReady', 'Frame is not ready');
       if (busy !== undefined) fail('Busy', 'Another command is in flight');
       busy = request.requestId;
@@ -465,7 +500,7 @@ export function createDocumentSession(options: DocumentOptions) {
       };
     }
   }
-  function dispatch(request: BridgeRequest): Promise<BridgeEvent> {
+  function dispatch(request: SessionRequest): Promise<BridgeEvent> {
     // Request IDs are document-scoped. A retry cannot execute another Script
     // step; a different payload cannot borrow the previous result.
     const fingerprint = JSON.stringify(request);
@@ -484,7 +519,7 @@ export function createDocumentSession(options: DocumentOptions) {
       });
     }
     const response = execute(request);
-    receipts.set(request.requestId, { fingerprint, response });
+    if (receipts.size < 4096) receipts.set(request.requestId, { fingerprint, response });
     return response;
   }
   let localRequest = 0;

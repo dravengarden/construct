@@ -99,7 +99,11 @@ export function realTree(parent: string, name: string) {
     },
   };
 }
-export async function devHarness(options?: { browserHost?: boolean; runner?: JobRunner }) {
+export async function devHarness(options?: {
+  browserHost?: boolean;
+  runner?: JobRunner;
+  testFetch?: (request: Request) => Response | undefined | Promise<Response | undefined>;
+}) {
   const scratch = fs.mkdtempSync(path.join(tmpdir(), 'construct-p2-dev-'));
   const route = new ConditionalRouteFake(true);
   let refuse = false;
@@ -126,7 +130,14 @@ export async function devHarness(options?: { browserHost?: boolean; runner?: Job
   });
   let hostFetch: ReturnType<typeof createFetchHandler>;
   const hostServer = options?.browserHost
-    ? Bun.serve({ hostname: '127.0.0.1', port: 0, idleTimeout: 0, fetch: (req) => hostFetch(req) })
+    ? Bun.serve({
+        hostname: '127.0.0.1',
+        port: 0,
+        idleTimeout: 0,
+        async fetch(req) {
+          return (await options.testFetch?.(req)) ?? hostFetch(req);
+        },
+      })
     : undefined;
   const effectiveHostOrigin = hostServer ? `http://127.0.0.1:${hostServer.port}` : hostOrigin;
   const hostDir = hostServer ? path.resolve(import.meta.dir, '../../host/dist') : null;

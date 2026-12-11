@@ -5,7 +5,7 @@ import ArrowBackIcon from '@mui/icons-material/ArrowBack';
 import GridViewIcon from '@mui/icons-material/GridViewOutlined';
 import OpenInNewIcon from '@mui/icons-material/OpenInNew';
 import { Box, Typography } from '@mui/material';
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { canonicalJson } from '../../../packages/construct-core/src/identity';
 import {
   type LayoutRead,
@@ -13,6 +13,7 @@ import {
   layoutReadSchema,
 } from '../../../packages/construct-core/src/layout-contract';
 import type { IndexedMember, PublicCanvas } from '../../../packages/construct-core/src/registry-contract';
+import type { MountAssignment } from '../../../packages/construct-core/src/wire';
 import { frameGeometry } from '../../../packages/device-catalogue/src';
 import {
   type CanvasDocumentPolicy,
@@ -25,11 +26,16 @@ import { hostUrl, type ReviewSummary } from '../../../shared/types';
 import { api, subscribeEvents } from '../api';
 import { Backdrop } from '../Backdrop';
 import { Glass, Pill, ThemePill, ZoomPill } from '../Chrome';
+import { useProfile } from '../capability';
 import { DeviceStage, type StageKeyboard } from '../DeviceStage';
 import { Dock, DockButton, DockDivider } from '../Dock';
+import { FrameErrorToast } from '../FrameErrorToast';
+import type { FrameErrorToastState } from '../frameResilience';
 import { ListPicker } from '../ListPicker';
+import { record as telemetryRecord } from '../telemetry';
 import { useThemeControls } from '../theme';
 import { tokens } from '../tokens';
+import { CanvasPool, type DesiredCanvasFrame, type PoolSlotSnapshot } from './pool';
 import { type PreviewInput, Thumbnail, useCanvasPreviews } from './previews';
 import { CanvasSurface, type LayoutDrag, type SurfaceHandle, type VisibleMember } from './Surface';
 import { type CanvasView, catalogueManifest, memberBoot, readCanvasView, viewUrl } from './view';
@@ -38,6 +44,7 @@ const noKeyboard: StageKeyboard = { visible: false, layout: 'none', height: 0, a
 type LayoutReceipt = { sessionId: string | null; semanticRevision: string; indexRevision: number; layout: LayoutRead };
 export function CanvasDocument({ policy }: { policy: CanvasDocumentPolicy }) {
   const { scheme } = useThemeControls();
+  const profile = useProfile();
   const [canvas, setCanvas] = useState<PublicCanvas | null>(null),
     canvasRef = useRef<PublicCanvas | null>(null);
   const [view, setView] = useState<CanvasView>(readCanvasView);
@@ -54,16 +61,71 @@ export function CanvasDocument({ policy }: { policy: CanvasDocumentPolicy }) {
   const [gesture, setGesture] = useState(false),
     [zoom, setZoom] = useState(0.45);
   const [visible, setVisible] = useState<VisibleMember[]>([]);
+  const poolRoot = useRef<HTMLDivElement>(null),
+    pool = useRef<CanvasPool | null>(null);
+  const [slots, setSlots] = useState<PoolSlotSnapshot[]>([]);
+  const [frameToasts, setFrameToasts] = useState<readonly FrameErrorToastState[]>([]);
+  const [overrides, setOverrides] = useState<
+    Record<string, { sourceRevision: string; graphId: string; graphRevision: number; assignment: MountAssignment }>
+  >({});
   const layoutReceipt = useRef<LayoutReceipt | null>(null);
   const surface = useRef<SurfaceHandle>(null),
     unusedIframe = useRef<HTMLIFrameElement>(null);
   const beforeLeave = useRef<() => Promise<void>>(async () => undefined);
   const refreshSequence = useRef(0);
   const stopAdmission = useCallback(() => {
+    pool.current?.block();
     blockedRef.current = true;
     setBlocked(true);
     mutation.current?.abort();
   }, []);
+  useLayoutEffect(() => {
+    if (!poolRoot.current) return;
+    const instance = new CanvasPool(poolRoot.current, policy, {
+      onChange: setSlots,
+      onToast: setFrameToasts,
+      onTelemetry: (event) => telemetryRecord(event.level, event.event, event.attrs, event.msg),
+      onEvent: (event) => {
+        if (
+          event.type === 'document-disposed' ||
+          event.type === 'discarded' ||
+          event.type === 'frame-disposed' ||
+          event.type === 'navigation' ||
+          event.type === 'frame-reuse'
+        )
+          telemetryRecord(
+            event.type === 'discarded' ? 'warning' : 'info',
+            `host.canvas_${event.type.replaceAll('-', '_')}`,
+            { member: event.memberId, document: event.documentId, generation: event.generation },
+          );
+      },
+      onAssignment: (id, assignment) => {
+        const member = canvasRef.current?.members.find((m) => m.id === id);
+        if (member)
+          setOverrides((prior) => ({
+            ...prior,
+            [id]: {
+              sourceRevision: member.sourceRevision,
+              graphId: member.graphId,
+              graphRevision: member.graphRevision,
+              assignment,
+            },
+          }));
+      },
+    });
+    pool.current = instance;
+    beforeLeave.current = () => instance.retireAll();
+    const hide = () => {
+      instance.block();
+      void instance.retireAll();
+    };
+    window.addEventListener('pagehide', hide);
+    return () => {
+      window.removeEventListener('pagehide', hide);
+      pool.current = null;
+      void instance.dispose();
+    };
+  }, [policy]);
   const leave = useCallback(
     async (url: string, policySwitch = false) => {
       if (leavingRef.current) return;
@@ -278,6 +340,85 @@ export function CanvasDocument({ policy }: { policy: CanvasDocumentPolicy }) {
     [policy, refresh],
   );
   const boot = useCallback((member: IndexedMember) => memberBoot(member, view, scheme), [view, scheme]);
+  const assignmentFor = useCallback(
+    (member: IndexedMember) => {
+      const value = overrides[member.id];
+      return value &&
+        value.sourceRevision === member.sourceRevision &&
+        value.graphId === member.graphId &&
+        value.graphRevision === member.graphRevision
+        ? value.assignment
+        : member.assignment;
+    },
+    [overrides],
+  );
+  const desired = useMemo<DesiredCanvasFrame[]>(() => {
+    if (
+      !canvas ||
+      blocked ||
+      leaving ||
+      !policy.origin ||
+      canvas.status !== 'live' ||
+      canvas.sessionId !== policy.sessionId ||
+      canvas.origin !== policy.origin
+    )
+      return [];
+    let members: IndexedMember[];
+    if (view.mode !== 'canvas') members = selected ? [selected] : [];
+    else if (profile.touch) members = [];
+    else {
+      const near = new Map(visible.map((v) => [v.id, v]));
+      members = canvas.members
+        .filter((m) => m.id === view.selected || (near.get(m.id)?.visible && (near.get(m.id)?.screenWidth ?? 0) >= 240))
+        .sort(
+          (a, b) =>
+            (a.id === view.selected ? -1 : b.id === view.selected ? 1 : 0) ||
+            (near.get(a.id)?.distance ?? Infinity) - (near.get(b.id)?.distance ?? Infinity) ||
+            a.id.localeCompare(b.id),
+        );
+    }
+    return members
+      .filter((m) => m.status === 'static-only')
+      .slice(0, profile.maxLive)
+      .map((member) => ({
+        canvas,
+        member,
+        boot: memberBoot(member, view, scheme, 'canvas'),
+        assignment: assignmentFor(member),
+      }));
+  }, [
+    canvas,
+    blocked,
+    leaving,
+    policy,
+    view,
+    selected,
+    profile.touch,
+    profile.maxLive,
+    visible,
+    scheme,
+    assignmentFor,
+  ]);
+  useLayoutEffect(() => {
+    const instance = pool.current;
+    if (!instance) return;
+    if (blocked || leaving || !policy.origin) {
+      instance.block();
+      return;
+    }
+    instance.unblock();
+    if (canvas) instance.retainMembers(new Set(canvas.members.map((m) => m.id)));
+    instance.update(desired, profile.maxLive, {
+      touchOverview: profile.touch && view.mode === 'canvas',
+      inert: Boolean(picker),
+    });
+    instance.reposition();
+  }, [desired, blocked, leaving, policy.origin, canvas, profile.maxLive, profile.touch, view.mode, picker]);
+  const gestureChanged = useCallback((active: boolean) => {
+    pool.current?.setGesture(active);
+    setGesture(active);
+  }, []);
+  const reposition = useCallback(() => pool.current?.reposition(), []);
   const inputs: PreviewInput[] = useMemo(() => {
     if (!canvas) return [];
     const order = new Map(visible.map((v, i) => [v.id, { ...v, i }]));
@@ -299,15 +440,32 @@ export function CanvasDocument({ policy }: { policy: CanvasDocumentPolicy }) {
           sourceRevision: member.sourceRevision,
           graphId: member.graphId,
           graphRevision: member.graphRevision,
-          assignment: member.assignment,
+          assignment: assignmentFor(member),
           boot: boot(member),
         },
       }));
-  }, [canvas, view.selected, visible, boot, blocked, leaving]);
+  }, [canvas, view.selected, visible, boot, blocked, leaving, assignmentFor]);
   const previews = useCanvasPreviews(policy.canvasId, inputs, gesture || leaving);
   const inputByMember = new Map(inputs.map((input) => [input.request.memberId, input]));
   const render = (member: IndexedMember) => (
-    <Thumbnail entry={previews[member.id]} input={inputByMember.get(member.id)} />
+    <Box data-live-target={member.id} sx={{ position: 'absolute', inset: 0 }}>
+      <Thumbnail entry={previews[member.id]} input={inputByMember.get(member.id)} />
+      {slots.some((s) => s.memberId === member.id && s.phase === 'mounting') && (
+        <Typography
+          sx={{
+            position: 'absolute',
+            bottom: 8,
+            left: 8,
+            color: tokens.textSecondary,
+            fontSize: 12,
+            bgcolor: tokens.paper,
+            p: 0.5,
+          }}
+        >
+          Connecting
+        </Typography>
+      )}
+    </Box>
   );
   const select = useCallback((id: string) => setView((v) => ({ ...v, selected: id })), []);
   const focus = useCallback((id: string) => setView((v) => ({ ...v, mode: 'focus', selected: id })), []);
@@ -374,8 +532,9 @@ export function CanvasDocument({ policy }: { policy: CanvasDocumentPolicy }) {
             page={page}
             moveLayout={moveLayout}
             onZoom={setZoom}
-            onGesture={setGesture}
+            onGesture={gestureChanged}
             onVisible={setVisible}
+            onGeometry={reposition}
           />
         )
       ) : (
@@ -383,6 +542,11 @@ export function CanvasDocument({ policy }: { policy: CanvasDocumentPolicy }) {
           <Typography sx={{ m: 'auto', color: tokens.textMuted }}>Loading Canvas…</Typography>
         </Backdrop>
       )}
+      <Box
+        ref={poolRoot}
+        data-testid="canvas-pool"
+        sx={{ position: 'absolute', inset: 0, overflow: 'hidden', pointerEvents: 'none', zIndex: 1 }}
+      />
       <Box
         data-chrome
         sx={{
@@ -393,6 +557,7 @@ export function CanvasDocument({ policy }: { policy: CanvasDocumentPolicy }) {
           gap: 1,
           alignItems: 'center',
           maxWidth: 'calc(100% - 32px)',
+          zIndex: 5,
         }}
       >
         <Pill title="Choose source" onClick={(e) => setPicker(e.currentTarget)}>
@@ -447,6 +612,7 @@ export function CanvasDocument({ policy }: { policy: CanvasDocumentPolicy }) {
             p: 1.5,
             fontSize: 13,
             color: tokens.textSecondary,
+            zIndex: 5,
           }}
         >
           <Typography data-testid="canvas-notice" sx={{ fontSize: 13 }}>
@@ -457,6 +623,17 @@ export function CanvasDocument({ policy }: { policy: CanvasDocumentPolicy }) {
           </Pill>
         </Glass>
       )}
+      <FrameErrorToast
+        toast={frameToasts.find((t) => t.frameId === view.selected) ?? frameToasts[0] ?? null}
+        onRetry={() => {
+          const toast = frameToasts.find((t) => t.frameId === view.selected) ?? frameToasts[0];
+          if (toast) pool.current?.retry(toast.frameId);
+        }}
+        onDismiss={() => {
+          const toast = frameToasts.find((t) => t.frameId === view.selected) ?? frameToasts[0];
+          if (toast) pool.current?.dismiss(toast.frameId);
+        }}
+      />
       <ListPicker
         open={Boolean(picker)}
         anchor={picker}

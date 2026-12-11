@@ -314,3 +314,47 @@ survived the stale Host drag. Reload, focus/page URL and device stage,
 camera-only pan, invalid sidecar, offline drag, exact CSP and legacy
 unchanged response were exercised in the real browser. No live pool
 or physical-device acceptance claim in T6.
+
+## T7 — live Canvas pool and generation lifecycle
+
+[CanvasPool](../../host/src/canvas/pool.ts) owns a bounded, stable DOM
+iframe pool under the exact CSP document policy. Reserved, mounting,
+ready and retiring slots count against the same cap. The single admission
+pump waits for gesture settle; unchanged assignments only reposition
+their existing browsing context. Failed/timeout cleanup discards rather
+than reuses a document. Live input is admitted only for the matching
+ready slot and is suspended during gestures and pickers.
+[CanvasConnection](../construct-core/src/canvas-client.ts) validates
+identity, generation, request and effective successor ready before
+publishing a command ACK. The React session separates frame disposal
+from document disposal; only interactive same-graph/same-boot reuse can
+mount a new generation after successful frame ACK.
+
+Reproduce with `nix develop -c just verify-canvas` (run-pool.ts).
+Actual Chromium opened legacy Host before registration, received metadata
+without any v2 navigation, then selected the Canvas through a new
+response with the exact frame/connect policy. Three visible documents
+settled; a committed layout edit and title-only index edit preserved all
+three. While a real background pan was held, private A graph invalidation
+caused zero new admissions. On settle its old document ACK preceded a
+new navigation using the same pool element; B and base retained their
+document ids, generations and graph revisions.
+
+The same-document lifecycle trace (Frame generations 1, 2 and 3,
+base -> huge -> args reset, one beforeAll and one async document release)
+is `sha256:cedd1621da3ce2f7af83e685f45f441d7d9342bfe5ca6f9449c8fd76542d5054`.
+The actual pool's capacity-one assignment and boot replacement event
+order was navigation, frame-disposed, frame-reuse, document-disposed,
+navigation. Duplicate disposal joined, stale generation could not
+retire its successor, malformed/unsupported commands were refused.
+Delayed loader, controlled Script and successor args-update retirement
+cancelled and settled without late ready/step ACK; uncooperative story
+cleanup produced failure, not disposal success.
+
+Revocation while live blocked layout/admission and awaited the three
+document ACKs before a fresh offline response without the old origin;
+the former write capability failed. A new registered incarnation
+reopened a fresh policy and three new documents. The actual server
+observed ordered Host telemetry receipts, not inferred cleanup from
+iframe removal. This is local functional browser evidence, not the
+preliminary or final target-device admission evidence.

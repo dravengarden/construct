@@ -1,5 +1,5 @@
-// Shared browser-side v2 admission client. Both the real Host pool and the
-// internal Host-origin parent use this connection; adopter DOM is opaque.
+// Shared browser-side v2 admission client. Both visible Host slots and
+// internal Host-origin parent use exact correlated document/generation ACKs.
 import {
   type CanvasApplied,
   type CanvasEvent,
@@ -50,21 +50,29 @@ function reportedFailure(error: FailureReport) {
   ].includes(error.tag);
   return new CanvasConnectionError(error.tag, error.message, unavailable ? 'unavailable' : 'invalid', error);
 }
-type Phase = 'waiting' | 'hello' | 'mounting' | 'ready' | 'retiring' | 'disposed' | 'failed';
-type RequestBody = CanvasRequest extends infer R
+type Phase = 'waiting' | 'hello' | 'mounting' | 'ready' | 'retiring' | 'frame-disposed' | 'disposed' | 'failed';
+export type CanvasCommand = CanvasRequest extends infer R
   ? R extends CanvasRequest
     ? Omit<R, 'protocol' | 'documentId' | 'requestId' | 'generation'>
     : never
   : never;
+type ReadyEvent = Extract<CanvasEvent, { type: 'ready' }>;
+type Transition = {
+  assignment: MountAssignment;
+  admission?: FrameAdmission;
+  prior: Phase;
+  successor?: number;
+  ready?: ReadyEvent;
+};
 type Pending = {
   id: string;
   generation: number;
-  body: RequestBody;
+  body: CanvasCommand;
   resolve: (value: CanvasEvent) => void;
   reject: (error: unknown) => void;
   timer: ReturnType<typeof setTimeout>;
+  transition?: Transition;
 };
-
 function matchesPatch(actual: Record<string, unknown>, expected: Record<string, unknown> | undefined) {
   return Object.entries(expected ?? {}).every(
     ([key, value]) => Object.hasOwn(actual, key) && canonicalJson(actual[key]) === canonicalJson(value),
@@ -88,6 +96,18 @@ export function matchesAssignment(
 export function sameIdentity(a: FrameIdentity, b: FrameIdentity) {
   return canonicalJson(a) === canonicalJson(b);
 }
+function sameApplied(a: CanvasApplied, b: CanvasApplied) {
+  return (
+    canonicalJson([a.story, a.args, a.globals, a.selection]) ===
+    canonicalJson([b.story, b.args, b.globals, b.selection])
+  );
+}
+function requiredFeature(type: CanvasCommand['type']): CanvasFeature | undefined {
+  if (type === 'mountFrame') return 'mountFrame';
+  if (type === 'setSetting' || type === 'invokeAction') return 'runtimeControls';
+  if (type === 'setKeyboard') return 'keyboard';
+  if (type === 'setScroll') return 'scrollSync';
+}
 export class CanvasConnection {
   readonly documentId: string;
   readonly ready: Promise<CanvasApplied>;
@@ -98,6 +118,8 @@ export class CanvasConnection {
   private timeout?: ReturnType<typeof setTimeout>;
   private pending?: Pending;
   private closePromise?: Promise<void>;
+  private frameClose?: { generation: number; promise: Promise<void> };
+  private closingDocument = false;
   private matchedHello = false;
   private began = false;
   private idle = false;
@@ -108,14 +130,17 @@ export class CanvasConnection {
   private phaseValue: Phase = 'waiting';
   private advertised: ReadonlySet<CanvasFeature> = new Set();
   private listeners = new Set<(event: CanvasEvent) => void>();
+  private failureListeners = new Set<(error: CanvasConnectionError) => void>();
   private readonly load = () => this.loaded();
+  private admission: FrameAdmission;
   constructor(
     readonly iframe: HTMLIFrameElement,
-    readonly expected: FrameAdmission,
+    expected: FrameAdmission,
     readonly deadlineMs = 15000,
     documentId: string = crypto.randomUUID(),
   ) {
     this.documentId = documentId;
+    this.admission = expected;
     if (new URL(expected.url).origin !== expected.origin)
       throw new CanvasConnectionError('Origin', 'Frame URL origin mismatch');
     this.ready = new Promise((resolve, reject) => {
@@ -129,6 +154,9 @@ export class CanvasConnection {
       deadlineMs,
     );
   }
+  get expected() {
+    return this.admission;
+  }
   get phase() {
     return this.phaseValue;
   }
@@ -141,9 +169,16 @@ export class CanvasConnection {
   get features() {
     return this.advertised;
   }
+  get busy() {
+    return this.pending !== undefined;
+  }
   subscribe(listener: (event: CanvasEvent) => void) {
     this.listeners.add(listener);
     return () => this.listeners.delete(listener);
+  }
+  subscribeFailure(listener: (error: CanvasConnectionError) => void) {
+    this.failureListeners.add(listener);
+    return () => this.failureListeners.delete(listener);
   }
   private emit(event: CanvasEvent) {
     for (const listener of this.listeners) listener(event);
@@ -158,10 +193,12 @@ export class CanvasConnection {
   }
   private fail(error: CanvasConnectionError) {
     if (this.phaseValue === 'disposed') return;
+    const newlyFailed = this.phaseValue !== 'failed';
     this.phaseValue = 'failed';
     if (this.timeout) clearTimeout(this.timeout);
     this.rejectReady(error);
     this.clearPending(error);
+    if (newlyFailed) for (const listener of this.failureListeners) listener(error);
   }
   private loaded() {
     if (this.began) {
@@ -186,9 +223,9 @@ export class CanvasConnection {
           protocol: BRIDGE_PROTOCOL,
           documentId: this.documentId,
           type: 'construct-init',
-          assignment: this.expected.assignment,
+          assignment: this.admission.assignment,
         },
-        this.expected.origin,
+        this.admission.origin,
         [channel.port2],
       );
     } catch {
@@ -204,7 +241,7 @@ export class CanvasConnection {
     }
     if (event.documentId !== this.documentId) return;
     if (event.type === 'hello') {
-      if (this.phaseValue !== 'hello' || !sameIdentity(event.identity, this.expected.identity)) {
+      if (this.phaseValue !== 'hello' || !sameIdentity(event.identity, this.admission.identity)) {
         this.fail(new CanvasConnectionError('IdentityMismatch', 'Registered frame hello identity mismatch'));
         return;
       }
@@ -216,7 +253,18 @@ export class CanvasConnection {
     }
     if (!this.matchedHello) return;
     if (event.type === 'mounting') {
-      if (this.phaseValue !== 'mounting' || event.generation <= this.announced) return;
+      const transition = this.pending?.transition;
+      if (transition) {
+        if (
+          this.phaseValue === 'retiring' ||
+          this.phaseValue === 'failed' ||
+          event.generation <= this.announced ||
+          transition.successor !== undefined
+        )
+          return;
+        transition.successor = event.generation;
+        this.phaseValue = 'mounting';
+      } else if (this.phaseValue !== 'mounting' || this.pending || event.generation <= this.announced) return;
       this.announced = event.generation;
       this.seq = 0;
       this.emit(event);
@@ -224,9 +272,23 @@ export class CanvasConnection {
     }
     if (event.type === 'ready') {
       if (this.phaseValue !== 'mounting' || event.generation !== this.announced || this.announced === 0) return;
-      if (!matchesAssignment(event.state, this.expected.assignment)) {
+      const transition = this.pending?.transition;
+      if (transition) {
+        if (transition.successor !== event.generation || transition.ready) return;
+        if (!matchesAssignment(event.state, transition.assignment)) {
+          this.fail(
+            new CanvasConnectionError('AssignmentMismatch', 'Successor did not apply requested assignment', 'invalid'),
+          );
+          return;
+        }
+        // A successor ready event alone cannot acknowledge a replacement.
+        transition.ready = event;
+        return;
+      }
+      if (this.pending) return;
+      if (!matchesAssignment(event.state, this.admission.assignment)) {
         this.fail(
-          new CanvasConnectionError('AssignmentMismatch', 'Ready did not apply the requested assignment', 'invalid'),
+          new CanvasConnectionError('AssignmentMismatch', 'Ready did not apply requested assignment', 'invalid'),
         );
         return;
       }
@@ -238,8 +300,15 @@ export class CanvasConnection {
       return;
     }
     if (event.type === 'render-error') {
-      if (event.generation === this.announced && this.phaseValue !== 'retiring')
+      if (
+        event.generation === this.announced &&
+        this.phaseValue !== 'retiring' &&
+        this.phaseValue !== 'disposed' &&
+        this.phaseValue !== 'frame-disposed'
+      ) {
         this.fail(reportedFailure(event.error));
+        this.emit(event);
+      }
       return;
     }
     if (
@@ -248,7 +317,20 @@ export class CanvasConnection {
       event.type === 'outsidePress' ||
       event.type === 'scroll'
     ) {
-      if (this.phaseValue !== 'ready' || event.generation !== this.announced || event.seq <= this.seq) return;
+      const feature =
+        event.type === 'runtimeState' ? 'runtimeControls' : event.type === 'scroll' ? 'scrollSync' : 'keyboard';
+      if (
+        !this.advertised.has(feature) ||
+        this.phaseValue !== 'ready' ||
+        event.generation !== this.announced ||
+        event.seq <= this.seq
+      )
+        return;
+      if (event.type === 'runtimeState') {
+        if (!matchesAssignment(event.state, this.admission.assignment)) return;
+        this.lastState = event.state;
+      } else if (event.type === 'focus' && this.lastState)
+        this.lastState = { ...this.lastState, focus: { editable: event.editable } };
       this.seq = event.seq;
       this.emit(event);
       return;
@@ -262,7 +344,10 @@ export class CanvasConnection {
     if (!pending || !('requestId' in event) || event.requestId !== pending.id) return;
     if (event.type === 'error') {
       if (event.generation !== undefined && event.generation !== pending.generation) return;
+      if (pending.transition)
+        this.phaseValue = pending.transition.successor === undefined ? pending.transition.prior : 'failed';
       this.clearPending(reportedFailure(event.error));
+      this.emit(event);
       return;
     }
     if (event.type === 'disposed') {
@@ -273,15 +358,42 @@ export class CanvasConnection {
       this.emit(event);
       return;
     }
-    if (this.phaseValue !== 'ready' || event.generation !== pending.generation) return;
     if (event.type === 'applied') {
-      if (event.appliedGeneration !== this.announced) return;
+      if (event.generation !== pending.generation) return;
+      const transition = pending.transition;
+      if (transition) {
+        if (
+          this.phaseValue !== 'mounting' ||
+          !transition.ready ||
+          transition.successor !== event.appliedGeneration ||
+          event.appliedGeneration !== this.announced
+        )
+          return;
+        if (
+          !matchesAssignment(event.state, transition.assignment) ||
+          !sameApplied(event.state, transition.ready.state)
+        ) {
+          this.fail(new CanvasConnectionError('AssignmentMismatch', 'Correlated successor state mismatch', 'invalid'));
+          return;
+        }
+        this.admission = transition.admission ?? { ...this.admission, assignment: transition.assignment };
+        this.lastState = event.state;
+        this.phaseValue = 'ready';
+        this.idle = false;
+        this.clearPending(undefined, event);
+        this.emit(transition.ready);
+        this.emit(event);
+        return;
+      }
       if (
-        (pending.body.type === 'awaitIdle' || pending.body.type === 'freeze') &&
-        !matchesAssignment(event.state, this.expected.assignment)
-      ) {
+        this.phaseValue !== 'ready' ||
+        event.generation !== this.announced ||
+        event.appliedGeneration !== this.announced
+      )
+        return;
+      if (!matchesAssignment(event.state, this.admission.assignment)) {
         this.fail(
-          new CanvasConnectionError('AssignmentMismatch', 'Idle receipt differs from admitted input', 'invalid'),
+          new CanvasConnectionError('AssignmentMismatch', 'Applied state differs from admitted input', 'invalid'),
         );
         return;
       }
@@ -292,13 +404,25 @@ export class CanvasConnection {
       return;
     }
     if (event.type === 'remount-required') {
+      if (
+        !pending.transition ||
+        event.generation !== pending.generation ||
+        canonicalJson(event.assignment) !== canonicalJson(pending.transition.assignment)
+      ) {
+        this.fail(new CanvasConnectionError('AssignmentMismatch', 'Fresh-document transition mismatch', 'invalid'));
+        return;
+      }
+      this.phaseValue = 'retiring';
       this.clearPending(undefined, event);
       this.emit(event);
     }
   }
-  private send(body: RequestBody, allowRetiring = false): Promise<CanvasEvent> {
+  private send(body: CanvasCommand, allowRetiring = false, transition?: Transition): Promise<CanvasEvent> {
     if (!this.port || !this.matchedHello || (!allowRetiring && this.phaseValue !== 'ready') || this.pending)
       return Promise.reject(new CanvasConnectionError('NotReady', 'No matching ready generation or command busy'));
+    const feature = requiredFeature(body.type);
+    if (feature && !this.advertised.has(feature))
+      return Promise.reject(new CanvasConnectionError('UnsupportedFeature', feature, 'invalid'));
     const id = crypto.randomUUID(),
       generation = this.announced;
     const request = decodeCanvasRequest({
@@ -310,11 +434,11 @@ export class CanvasConnection {
     });
     if (!request) return Promise.reject(new CanvasConnectionError('InvalidCommand', 'Malformed command', 'invalid'));
     return new Promise((resolve, reject) => {
-      const timer = setTimeout(() => {
-        this.clearPending(new CanvasConnectionError('CommandTimeout', 'Correlated command did not settle'));
-        this.phaseValue = 'failed';
-      }, this.deadlineMs);
-      this.pending = { id, generation, body, resolve, reject, timer };
+      const timer = setTimeout(
+        () => this.fail(new CanvasConnectionError('CommandTimeout', 'Correlated command did not settle')),
+        this.deadlineMs,
+      );
+      this.pending = { id, generation, body, resolve, reject, timer, ...(transition ? { transition } : {}) };
       try {
         this.port!.postMessage(request);
       } catch {
@@ -322,9 +446,41 @@ export class CanvasConnection {
       }
     });
   }
-  command(body: RequestBody) {
+  private replacement(body: CanvasCommand): Transition | undefined {
+    if (
+      !['updateArgs', 'setFixture', 'setLatency', 'injectFailure', 'resetScript'].includes(body.type) ||
+      !this.lastState
+    )
+      return;
+    const state = this.lastState;
+    const assignment: MountAssignment = {
+      story: state.story,
+      args: { ...state.args },
+      globals: state.globals,
+      selection: state.selection.map((s) => ({ ...s })),
+      playMode: this.admission.assignment.playMode,
+    };
+    if (body.type === 'updateArgs') assignment.args = { ...assignment.args, ...body.args };
+    else if (body.type === 'setFixture' || body.type === 'setLatency' || body.type === 'injectFailure') {
+      assignment.selection = assignment.selection!.map((s) => {
+        if (s.slot !== body.slot) return s;
+        if (body.type === 'setFixture') return { slot: s.slot, fixture: body.name };
+        return {
+          slot: s.slot,
+          fixture: s.fixture,
+          ...(body.name === null
+            ? {}
+            : { variant: { kind: body.type === 'setLatency' ? 'latency' : 'failure', name: body.name } }),
+        };
+      });
+    }
+    return { assignment, prior: this.phaseValue };
+  }
+  command(body: CanvasCommand) {
+    if (body.type === 'dispose' || body.type === 'mountFrame')
+      return Promise.reject(new CanvasConnectionError('InvalidCommand', 'Use explicit lifecycle admission', 'invalid'));
     this.idle = false;
-    return this.send(body);
+    return this.send(body, false, this.replacement(body));
   }
   async awaitIdle() {
     const result = await this.send({ type: 'awaitIdle' });
@@ -336,8 +492,60 @@ export class CanvasConnection {
     if (result.type !== 'applied') throw new CanvasConnectionError('NotApplied', 'Freeze acknowledgement missing');
     return result.state;
   }
+  canReuse(next: FrameAdmission) {
+    return (
+      this.advertised.has('mountFrame') &&
+      this.admission.boot.mode === 'canvas' &&
+      next.boot.mode === 'canvas' &&
+      next.origin === this.admission.origin &&
+      new URL(next.url).origin === next.origin &&
+      sameIdentity(next.identity, this.admission.identity) &&
+      canonicalJson(next.boot) === canonicalJson(this.admission.boot) &&
+      canonicalJson(next.story) === canonicalJson(this.admission.story) &&
+      next.variant === this.admission.variant &&
+      next.assignment.story === this.admission.assignment.story &&
+      canonicalJson(next.assignment.globals ?? {}) === canonicalJson(this.admission.assignment.globals ?? {})
+    );
+  }
+  disposeFrame(generation = this.announced) {
+    if (this.frameClose?.generation === generation) return this.frameClose.promise;
+    if (generation !== this.announced || generation <= 0 || this.closingDocument)
+      return Promise.reject(new CanvasConnectionError('StaleGeneration', 'Frame generation retired', 'invalid'));
+    const promise = (async () => {
+      if (this.timeout) clearTimeout(this.timeout);
+      this.rejectReady(new CanvasConnectionError('Cancelled', 'Frame retired'));
+      this.clearPending(new CanvasConnectionError('Cancelled', 'Command retired'));
+      this.phaseValue = 'retiring';
+      this.idle = false;
+      try {
+        const reply = await this.send({ type: 'dispose', scope: 'frame' }, true);
+        if (reply.type !== 'disposed' || reply.scope !== 'frame' || reply.generation !== generation)
+          throw new CanvasConnectionError('DisposeMissing', 'Frame ACK missing');
+        if (!this.closingDocument) this.phaseValue = 'frame-disposed';
+        this.lastState = undefined;
+      } catch (error) {
+        if (!this.closingDocument) this.phaseValue = 'failed';
+        throw error;
+      }
+    })();
+    this.frameClose = { generation, promise };
+    return promise;
+  }
+  async mountFrame(next: FrameAdmission) {
+    if (this.phaseValue !== 'frame-disposed' || this.closingDocument || !this.canReuse(next))
+      throw new CanvasConnectionError('NotReady', 'Exact same-document reuse requires successful Frame ACK', 'invalid');
+    const result = await this.send({ type: 'mountFrame', assignment: next.assignment }, true, {
+      assignment: next.assignment,
+      admission: next,
+      prior: 'frame-disposed',
+    });
+    if (result.type !== 'applied' || this.phase !== 'ready')
+      throw new CanvasConnectionError('NotApplied', 'Successor mount ACK missing');
+    return result.state;
+  }
   disposeDocument() {
     if (this.closePromise) return this.closePromise;
+    this.closingDocument = true;
     this.closePromise = (async () => {
       if (this.phaseValue === 'disposed' && this.documentAck) return;
       if (this.timeout) clearTimeout(this.timeout);
@@ -369,16 +577,16 @@ export class CanvasConnection {
     if (!this.documentAck || this.phaseValue !== 'disposed' || !this.idle || !this.lastState)
       throw new CanvasConnectionError('IncompleteReceipt', 'Ready/idle/document dispose evidence is incomplete');
     const assignment = appliedAssignment(
-      this.expected.story,
-      this.expected.variant,
-      this.expected.assignment.playMode,
+      this.admission.story,
+      this.admission.variant,
+      this.admission.assignment.playMode,
       this.lastState,
     );
-    const normalized = await assignmentIdentity(assignment, this.expected.boot);
-    if (normalized.bootId !== this.expected.identity.bootId)
+    const normalized = await assignmentIdentity(assignment, this.admission.boot);
+    if (normalized.bootId !== this.admission.identity.bootId)
       throw new CanvasConnectionError('BootMismatch', 'Effective boot identity changed');
     return {
-      identity: this.expected.identity,
+      identity: this.admission.identity,
       documentId: this.documentId,
       generation: this.announced,
       assignment: normalized.assignment,

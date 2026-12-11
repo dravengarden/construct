@@ -57,7 +57,7 @@ export function memberBoot(
     shell: staged ? view.shell : 'browser',
     theme: member.theme ?? scheme,
     mode,
-    dpr: 1,
+    dpr: mode === 'canvas' ? window.devicePixelRatio : 1,
   });
 }
 export function catalogueManifest(id: DeviceId): ManifestDevice {
