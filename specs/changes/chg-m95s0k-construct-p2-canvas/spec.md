@@ -6,6 +6,7 @@ Child of approved chg-r4vyjb (`b30686f`, `sha256:330b584233d69ec57051981a8a0dd48
 Base is closed P1 chg-nsbkf8 (`bfee0fe`, `sha256:174dfac3c0efce4182ebc1f56cba3527d3d653bd329787b87d0e6d415797ac75`;
 see [Construct format](../../architecture/construct-format.md) and [P1 evidence](../../../packages/evidence/README.md)).
 Follow only the parent's P2 Migration row and S1 (c), (e), (f) obligations ([results](../../../spike/s1/RESULTS.md)).
+Revised against the eleven planner-accepted findings from design review call-vfwaayg1.
 Deliver the real Canvas tool and user-owned dev topology, not another format or renderer. This package is a Draft; the decisions
 below are proposed for digest approval, not authorization to implement, deploy, or activate a route.
 
@@ -27,42 +28,60 @@ below are proposed for digest approval, not authorization to implement, deploy, 
 - Internal bounded preview thumbnails are P2 admission/read-only aids, not product Snapshots or verdicts. P3 owns Snapshot
   runner/CLI, canonical browser/CI acceptance for Snapshots, visual diff, interaction-test workflow, chromeless capture URL/control
   API and `construct-test`. No video output. P4 owns Matrix adoption and legacy retirement; Vue/Svelte/Solid are Later.
-- Cross-project boundary: Construct implements the local dev/registry/route adapter and tests using a fake route registry,
-  separate local processes and temp worktrees. Columbus owns the external Hawk route contract/enablement and any publisher/addon
-  changes; Cowboy owns adoption. Actual route creation/exposure/activation on Hawk, routing or service configuration changes in
-  Columbus, deployment and external repo edits need separate explicit owner authorization and corresponding repo workflow.
-  P2 must validate the real authorized route/socket path and physical target devices before closure; local doubles do not
-  discharge those acceptance obligations. Never initiate authentication, grant permissions or activate routes in the gate.
+- Cross-project boundary: current Columbus route Add/Remove is hostname-only, which cannot fence a stale process from its
+  successor. An owner-approved Columbus conditional route contract change (X1 below) is an explicit integration prerequisite,
+  not a discovery at target-device acceptance. Construct's T2/T3a fake adapters model that target contract from the start.
+  Columbus owns the external contract/enablement and any publisher/addon changes; Cowboy owns adoption. Actual route
+  creation/exposure/activation on Hawk, external configuration changes, deployment and external repo edits need separate
+  owner authorization and corresponding repo workflow. P2 must validate the real authorized route/socket path and physical
+  devices before closure; local doubles do not discharge those obligations. No authentication or activation in the gate.
 
 ## Owner decisions to confirm in review
 
 | Question | Recommended proposed answer (used for this draft unless amended) |
 |---|---|
 | Q1 — Is non-remount in-place update a P2 obligation? The parent requires evidence before claiming it, but assigns no phase for a new supported update path. | No. Keep P1 explicit reset/ACK lifecycle; a future in-place path requires a separate approved parity change. Do not add that optional optimization to P2 by inference. |
-| Q2 — How should an args/Fixture-only winner be promoted? The parent allows input-only Variants but describes module replacement, not an automatic CSF source rewrite. | Require an explicit source replacement that materializes the selected inputs, validate it, then promote. Otherwise return InputPromotionRequired with a repair plan and delete nothing. Do not silently drop a winning input or implement a general story codemod. |
+| Q2 — How should an args/Fixture-only winner be promoted? The parent allows input-only Variants but describes module replacement, not an automatic CSF source rewrite. | Require explicit source replacement(s). Before any deletion, actually mount the candidate base with no Variant override or input patch and verify its applied inputs match the current renderer-verified declared winner. Otherwise InputPromotionRequired or unavailable/invalid receipt, no mutation. No generic CSF codemod or static-only success. |
 | Q3 — Does a Flow require branching or cross-Scene transient state? The parent specifies Script transitions but no graph syntax. | Linear literal Flow membership within a Section, advance only on successful typed Script completion, fresh Frame runtime per Scene; no implicit state transfer or branching DSL. |
-| Q4 — What are the target-device latency/memory envelopes and available physical targets? The parent gives provisional caps and pan policy, not absolute cold/settle or memory SLAs. | Retain the S1/current Host pan threshold; use preliminary real desktop/tablet/phone measurements including physical iOS/WKWebView to agree per-target envelopes/caps before final acceptance runs. Arrange those devices and owner-authorized route acceptance; do not substitute emulation for them. |
+| Q4 — What are the target-device latency/memory envelopes and available physical targets? The parent gives provisional caps and pan policy, not absolute cold/settle or memory SLAs. | Arrange actual authorized route and desktop/tablet/phone including physical iOS/WKWebView. T12 returns preliminary measurements and proposed envelopes/caps; separate G-admission owner checkpoint approves them before T13 final runs. Retain current pan threshold, no emulation substitute or self-approval. |
+| Q5 — Approve the external route-contract prerequisite? Existing hostname-only Add replaces and Remove deletes without incarnation comparison. | Yes: arrange a separate Columbus change X1 with incarnation-bound conditional create/idempotent reuse/delete and independently verifiable mapping; approve its target interface before T2/T3a and verify delivery before real integration. No fallback to unconditional hostname operations, no Columbus edits in this package. |
 
 These are reviewable decisions, not permission to widen the phase. Q1 is deliberately excluded absent an approved amendment;
-Q2–Q4 have the conservative contracts below. Any different answer affecting requirements or verification changes this Draft's digest.
+Q2–Q5 have the conservative contracts below. Any different answer affecting requirements or verification changes this Draft's digest.
+
+## External prerequisite and owner checkpoints (not implementation tasks)
+
+- **X1 (Q5):** the planner arranges a separate owner-approved Columbus route-contract change defining the conditional semantics
+  in req-5bc003. Its exact target contract is approved before T2/T3a; verified delivery is a prerequisite to completing their
+  real adapter integration. Local work may use the target-contract fake while delivery is pending, but cannot claim that
+  dependency discharged. No legacy hostname-only create/delete fallback. X1 is outside Construct ownership.
+- **G-route:** separate explicit authorization for actual route/config/activation and physical device access, after X1 delivery
+  and before T12 real-device measurements. Not implied by P2 spec approval; no route activation from a local task gate.
+- **G-admission (Q4):** after T12 preliminary receipts, the planner obtains and records owner approval of the exact per-target
+  envelope document/digest (cold/settle p95, deadline, memory ceiling, cap, devices/workload). T13 is blocked until this
+  non-task checkpoint is recorded. No executor sets or approves its own final thresholds; changed envelopes require a new
+  checkpoint and repeated acceptance, and any contract change requires an approved spec amendment.
 
 ## Task breakdown
 
 | Task | Depends on | Implementation boundary (one executor per task) | Requirement coverage |
 |---|---|---|---|
-| T1 | P1 | Shared Canvas/Flow AST and stable identity, safe CLI worktree resolver, layout schema/revision/writer library (serving dev only in product); establish local `just verify-canvas`. | req-cp1006, req-cp2001, req-cp2003, req-5bc006, req-5bc008 |
-| T2 | T1 | Service SQLite Canvas/dev registration, agent socket lifecycle and route verification adapter, bounded AST/index/Bar data, events and source-aware CLI lookup/open; bounded desktop link allowlist only; no live route activation. | req-5bc001, req-5bc003, req-5bc004, req-5bc006, req-5bc007, req-5bc008, req-5bc009, req-5bc00d, req-cp2001, req-cp2002 |
-| T3 | T1–T2 | User-owned `construct dev`, locked Vite renderer/plugin and route/register lifecycle, fixed renderer/index/layout endpoints, local CLI layout control and end-to-end two-process local integration. | req-cp2002, req-cp2003, req-5bc001, req-5bc003, req-5bc008 |
-| T4 | T3 | Literal Variant descriptor/discovery, generated lazy globs, multi-module scoped Vite graph/cache/watch invalidation, per-Variant typecheck/lint and local statuses. | req-cp2004, req-cp1008, req-5bc009 |
-| T5 | T4 | `construct promote` plan/apply, path/revision preflight, relocation and rollback, cleanup scoped to selected brief. | req-cp2005, req-5bc008 |
-| T6 | T2–T4 | Real Host registered Canvas selection, sections/frames, layout drag and offline view, bounded preview thumbnails, focus/page routing and last-good state. | req-5bc003, req-5bc004, req-5bc006, req-5bc007, req-5bc009, req-5bc00f, req-cp2003, req-cp2006 |
-| T7 | T3,T6 | Bounded real Host iframe pool, exact v2 transport/identity/admission, document vs Frame disposal and reuse, off-gesture scheduling, resilience. | req-5bc002, req-5bc00f, req-cp2006 |
+| T1a | P1 | Shared Canvas/Flow and typed literal Variant descriptor grammar/AST, source/route/revision/layout schemas, full normalized assignment/boot digest and v2 identity/message contracts (including later controls/scroll); establish `just verify-canvas`. | req-cp1006, req-cp2001, req-cp2003, req-cp2004, req-5bc002, req-5bc003, req-5bc006, req-5bc009 |
+| T1b | T1a | Safe CLI worktree resolver/static path/AST checks (full scoped type/lint in T4), stable keys, cross-process mutation lock/fenced writer and confirmed repair library (fake lease; serving dev only in product). | req-cp2001, req-cp2003, req-cp2005, req-5bc008 |
+| T2 | T1a–b, X1 contract | Service SQLite Canvas/dev registration, durable lease/fence epochs and agent socket, X1 conditional route verification/fake adapter, bounded AST/index/Bar status, source-aware CLI lookup/open; bounded desktop link allowlist. Real adapter completion depends on verified X1 delivery. | req-5bc001, req-5bc003, req-5bc004, req-5bc006, req-5bc007, req-5bc008, req-5bc009, req-5bc00d, req-cp2001, req-cp2002 |
+| T3a | T2, T1b, X1 contract | User-owned `construct dev`, locked Vite plugin, conditional route/register lifecycle and fixed endpoints, fence handoff and cross-process layout commit/repair through HTTP and owner-local CLI. Target-contract fake integration; real adapter completion requires X1 delivery, no activation yet. | req-cp2002, req-cp2003, req-5bc001, req-5bc003, req-5bc007, req-5bc008 |
+| T3b | T3a, T1a | Reusable v2 single-Frame admission/ready/idle/dispose client and internal Host-origin headless parent, actual runtime-check receipt for base/candidate inputs, exact identity. No live pool needed. | req-5bc002, req-5bc008, req-5bc009, req-cp2006 |
+| T4 | T3b | Use T1a descriptor grammar for Variant discovery, generated globs, scoped graph/cache/watch invalidation, logical-role full-graph checks and renderer-verified per-Variant check via T3b. | req-cp2004, req-cp1008, req-5bc008, req-5bc009 |
+| T5 | T4,T3b | `construct promote` plan/apply, actual unoverridden candidate-base input receipt, worktree-global lock/revalidation/durable journal and rollback, cleanup scoped to selected brief. | req-cp2005, req-5bc008 |
+| T6 | T2,T3b,T4 | Canvas-specific CSP document, registered source/sections/positions, layout drag/offline view, preview capture via T3b and full-digest cache, focus/page routing and last-good metadata/thumbnail state. | req-5bc003, req-5bc004, req-5bc006, req-5bc007, req-5bc009, req-5bc00f, req-cp2003, req-cp2006 |
+| T7 | T3b,T6 | Real Host iframe pool using shared v2 client, Frame/document ACKs and reuse, safe document switch/revocation with real browser/frames, live revision preservation, off-gesture scheduling and resilience. | req-5bc002, req-5bc003, req-5bc00f, req-cp2006 |
 | T8 | T7 | Typed P2 settings/actions bindings in Core/React, v2 reports/ACKs, Fixture/preset switcher and Host Story Bar inline/overflow store. | req-5bc002, req-5bc00b, req-5bc00c, req-5bc00g |
 | T9 | T7–T8 | Shared catalogue geometry in the actual stage/renderer, focus/keyboard dispatch and applied overlap; real touch input. | req-cp1007, req-5bc002, req-5bc003, req-5bc00f, req-5bc00g |
-| T10 | T4,T8–T9 | Variant comparison with common Fixture/preset/device/theme selection and correlated scroll sync in the real Host. | req-cp2007, req-5bc00b, req-5bc00c, req-5bc00f, req-5bc00g |
-| T11 | T1,T7–T8,T10 | Script-controlled Frame/Flow UI, step/run/reset and linear Scene transition coordinator. | req-cp2007, req-cp1006, req-5bc002, req-5bc00g |
-| T12 | T2–T11 | Actual Host performance/admission and route/socket/sidecar acceptance harness, physical target receipts after separate owner gates. | req-cp2002, req-cp2003, req-cp2006, req-cp2008, req-5bc003, req-5bc004, req-5bc009, req-5bc00f |
-| T13 | T1–T12 | `construct-design` skill, knowledge/link gate, area map, ADR lineage, reproducible package delivery and final integration evidence. | req-5bc001, req-5bc005, req-cp2008 |
+| T10 | T4,T8–T9 | Variant comparison preserves declared initial Fixture-only alternatives; explicit common override/clear, device/theme and correlated scroll sync in real Host. | req-cp2007, req-5bc00b, req-5bc00c, req-5bc00f, req-5bc00g |
+| T11 | T1a,T7–T8,T10 | Script-controlled Frame/Flow UI, step/run/reset and linear Scene transition coordinator. | req-cp2007, req-cp1006, req-5bc002, req-5bc00g |
+| T12 | T2–T11, X1 delivery, G-route | Preliminary actual Host/device performance harness and measurements including route/layout; propose per-target envelopes, no final admission verdict or approval. | req-cp2002, req-cp2003, req-cp2006, req-cp2008 |
+| T13 | T12, G-admission | Final independent actual Host/device runs against the approved envelope; real route/socket/sidecar/physical acceptance receipts. | req-cp2002, req-cp2003, req-cp2006, req-cp2008, req-5bc003, req-5bc004, req-5bc009, req-5bc00f |
+| T14 | T1a–T13 | `construct-design` skill, knowledge/link gate, area map, ADR lineage, reproducible package delivery and final integration evidence. | req-5bc001, req-5bc005, req-cp2008 |
 
 Register new Canvas/dev paths and the Canvas domain spec in the area map when introduced. Add
 `specs/decisions/adr-5bc003-construct-dev-topology.md` and update only the topology/routing supersession of ADR-5bc001/002;
@@ -104,7 +123,9 @@ The renderer accepts init only from the configured exact Host origin and its par
 the iframe is sandboxed, reads its own renderer origin, and has no Host DOM/IPC or top-navigation privilege. P2 hello reports
 `identity: { sessionId, canvasId, sourceRevision, graphId, graphRevision, bootId }` and a closed features list
 (mountFrame, runtimeControls, keyboard, scrollSync); bootId identifies the validated document environment. Match the registered
-entry before ready and admit only reported features; ready also matches the actual assignment. A new index/layout revision alone
+entry before ready and admit only reported features; ready also matches the actual assignment. The internal headless parent
+uses the same admission client at the configured Host origin, never an alternate accepted renderer parent (req-cp2006).
+A new index/layout revision alone
 does not retire an unchanged member source/graph assignment. The local P1 harness still
 exercises the base protocol; no new-format traffic to v1 and no implicit fallback to unbridged live Canvas controls.
 
@@ -155,10 +176,25 @@ The reserved Host is `construct.columbus.stormbird.xyz`, with HTTPS origin `http
 two former origins, `https://storybook-canvas.columbus.stormbird.xyz` and `https://storybook-review.columbus.stormbird.xyz`, are
 legacyOrigins that redirect to the reserved Host, preserving the request path and query. The legacy external routing contract permits framing
 only the static preview's iframe.html by this Host. The P2 dev route is separately bound to an active registered owner process
-and fixed renderer/index/layout endpoints; permit framing the renderer document only by this Host, with exact registered origin
-and path admission, and only the required Host-to-dev layout connection (req-cp2002/3). Keep legacy publication routing intact.
-Never use a suffix wildcard as authority to admit a dev server; constrain new-format routes to the verified active registry,
-including CSP/connect policy and revocation. Routing activation and external gateway changes require explicit owner approval.
+and fixed renderer/index/layout endpoints; permit framing the renderer only by this Host and only required direct layout traffic.
+X1 is a prerequisite Columbus contract change: today's Add replaces by hostname and Remove deletes by hostname, neither is safe
+for P2. Conditional create requires current owner/incarnation authority and expected absent host or idempotent retry of the same
+binding/receipt; retired authority or conflicting mapping rejects. Conditional delete compares exact host, route receipt and incarnation, stale receipt
+cannot remove a successor; retries return the prior result. Independently read back the exact origin/endpoint/incarnation and
+revocation. T2/T3a fake adapters model these semantics, not the current hostname-only API; no production fallback.
+
+Serve a distinct Canvas Host document on the same fixed origin (GET with opaque canvas id), with response CSP snapshot of its
+verified active dev origin: exact `frame-src <that origin>` and `connect-src 'self' <that origin>`, or
+`frame-src 'none'; connect-src 'self'` when offline.
+Keep the existing legacy review/home CSP and behavior (legacy wildcard frame-src and connect-src self); never apply that wildcard
+to Canvas admission. An already-loaded document cannot widen response CSP on a registry event. Home open before dev registration
+can receive metadata but cannot admit new-format frames even if legacy wildcard would allow loading. Selecting a Canvas/new origin
+requires a fresh same-Host document response, not dynamic CSP mutation. On switching Canvas/origin, incarnation replacement
+(even same hostname) or revocation, block admissions/writes and discard capabilities immediately; await all retiring v2
+document ACKs (or mark failed/unreachable slots and discard without claiming cleanup) before the same-Host navigation. Revoked
+source reloads a read-only document with no old dev origin; successor uses new policy/identity. No adopter top navigation.
+Unrelated index/layout change with the same origin/session/graph does not force teardown. Legacy v1 navigation is unchanged.
+Routing activation and the X1 external change require separate explicit owner authorization, not local gate actions.
 - Verified-by: `check:verify`
 
 ### MODIFIED req-5bc004 @ sha256:041aadf8beca: Thin desktop shell
@@ -235,6 +271,9 @@ Keep Canvas/dev sources in the service-owned registry alongside, not replacing, 
 Canvas path a stable opaque id, each dev run a fresh incarnation, and index/semantic/member source/graph/layout states distinct
 verified revisions (req-cp2001).
 Register/renew/unregister only the attested owner session (req-cp2002); forbid active collisions or stale incarnation updates.
+Persist monotonically increasing per-worktree writeFence epochs across incarnations/service restart. Revoke an old lease before
+issuing its successor fence; the successor is not write-ready until it installs that fence under the shared cross-process
+mutation lock (req-cp2003). Commit authorization and lease retirement are ordered by the current registry, not cached credentials.
 Source events carry identities/revisions so clients discard retired results. Retain bounded last-good index/layout/preview when a
 source is invalid, missing, offline or unreachable, with explicit status; without a current reachable registered dev it is read-only.
 Restart never treats a saved origin as a live lease; re-registration is required. No worktree database or design verdict storage.
@@ -257,13 +296,23 @@ The default agent socket is `/run/construct/agent.sock`.
 `CONSTRUCT_SOCKET` overrides this path, with `STORYBOOK_CANVAS_SOCKET`
 honored as a fallback.
 
-P2 adds closed dev-register/dev-renew/dev-unregister agent-socket operations with peer-uid/session authorization (req-cp2002).
-`construct dev` runs as the owning user; `construct check <canvas.ts>` uses safe path/AST resolution and per-Variant checks.
+P2 adds closed dev-register/dev-renew/dev-unregister and dev-authorize-layout-commit agent-socket operations with
+peer-uid/session authorization (req-cp2002/3); commit authorization does not write files.
+`construct dev` runs as the owning user. `construct check <canvas.ts> --offline --json` reports separate static AST/path/type/
+authoring status and runtime not_run; a successful static-only check may exit 0 but is explicitly static-only, never fully valid.
+Without offline, check requires actual matching ready/idle/document-dispose receipts from the T3b verified renderer client for
+each checked member, bound to current source/graph and complete normalized assignment/boot digest (req-5bc009, req-cp2006).
+Report runtime pass/fail/unavailable separately; online success/fully valid requires static pass AND current runtime pass for
+every checked member, absent/stale/failed receipt cannot yield success.
+Runtime unavailable/timeout is operational failure; invalid checked input/graph is invalid, with typed diagnostics. This is mount
+validity, not a P3 interaction/visual verdict. Service static metadata and typecheck alone never count as render evidence.
 Use explicit `construct list --canvas`, `show --canvas <id-or-path>` and `open --canvas <id-or-path>` source selectors;
 resolve paths locally and send only registered ids. Legacy invocations/output remain unchanged; dev unregisters only its
 current owner session. New links carry opaque Canvas/Frame ids, never arbitrary origin/path (req-5bc004).
 `construct layout <canvas.ts> --edit --json` submits a bounded revisioned JSON edit from stdin to that serving dev's owner-only
 local control endpoint; Host drag edits go directly to its authorized HTTP endpoint.
+`construct layout <canvas.ts> --repair --confirm --json` is explicit invalid-sidecar repair via the same writer: stdin gives
+expected semantic revision, exact raw-byte SHA-256 and complete valid replacement document (req-cp2003). No offline repair.
 `construct promote <variant>` plans and explicitly applies chosen source replacement (req-cp2005). Machine-readable JSON diagnostics,
 0 success / 1 operational error / 2 invalid input or usage, including missing/offline/conflict; preserve legacy commands and exit codes.
 The service is neither writer nor relay for layout, interactive commands or promotion; no live dev means no layout mutation.
@@ -283,9 +332,16 @@ can refresh in place.
 
 New-format named Frames use their declared catalogue device unless explicitly changed by the reviewer; comparison members use
 one group device (req-cp2007), with shared orientation/shell/theme controls. The actual renderer, Host geometry and bounded
-preview capture use one normalized assignment. Member source/graph revision plus story/export, Variant, args, Fixture/presets,
-device/orientation/shell/DPR/appearance and play mode identify previews and live assignments (req-cp2006). Never reuse an image or
-live document as current for a different identity; a prior image may remain labelled stale until the matching successor is ready.
+preview capture use the shared T1a closed normalization of the **entire** assignment and boot environment. Digest canonical JSON
+(sorted keys, normalized defaults/finite values) including Story/export, Variant, effective args, globals, selected Fixture
+slots/presets, play mode and full supported boot options: catalogue device/orientation/shell, actual viewport/DPR, locale,
+timezone, theme, mode, epoch and animation policy. Source/graph revision identifies nonserialized seeds/Layer code, not raw
+runtime objects. Pin or reject any environment/assignment field not supported by that schema; never silently omit variation.
+Preview key is session/member source/graph revision + SHA-256 of full normalized assignment and capture boot environment +
+preview policy version. Runtime receipts use the same complete normalization for their actual mode. Match the actual reported
+effective inputs and boot digest on ready; where defaults can only resolve in the renderer, do not infer a valid effective key
+from static metadata or hit a different prior cache entry. Publish only under the verified effective identity and current revision.
+Never reuse an image or live assignment as current for a different identity; a prior image may remain explicitly stale.
 Invalidate affected caches on source/draft/index change without losing navigation or unrelated last-good views. These are internal
 preview thumbnails only, not P3 Snapshot artifacts or verification verdicts.
 
@@ -467,8 +523,12 @@ Domain and is the thin atom-to-props bridge. View (`*.view.tsx`) has layer edges
 open/focus/IME state (useState), refs (useRef), ids (useId) and observers, not domain state, data effects, API clients or
 fetch/WebSocket/EventSource/localStorage. Live modules are entry-only, Fixtures story/canvas/test-only; Scenes require scene() and
 Connector-only render. No production import of drafts; exclude drafts from production builds/default typecheck.
-`construct check` checks each Variant separately against its selected Story and scoped module graph, including replacement
-types/exports and private draft DAG (req-cp2004); no cross-Variant imports or default build of draft globs.
+`construct check` checks each Variant separately against its selected Story and **full effective scoped graph** (req-cp2004).
+Each replacement inherits the replaced original module's logical layer role, regardless of its physical draft path/suffix;
+resolve and check all reachable private companions with their verified logical role (reject missing/ambiguous roles).
+In Variant mode do not classify-and-skip draft edges/files: inspect effective imports (including aliases, reexports, types and
+supported lazy edges) and syntax/provider boundaries for originals and replacements. Type-compatible View or Model replacement
+that violates its role/DAG/purity fails even if TS assignability passes. Retain production exclusion and no cross-Variant imports.
 Enforce this DAG/purity using Biome overrides and an import-graph checker covering resolved aliases, reexports, type imports and
 relevant script blocks in .vue/.svelte files. Gate authoring examples and adopter-shaped fixtures, not a rewrite of the existing Host or
 Matrix.
@@ -510,24 +570,25 @@ owning user. Listen on loopback, use actual P1 CSF/React adapter and local graph
 or second runtime. Host and hardened service never spawn it, evaluate adopter modules, relax home write protection, memory/task
 bounds, or become a proxy for commands. Service owns its registry, bounded indexes/previews and Host assets.
 
-Use distinct closed `dev-register`, `dev-renew` and `dev-unregister` operations on the existing agent socket. Bind owner to
+Use closed `dev-register`, `dev-renew`, `dev-unregister` and `dev-authorize-layout-commit` on the agent socket. Bind owner to
 kernel peer uid (allowlist and canonical worktree ownership), not request identity. Registration supplies worktree, fresh
 incarnation, loopback endpoint, exact routed HTTPS origin and verifiable route receipt. Independently verify the configured
 read-only route registry maps that origin to this owner-run endpoint and the fixed renderer identity endpoint proves this
 incarnation; an unverified/unreachable/mismatched route is not live. No registration by arbitrary origin string or suffix.
 At most one active incarnation per owner/worktree and one per route origin; re-register same identity idempotently, reject
-conflicting active claims. Return an opaque session lease bound to uid/incarnation; renew every 5 seconds with 20-second
-server-monotonic expiry (inject clock in tests). Only the current owner/lease renews or unregisters; stale session/revision
-updates cannot revive or replace a source. On service restart saved sessions are offline until verified registration. Losing
-route/lease revokes live admission and layout capability; keep bounded last-good readonly data.
+conflicting active claims. Return opaque session lease and durable monotone writeFence (req-5bc007); renew every 5 seconds
+with 20-second server-monotonic expiry. Only current owner/lease renews, authorizes layout commit or unregisters. Stale session/
+revision cannot revive a source; restart saved sessions offline. Route/lease loss revokes live admission and writes, retains
+last-good read-only data. New incarnation installs its fence under the worktree lock before write-ready (req-cp2003).
 
-The user process requests its per-server `hawk route` through a narrow adapter to the approved external contract. Probe only
+The user process requests its per-server `hawk route` through the X1 conditional adapter (req-5bc003), not hostname-only Add/Remove.
+T2/T3a fake implements the target conditional contract, including rejecting stale deletes/creates after successor registration.
+X1 contract approval precedes adapter work; verified X1 delivery precedes real binding completion. Probe only
 the fixed identity/index endpoints of a route verified against the trusted registry before registering it as live. Ready means
 bind + verified route + accepted initial bounded index response; individual invalid/missing Canvas records are local statuses,
 not denial of valid sibling Canvases. Handle failure/stop by retiring the session, ceasing new work and releasing
-only its own route/control resources. A crash expires the lease; no service process killing, arbitrary route deletion or
-automatic resurrection. Route removal/activation policy belongs to Columbus; if its authorized contract cannot prove the
-mapping or revocation, require a separate approved integration change, not weaker checks.
+only its own route/control resources by conditional receipt/incarnation deletion. A crash expires the lease; no service
+process killing, arbitrary route deletion or automatic resurrection. No weaker route fallback.
 
 Expose fixed versioned dev endpoints: GET `/__construct/v2/identity`, GET `/__construct/v2/index` (bounded source/index/layout
 snapshot), GET `/__construct/v2/frame/<graph-id>` (registered graph only, closed validated boot environment and opaque assignment
@@ -535,20 +596,19 @@ identity, not a filesystem path) and POST `/__construct/v2/layout`. The renderer
 a product capture URL/API. Except the verified registration probe above, the service fetches only the current registered origin
 and allowed read endpoints with bounded deadlines/bytes, no redirects or arbitrary source URLs. It parses supplied Canvas and
 explicitly identified preview/story/descriptor text using non-executing AST
-readers, validates projection/revision and publishes closed status/metadata; it does not serve adopter source to the Host API.
-Publish the separate semantic/member/graph/layout revisions; invalid Variant source is a local member status, not a failed entire Canvas. Legacy
+readers and publishes validated revision/status/metadata, never adopter source to Host API; distinguish static-only from actual
+renderer receipt (req-5bc008). Publish separate semantic/member/graph/layout revisions; invalid Variant is local status. Legacy
 review registry/API/route remain unchanged. Source and geometry changes notify the Host via its existing event stream.
 
 Reviewer API remains exact same-origin/CSRF/fetch-metadata checked; layout is a direct narrow Host-to-dev request with exact
 Host origin/CORS, method/body schema and short-lived unforgeable capability bound to current session and Canvas (obtained via
-the authenticated reviewer API, revocable/expiring no later than lease). No credentials in URLs, logs or last-good DB data.
+the authenticated reviewer API, bound also to writeFence and expiring no later than lease). No credentials in URLs/logs/last-good data.
 CLI layout uses the owner-only local dev control channel and same writer, not a service filesystem operation. Frame routes
 allow only the renderer document to be framed by the fixed Host, never top-level Host navigation to adopter origin.
-No wildcard admission or unregistered redirect; refresh the Host's dev-origin connect/frame policy safely on registry change.
-Keep legacy routing/CSP policy and explicit source admission checks. Test local route double in `just verify`; actual
-authorized route/socket lifecycle and cross-project activation require a separate owner-gated receipt (T12).
+Use Canvas-specific response CSP and safe document switch/revocation in req-5bc003, not dynamic widening. Gate local route
+double in `just verify`; actual authorized route/socket lifecycle after X1/G-route requires final receipt (T13).
 - Verified-by: `check:verify`
-- Verified-by: manual:owner-authorized real dev route and agent socket acceptance receipt (T12)
+- Verified-by: manual:owner-authorized real dev route and agent socket acceptance receipt (T13)
 
 ### ADDED req-cp2003: Committed layout sidecar and single writer (req-cx0001, req-cx0008)
 
@@ -560,18 +620,29 @@ literal Canvas-relative glob; member is reserved "base" or canonical relative Va
 Unique keys, at most 4096 entries within 1 MiB, finite coordinates in logical Canvas px
 (abs <= 1000000). Section coordinates relative to Canvas; member/frame coordinates relative to their Section. Device dimensions,
 pan/zoom, selection and applied runtime state do not live in layout. Missing positions use deterministic semantic-order defaults;
-unmatched prior positions are ignored but retained, not rewritten on read/reorder/temporary errors. Invalid JSON/schema is a
-repairable diagnostic and last-good read-only, not silently reset.
+unmatched prior positions are ignored but retained, not rewritten on read/reorder/temporary errors. Invalid JSON/schema returns
+diagnostic with exact raw-byte SHA-256 and last-good read-only; never silently reset.
 
 Use one serving dev writer for Host and CLI: `{ canvasId, semanticRevision, layoutRevision, edits }` with bounded closed
 set-position/remove-key edits, exact stable keys; removal is explicit (can clean existing stale entries), no arbitrary file path.
 Host transforms drag pointer to logical positions in memory, submits once on drag end, no writes for pan/zoom or each move.
 `construct layout <canvas.ts> --json` reads current positions/revision; `--edit --json` reads the bounded edit from stdin and
 submits it to the same dev (owner-local). Offline read/check may inspect the sidecar; no offline edit.
-No running dev, stale identity/revision or invalid sidecar means no writes. Use per-Canvas serialized compare-and-swap on
-current semantic revision and exact layout bytes hash (missing sentinel); return conflict/current state for refresh, not last-write-wins.
+No running dev, stale identity/revision or invalid sidecar means no ordinary writes. Use one owner-private OS-backed cross-process
+mutation lock keyed by canonical worktree, stable across incarnations/briefs (also promotion/fence handoff), not an in-process mutex.
+Registry revokes old lease before successor fence; new incarnation installs durable current writeFence and becomes write-ready
+under this lock. Request admission is insufficient: under lock compare request semanticRevision/layoutRevision to current
+semantic index and exact layout-byte hash (missing sentinel), repeat at commit immediately before rename with lease/incarnation/
+fence validation. Obtain bounded one-use registry commit authorization for that session/fence/Canvas/revision ordered against
+lease retirement and expiring no later than lease; no cached authority, expired/unavailable grant or changed raw bytes.
+Retirement first rejects validation; a grant that won ordering completes or aborts under lock before handoff (no extension/
+rename after expiry). Never an old commit after new write-ready. Reject stale HTTP capability
+and old owner-local CLI endpoint equally. Return conflict/current state, not last-write-wins, no writes on failure.
+Explicit `--repair --confirm --json` (req-5bc008) replaces an invalid sidecar only via the same writer/lock/fence/commit check:
+expected semantic revision + exact current raw-byte SHA-256 + complete valid replacement document from stdin. Missing confirmation,
+changed hash or invalid replacement rejects; no partial repair, blind rewrite or offline Git-conflict exception.
 Canonically sort by serialized key, indent two spaces and final newline, retain untouched entries, no rewrite for identical bytes.
-Use validated contained parent/regular file, same-directory temp + flush/atomic rename and cleanup; failure leaves prior bytes.
+Use validated contained parent/regular file, same-directory temp + flush/atomic rename/parent flush and cleanup; failure leaves prior bytes.
 Report actual persisted revision after success. No service writes, no auto-commit; sidecars are ordinary committed worktree files.
 - Verified-by: `check:verify`
 
@@ -583,10 +654,10 @@ P2 proposed descriptor is a closed typed value, not a Story format: named import
 named base Story import from relative `*.stories`, one `export default defineVariant(StoryRef, { ... })`. Optional fields:
 literal bounded JSON `args` object (native Story args type), `fixture` string or literal `selection` of P1 slot/Fixture/preset
 choices (mutually exclusive), and `modules` array of literal `{ from: String, to: String }` mappings (default empty).
-At least one nonempty change,
-no unknown fields, spreads, dynamic paths or extra statements. Each descriptor's StoryRef must resolve to its group base
-module/export. Validate AST references and paths without executing, validate actual arg types and selected named Fixture graph at
-render/check; no raw Layer serialization or appended acquisitions. A descriptor is metadata; replacement source files are separate.
+At least one nonempty change, no unknown fields, spreads, dynamic paths or extra statements. T1a provides shared grammar/types;
+descriptor StoryRef resolves to its group base. Static AST/path/TS checks do not execute or prove actual Fixture graph/render.
+Require runtime receipt per req-5bc008 for actual applied inputs; no raw Layer serialization or appended acquisitions.
+A descriptor is metadata; replacement source files are separate.
 
 Mappings identify canonical existing local source modules outside drafts and regular compatible TS/TSX files inside that
 Variant's own companion tree; no duplicate originals/targets, chains, cycles, dependency/other-Variant/escaping paths.
@@ -604,8 +675,9 @@ glob keys), not unrelated siblings/base. Shared-source change affects its actual
 with awaited teardown, not unsupported in-place HMR of the old Frame. Ignore retired revisions and late builds.
 Missing, invalid, building or failed variants are local status tiles with last-good preview if available; other frames keep working.
 
-`construct check` uses a separate scoped typecheck/import-graph/lint for each Variant and native args/Story/override export
-compatibility, with repairs per file; base/default production build/typecheck excludes all drafts and generated dev globs.
+`construct check` statically checks each full scoped graph, including inherited logical roles of replacements/private companions
+(req-cp1008), no draft skip, plus native args/Story/override type compatibility. Report static-only or runtime-verified
+status as req-5bc008; T4 uses T3b actual renderer receipts. Base/default production excludes drafts and dev globs.
 Test actual multi-module nested replacement, base and two variants concurrently, and edit/add/remove/shared-edge invalidation,
 not only the static S1 example.
 - Verified-by: `check:verify`
@@ -613,24 +685,32 @@ not only the static S1 example.
 ### ADDED req-cp2005: Explicit, validated Variant promotion (req-cx0004, req-cx0007)
 
 `construct promote <variant>` resolves one current worktree/Canvas/group/descriptor id (explicit Canvas qualifier if ambiguous).
-The default JSON plan is non-mutating: chosen maps, checked graph revision, byte hashes/modes of inputs and destinations,
-and exact deletion set for that brief's discovered descriptors/private trees. Selection stays in chat; an agent invokes
+The default JSON plan is non-mutating: chosen maps, checked source/graph and runtime receipt digests, byte hashes/modes of
+inputs, all write/delete targets and exact deletion set for that brief's descriptors/private trees. Selection stays in chat; an agent invokes
 `--apply --plan-digest <digest>` only after explicit selection/authorization, no Host winner/approval store.
 Unknown files in the deletion scope, non-owned path, stale map/revision, changed original or conflicting worktree edit abort.
 Preserve unrelated dirty files, other briefs, layouts and Git state; no implicit reset, commit, push or deployment.
 
-Proposed input-promotion guard (Q2): args/Fixture metadata choices are not production source by themselves. Require explicit
-checked source replacement(s) materializing the winning inputs, including Story/Fixture source when needed; if a winner is
-input-only or the winning input changes are not materialized, return InputPromotionRequired with intended values/repair plan
-and delete nothing. No automatic arbitrary CSF source rewrite and no silent loss of the chosen state.
+Proposed input-promotion guard (Q2): args/Fixture metadata choices are not production source. Require explicit checked source
+replacement(s) materializing the declared winner (not transient group override), including Story/Fixture source as needed.
+For input-only/unmaterialized inputs return InputPromotionRequired with intended values/repair plan and delete nothing.
+No automatic CSF rewrite or silent loss of chosen state.
 
-Preflight the resulting production graph in an isolated candidate overlay as the user: relocate mapped replacement bytes to
-original paths, resolve imports in their destination context, reject unmapped private helper dependencies/remaining draft
-imports, run type/authoring checks and verify chosen input materialization. Do not promote on invalid candidate. Serialize
-apply per worktree/brief, revalidate paths/digests before writes; journal touched bytes/modes, use atomic per-file replacement
-and rollback/recovery on partial failure/interruption. Affected dev graph publication observes the transaction boundary;
-no successful revision until completed or rollback/recovery settled. Delete only the reviewed
-descriptor/companion set including the selected draft after successful materialization; never remove unrelated content.
+Preflight the resulting production graph in an isolated owner-run candidate overlay: relocate mapped bytes, validate destination
+imports/no residual draft deps and type/authoring checks. Use T3b actual portable renderer ready/idle/dispose evidence for the
+current declared winner and the candidate base with same boot environment, **no Variant module override, descriptor args/
+Fixture patch or group input override on candidate**. Compare actual applied args/globals/Fixture selections to the winner,
+not inferred static metadata; missing, failed, stale or unequal receipt prohibits deletion. Candidate uses an owner-private
+local parent/renderer with the same exact configured-origin v2 checks, no production route activation or service execution.
+Bind receipt to exact candidate bytes and plan revision.
+
+Acquire the canonical **worktree-wide cross-process mutation lock** (req-cp2003) for apply, not brief-level lock. Inside lock
+re-verify every write/delete target's path, content hash, mode/ownership/permissions and parent permissions, exact set and
+reviewed plan/receipt revision; abort conflict before mutation. Flush durable journal of touched bytes/modes and its parent
+before first write; atomic per-file replace/deletion, flush affected directories, persist completion or rollback/crash recovery
+under same lock; do not release/declare success
+until transaction or recovery settles. Affected graph publication observes this boundary. Delete only reviewed descriptor/
+companion set including selected draft after verified materialization, never other content or another transaction's changes.
 Return actual result/diagnostics; trigger affected dev graph/index refresh and render the promoted base with no draft dependency.
 - Verified-by: `check:verify`
 
@@ -655,24 +735,28 @@ Source removal/lease loss/index errors/HMR invalidate only affected assignments;
 change does not reload a matching document or disable its valid controls. Existing bounded backoff and four automatic
 reloads per frame per minute (req-5bc00h) apply; local status/details/manual retry, do not obscure stage centre or crash siblings.
 
-The service's bounded headless preview facility may request the same registered renderer's internal capture assignment with
-P1 deterministic environment, ready/idle, thumbnail, awaited document cleanup; never execute/import adopter code in service
-or relay live interaction. Only fixed verified source/assignment, bounded jobs/bytes/deadline, no arbitrary navigation, late
-result cannot populate a current cache. Thumbnail identity includes session/source/graph revision, Story/export/Variant,
-normalized declared args/Fixture/preset/play mode and device/orientation/shell/appearance/DPR (req-5bc009). No capture of
-arbitrary transient live state or one-shot replay. Prior preview may remain explicitly stale; missing gets placeholder.
-Use these images for admission/offline read-only Canvas; no baseline update, Snapshot verdict/CLI/diff or external capture API.
+The bounded headless job navigates an **internal Host-origin parent**, never directly to renderer iframe.html. Service-issued
+one-use job id binds current route/assignment; parent has exact CSP and one sandboxed iframe. Reuse T3b admission client: exact origin/source init+hello,
+matching ready, awaitIdle/freeze in P1 capture mode, capture only frame thumbnail, await document-dispose ACK/release before
+publishing. Online mount check uses same admission/idle/dispose receipt without image. Never relax renderer parent/origin checks.
+Failure/no ACK/late identity means no current result; close failed job. Bounded jobs/bytes/deadline, no arbitrary navigation,
+adopter execution in service or live relay. Key/match full normalized assignment+boot digest per req-5bc009, no transient
+state capture or one-shot replay. Prior image explicitly stale or placeholder. Internal service-owned job only, no public
+capture/control API, baseline update, Snapshot CLI/verdict/diff.
 - Verified-by: `check:verify`
 
 ### ADDED req-cp2007: Synchronized Variant comparison and Script/Flow playback (req-cx0004, req-cx0005)
 
 A Variant group shows real base Story and discovered alternatives side by side (stable member ids), retaining per-Variant args
-and isolated runtime/graph. One common device (persisted valid group choice, otherwise catalogue desktop default), orientation,
-shell, appearance and Fixture/preset selection; named frame declarations remain authoritative until explicitly overridden.
-Synchronize only compatible reported slot/name/alternative choices across members. Show empty/huge and latency/failure names
+and isolated runtime/graph. Initially group Fixture override is unset, not restored from a prior comparison session: each member renders its own declared inputs, including
+Fixture-only Variant selection/preset (base uses its declarations). One common device (persisted valid group choice, otherwise
+catalogue desktop default), orientation,
+shell and appearance. Only explicit user action applies compatible group slot/name/preset override; clearing it restores each
+member's original declared selection, not a shared default. Preserve named frame declarations. Show empty/huge and latency/failure names
 from the actual P1 catalogue/Schema-tagged failure map; one active alternative per slot, replace before acquisition, never synthesize
-or append Layers. Group command validates current targets, fans out correlated ready-generation requests, retains declared desired
-inputs for nonlive members; each applied only on its own ready/ACK. Missing/incompatible/busy/failed member is explicit
+or append Layers. Group command validates current targets, fans out correlated ready-generation requests; nonlive members keep
+their declared inputs plus current explicit group override (if any) and validate on admission. Each applied only on its own
+ready/ACK. Missing/incompatible/busy/failed member is explicit
 mixed/pending/local error, not silent fallback or a globally successful partial apply. Device/boot changes follow fresh-doc rules.
 No action/Script cursor or transient Model state synchronization.
 
@@ -680,7 +764,7 @@ Sync scroll over v2 on common logical surface keys: document scrolling element b
 scroll surface registered to an actual element (no remote selector). Report normalized x/y fractions in [0,1] on user scroll,
 apply/clamp on sibling ready surfaces and ACK actual fraction; no echo loop (correlated applied report + monotonic generation
 sequence), ignore stale/removed/unsupported surface, show unsynced if not common. Restore desired declared selection/scroll
-when re-admitted, never replay one-shots. Keep controls and comparison status in existing Host chrome.
+when re-admitted (cleared group override restores declarations), never replay one-shots. Keep controls/status in existing chrome.
 
 Regular live Frame exposes explicit normal vs Script-controlled mount; normal CSF play once, controlled zero steps at mount.
 Step/run/reset use P1 typed runner, idle waits, correlated command admission and reset remount. Mode switch resets with declared
@@ -702,7 +786,7 @@ recording timeline. No branching DSL, external capture, visual diff or Snapshot 
 
 ### ADDED req-cp2008: Target-device admission and operational acceptance (req-cx0008)
 
-P2 closure requires actual real Host receipts, not S1 iframe-pool numbers or desktop emulation. Exercise representative full-screen
+P2 closure requires T13 actual Host receipts, not S1 iframe-pool numbers or desktop emulation. Exercise representative full-screen
 Scenes with async/large Fixtures, real CSF Scripts, multiple scoped Variants, thumbnails/evictions, actual chrome/gesture/input
 and route/socket/sidecar path. Use target desktop and physical tablet/phone, including actual iOS/iPadOS WebKit/WKWebView as
 applicable and the Mac fixed-Host shell when targeted; record device/OS/browser/
@@ -721,44 +805,49 @@ If not, lower cap (including below 2 if required), adjust admission, repeat; do 
 Record baseline/live/post-disposal heap where available and actual process/device memory with platform-appropriate method,
 at least ten eviction/reassignment cycles; verify bounded live/retiring document count and balanced Frame acquisitions/releases,
 no progressive leaked scopes/queue or unbounded memory growth. Distinguish browser caches and JS heap from process memory; no
-claim of total release merely from GC. Q4: absolute cold/settle and memory ceilings are not specified by the parent; record
-preliminary measured distributions, agree explicit per-target cold/settle p95 limits, real completion deadline, memory ceiling
-and cap with the owner before final independent acceptance runs. Report p95/max/peak against that declared envelope, no valid
-workload deadline failures or progressive leak. Changed envelopes require explicit acceptance and repeat measurements, not a
-post-hoc pass. Missing physical
+claim of total release merely from GC. Q4: T12 preliminary measurements propose per-target cold/settle p95 limits, deadline,
+memory ceiling and cap; no approval/pass in that task. Separate G-admission owner checkpoint records approved envelope digest;
+only then T13 repeats independent runs and reports p95/max/peak against it, no valid workload deadline failures or progressive
+leak. Changed envelopes require new checkpoint/repeated runs, not post-hoc pass. Missing physical
 or authorized route/write evidence, failed admission or unaccepted envelopes leave P2 acceptance open; do not claim 6/3/2 go or
 close without evidence or a separately approved amendment. Retain raw samples including failures, exact commands, logs/hashes.
 - Verified-by: `check:verify`
-- Verified-by: manual:owner-accepted real Host target-device latency, pan, memory and eviction receipts (T12)
+- Verified-by: manual:owner-accepted real Host target-device latency, pan, memory and eviction receipts (T13 after G-admission)
 
 ## Verification
 
-Grow `just verify-canvas` inside `just verify` from T1 onward. A local integration gate uses isolated temp worktrees, real
-separate dev/service processes, test socket/route adapter and actual Host/renderer browser endpoints; no live Hawk activation,
-external repository writes or product P3 tests. Keep `verify-format` (strict Biome, locked P1 native/portable and pixel refs)
-and all legacy tests/builds/flake checks passing, including byte-identical v1/addon protocol. These are implementation acceptance
-requirements, not evidence already obtained by drafting.
+Grow `just verify-canvas` inside `just verify` from T1a onward. Local integration uses isolated temp worktrees, distinct
+owner-dev/service processes, test socket and X1 target-contract route fake, and actual Host/renderer browser endpoints; no
+Hawk activation or external repo writes. T1a shared AST/descriptor/identity/wire contracts are inputs, not deferred to
+consumers. T3b single-Frame verifier is independent of T7 pool. T6 tests metadata/layout/cache and its internal parent;
+actual live pool/teardown/gesture/CSP-switch evidence belongs to T7 or later.
+Keep `verify-format` (strict Biome, locked P1 native/portable and pixel refs) and legacy tests/builds/flake checks passing,
+including byte-identical v1/addon protocol. These are implementation acceptance requirements, not evidence already obtained by drafting.
 
 | Task | Required evidence at P2 closure |
 |---|---|
-| T1 — resolver/AST/layout | Typed and static old Canvas + literal Flow grammar agree with evaluated renderer; unknown/duplicate flow members/fields and dynamic forms reject at locations. Compiled AST sentinel never executed; canonical alias/relative path, worktree collision, missing file, out-of-root/symlink/nonregular/oversize inputs reject with no outside reads/writes. Stable tuple keys over reorder and rename, absent/default/stale positions, invalid sidecar, canonical bytes, CAS conflict/concurrent writers, no-op and injected write failure preserve prior contents. |
-| T2 — registry/socket | Temp SQLite + real agent socket peer uid admission and negative wrong owner/lease/route/identity, two worktrees/canvases with the same title no collision, same-worktree active collision, idempotent registration/renewal, clock-expiry/crash/restart/offline revival only by fresh verified session, revocation and stale revision/event filtering; index-only change preserves unaffected member identity. Bounded source/Bar AST projection without execution, malformed/missing/over-limit source and mismatched route rejected, last-good retained stale. Preserve legacy review/HTTP/CSRF/socket CLI tests. Source-aware open/link/deep-link exact fixed Host allowlist (native test on Mac). |
-| T3 — dev/topology/write path | Real user-owned loopback Vite process renders P1 Scene, registers only after verified route and usable index, no child execution or worktree write by hardened service. Local route adapter permit/refusal/stop/restart/expiry only affects own session and route; two worktrees independent; no authentication in automated gate. Direct exact Host origin/capability layout requests vs owner-only CLI same writer, invalid/stale/unauthenticated requests and offline no-write, drag/write CAS and disk receipt. Verify bounded index/revisions/report path, service-side non-executing parse. |
-| T4 — variants | Typed literal args/Fixture selections and multi-module descriptors; reject ambiguous/missing/dynamic/escaping/cross-Variant maps and incompatible replacement types. Actual lazy generated glob equals discovery; base + two nested multi-module variants concurrently render distinct graphs incl alias/reexport/literal lazy import/style dependency, shared package identity. Add/edit/rename/remove and shared dependency change invalidate affected cache keys and await doc reset; retain unchanged sibling/base keys and last-good on local build failure, never accept late revision. Per-Variant TS/import check and production build/default typecheck excludes drafts. |
-| T5 — promote | Non-mutating plan with exact files/hashes; explicit chosen apply materializes code and winning inputs in base, removes only selected brief's recognized drafts, renders base without draft imports; unrelated dirty files/layout/Git state intact. InputPromotionRequired, unknown/ambiguous id/path/deletion, stale graph/digest, destination conflict, relocation/unmapped import/type error leave bytes unchanged. Inject mid-apply failure/interruption and verify journal rollback/recovery, no partial success or auto commit/push. |
-| T6 — real Canvas | Actual Host opens registered Canvas, matches AST sections/frame/group ids and stored logical positions, pan/zoom/focus/page/navigation stable through revision and deep links. Drag at non-unit zoom saves once on end, reload persisted positions, concurrent conflict refresh, layout-only change keeps live graph/preview identity, no writes for camera/offline/invalid source. Bounded real renderer thumbnail capture cleanup and cache identity vs stale result, last-good/no-live states and local missing/invalid/build status tiles. Legacy publications, review JSONC, UI and navigation unchanged. |
-| T7 — pool/bridge | Real Host + actual iframe renderer: exact verified origin/source/identity handshake, malformed/oversized/unsupported/stale source/doc/gen/request rejected; bounded slots including pending/retiring. Retain thumbs until ready, coalesce during gesture, settle scheduling, no heavy work admission on pan. Same-graph frame ACK then fresh generation; different graph/env/doc ACK then navigation, delayed loader/Script/update/replace/dispose races and async release, failure/no ACK => failed slot not reuse, duplicate dispose joins. Ignore late ready/reports, retain unchanged documents across unrelated index/layout updates, enforce resilience retry cap. Keep P1 teardown and v1 tests. |
+| T1a — shared contracts | Compile-only typed old Canvas + literal Flow and optional args/Fixture/multi-module Variant descriptor positives/negatives; AST refs/locations, unknown/duplicate flow members/fields, dynamic forms, non-execution sentinel. Closed source/index/route/session/fence/layout schemas and shared v2 base/extension requests/reports, features/hello identity, bounded JSON and strict decode both directions, unsupported/malformed/oversized values reject. Canonical complete assignment/boot digest changes for globals/locale/timezone/viewport/theme/etc.; pin/reject unsupported variation. All delivered before T2/T3a/T6 consumers; no runtime/pool claim. |
+| T1b — resolver/writer library | Canonical alias/relative path, worktree collision, missing file, out-of-root/symlink/nonregular/oversize input reject with no outside reads/writes. Stable tuple keys over reorder/rename, absent/default/stale positions, invalid raw-byte hash diagnostics, canonical bytes/CAS/no-op/failure. Two processes contend on the same canonical worktree mutation lock across briefs/incarnations; fenced writer with injected current-lease/commit validator rejects stale revision/fence and preserves bytes. Confirmed full-document repair succeeds only for matching invalid raw hash; no confirmation/stale hash/bad replacement/offline reject. Static-only CLI never claims runtime valid. |
+| T2 — registry/socket | Temp SQLite + real agent socket peer uid admission; wrong owner/lease/route/identity, two worktree/canvas same title no collision, active collision, idempotent registration/renewal, clock-expiry/restart offline until fresh verified session. Durable monotone writeFence/commit authorization ordered with lease retirement; pending successor not write-ready until fence handoff. X1 fake implements conditional create with current authority/absent host or idempotent same receipt and compare-delete; retired/conflicting create/delete rejects, cannot overwrite/remove successor. Verified read-back only, no hostname-only fallback. Bounded source/Bar/descriptor AST projection without execution; malformed/missing/oversize/mismatched revisions and local invalid statuses retain stale last-good, index-only updates preserve member identity. Legacy HTTP/CSRF/socket/CLI and fixed Host link allowlist regression. X1 contract approved before task; verified delivery required for real adapter completion. |
+| T3a — dev/write fence | Real user-owned loopback Vite process, fixed endpoints, registers only after verified X1-target route and usable index, no service execution/worktree write. Conditional fake permit/refusal/stop/restart/expiry releases only own receipt; old cleanup cannot delete new route, two worktrees independent; no live activation. HTTP exact Host origin/capability and owner-only CLI share writer. **Cross-incarnation race:** pause old write holding canonical cross-process lock after preparation before commit validation, retire/expire old lease and start successor waiting for fence handoff; old in-flight commit rejects with unchanged bytes, successor installs higher fence and writes, old HTTP capability AND old CLI requests reject. A valid earlier authorized commit precedes handoff, no overlapping old commit after write-ready. CAS/conflict/disk receipts, confirmed raw-hash full repair through this path; stale hash, invalid replacement, missing confirmation, invalid/expired fence/lease and offline reject. X1 delivery precedes real adapter completion. |
+| T3b — renderer verifier | Actual internal Host-origin single-Frame parent with exact CSP/current job identity and v2 client, real P1 Scene, verified origin/source hello/session/boot, ready/effective inputs, idle and async document-dispose ACK. Wrong parent/identity/late receipt, invalid Fixture or failed/no cleanup cannot be runtime pass; no direct iframe.html navigation or relaxed origin. Offline AST/typecheck reports static-only with runtime not_run; online requires matching current receipt, unavailable/failure non-success. Candidate-local owner parent uses same exact configured origin checks. No live pool/UI dependency and no P3 capture/control. |
+| T4 — variants | T1a typed grammar consumed; reject ambiguous/missing/dynamic/escaping/cross-Variant maps and incompatible types. Lazy generated glob equals discovery; base + two nested multi-module variants concurrently through T3b verify distinct scoped graph incl alias/reexport/literal lazy/style, shared package identity. Add/edit/rename/remove/shared dependency invalidates affected cache keys, verifier closes/resets affected document; unaffected sibling/base keys remain, stale or local build error not runtime pass. Full effective graph authoring check inherits original logical roles and checks private draft edges/files; a TS-compatible View replacement importing Model/data effects and Model replacement importing UI/binding Layer fail, no draft skip. Per-Variant static vs actual runtime status (wrong Fixture may statically pass but runtime must fail); default production build/typecheck excludes drafts. Real Host pool HMR switch tested T7. |
+| T5 — promote | Non-mutating plan with exact files/hashes/permissions and current winning runtime receipt; candidate relocated base actually mounted via T3b with no Variant module/args/Fixture/group overrides, actual applied args/globals/selected slots/presets equal winner before deletion. Static pass but different/missing/failed/stale runtime receipt or InputPromotionRequired leaves everything unchanged. Explicit plan/apply moves chosen code, deletes only reviewed brief, base renders verified chosen declared inputs, unrelated dirty files/layout/Git unchanged. **Concurrent two-brief same production module:** both planned at old hashes, worktree-global lock lets one commit; second under lock rechecks all write/delete hashes/permissions/parents, conflicts with zero write/delete, no rollback of winner. Wrong paths/changed permissions/unmapped imports/type errors reject; inject mid-apply failure/interruption and verify durable journal/rollback/recovery under lock, no partial success/auto commit/push. |
+| T6 — Canvas documents/cache | Real Host read-only/thumbnail Canvas selection and AST section/frame/group ids, logical positions, drag at non-unit zoom writes once on end, reload/conflict persistence, no camera/offline/invalid edits; stable routing/last-good statuses. Canvas response CSP exact registered origin vs offline none, legacy response unchanged. Internal Host-origin headless parent (T3b) captures after ready/idle/freeze, awaits doc cleanup, never direct renderer; failure/no ACK/stale identity yields no current thumbnail. **Cache isolation:** same Story/graph with different globals and locale/timezone/other boot environment yields distinct full-normalized digests and actual applied receipts; no wrong cache hit or dropping unsupported variation. Layout/index-only change preserves unaffected preview identity. Full live gesture/navigation/CSP teardown is T7, not T6. |
+| T7 — pool/CSP/lifecycle | Actual browser Host + real pool/renderer: Host open first before dev registers, event adds source but cannot widen old CSP or admit v2 via legacy wildcard; selection navigates fresh same-origin Canvas doc with exact dev frame/connect policy; only then live frame/direct layout allowed. Route revoked/replaced while live => block writes/admission, await document ACK or explicitly fail/discard, navigate fresh readonly/new policy without old origin; stale cap/port/revision cannot act. Legacy behavior unchanged. Exact origin/source/identity/gen/request, bounded slots incl pending/retiring, malformed/unsupported rejected; live pan/zoom/focus/page stable, thumbs until ready, coalesce gesture and settle scheduling, no heavy admission mid-pan. Same-graph frame ACK then fresh gen, different graph/env doc ACK before nav; actual HMR affected graph switch, delayed loader/Script/update/replace/dispose races, async release, failed/no ACK => no safe reuse, duplicate dispose joins. Preserve unchanged docs on unrelated index/layout, bounded resilience retry. P1/v1 regressions. |
 | T8 — live controls | Real typed setting/action on actual Model/atom/Effect, metadata projection and ready target descriptors join; no function/Layer serialization. Valid normalize/ACK, invalid type/range/step/option/unknown/disabled/unsupported and duplicate action request, one-shot executed once, bounded error and actual state on failed operation, stale generation and pending writes reset; no report echo. Args reset vs transient setting state, resourceful Fixture still replaces before acquisition. Same inline/overflow store, absent/false, compatibility controls, danger confirmation/priority/picker behavior and v1 regression. |
-| T9 — device/keyboard | Actual Host and renderer catalogue ids/orientations/safe areas/shell/theme, focus reports without input text, valid auto/manual keyboard layouts and measured applied overlap, native resize no double subtraction, invalid layout/height/stale ACK, real touch input (no synthetic keys), device change close/reset, picker outside press/inert. Existing legacy geometry/keyboard and UI tests pass; physical input receipt in T12. |
-| T10 — comparison | Base/two scoped alternatives with shared compatible slot Fixture/empty/huge/latency/named failure and group device/appearance, actual selected-provider counters, no unselected acquisition; incompatible/failed/busy/offscreen members show pending/mixed, later admit declared state only. Common root/named scroll surface, normalize/clamp, correlation/no feedback, stale/unsupported ignored, sibling runtime independence and no action/Script replay. |
+| T9 — device/keyboard | Actual Host and renderer catalogue ids/orientations/safe areas/shell/theme, focus reports without input text, valid auto/manual keyboard layouts and measured applied overlap, native resize no double subtraction, invalid layout/height/stale ACK, real touch input (no synthetic keys), device change close/reset, picker outside press/inert. Existing legacy geometry/keyboard and UI tests pass; physical input receipt in T13. |
+| T10 — comparison | Base/two scoped alternatives including Fixture-only Variant: initial each declared Fixture/preset/args rendered, no implicit common override; explicit compatible group sync applies selected provider only, clear restores each member's original declaration including Fixture-only choice, offscreen re-admit follows declaration+active override. Named empty/huge/latency/failures, group device/appearance, actual selected-provider counters, no unselected acquisition; incompatible/failed/busy/offscreen pending/mixed, no false global success. Common root/named scroll normalize/clamp, correlated/no feedback, stale/unsupported ignored, sibling independence and no action/Script replay. |
 | T11 — Scripts/flows | Real multi-Scene literal Flow and typed play builder: normal play once vs zero controlled, step/run/reset, only successful member completion advances after idle/teardown/new ready, terminal/no-play handled, fresh runtime and declared inputs, no transient state or hooks replay. Reject invalid Scene/non-Script flow or normal manual run, error/timeout stays current, duplicate/busy/cancellation during transition, navigation/source change/dispose prevents late advance. Existing P1 conformance unchanged. |
-| T12 — acceptance | Real Host with full route/socket/registry/dev path and committed sidecar persistence in owner-authorized disposable worktrees (decisions 7/8); local harness verifies same protocol/hardening without activation. Raw target desktop, physical tablet/phone (actual iOS/iPadOS WebKit/WKWebView included) latency/pan/memory/eviction receipts per req-cp2008, predeclared accepted envelopes and caps <=6/3/2, off-gesture schedule, degraded bad-pan/input/resilience behavior, all cleanup counters and failed-slot evidence. Actual route contract/activation and physical access separately owner-gated; if absent mark acceptance pending, not pass. |
-| T13 — delivery | `construct-design` skill and actual CLI example workflow, all knowledge/skill links incl negative broken link, installed package has all three skills/knowledge/dev assets and frozen offline Nix builds, no P3 tooling. `verify-canvas` and P1/legacy full gate green with no P1 Biome warnings. ADRs record only topology supersession; correct area map and all approved delta baselines/paths at closure. |
+| T12 — preliminary measurement | After X1 delivery/G-route, actual Host and physical targets/route/layout measurement setup, representative workload and preliminary raw cold/settle/pan/memory/eviction/degradation receipts per req-cp2008; propose target-specific limits/caps, include failed samples. No acceptance verdict or approval within T12. Hand proposed envelope document/digest to planner for separate G-admission; missing access is pending, never substitute emulation. |
+| T13 — final acceptance | Requires recorded G-admission approved envelope digest. Real Host full authorized route/socket/registry/dev and committed sidecar persistence (decisions 7/8), local gate already passes target fake; actual desktop + physical tablet/phone/iOS/WKWebView receipts independent final runs against fixed cold/settle p95/deadline/memory/caps <=6/3/2, raw pan/long intervals and repeated eviction counters, off-gesture schedule, degraded bad-pan/input/resilience, failed-slot evidence. No changed threshold/self-approval: fail/pending if unmet or missing; new envelope requires separate checkpoint and rerun. |
+| T14 — delivery | `construct-design` skill and actual CLI workflow, all knowledge/skill links incl negative broken link, installed package all three skills/knowledge/dev assets and frozen offline Nix builds, no P3 tooling. `verify-canvas` and P1/legacy full gate green with no P1 Biome warnings. ADRs record only topology supersession; correct area map and approved delta baselines/paths at closure. |
 
 Run `nix develop -c vasco spec check --require-specs` and `nix develop -c just verify` before each implementation commit,
 `just verify-canvas` as it grows, and re-run at closure. Retain test traces, byte/reference hashes, actual version/environment/
-device receipts and route/write acceptance results; no simulated evidence for the physical or external gates. Preserve the
-parent approval digest and P1 living requirements outside the MODIFIED set. Do not close this Draft, or start implementation,
-until its exact digest is approved and the approval checkpoint committed.
+device receipts, X1 verified delivery, G-route and G-admission approvals and route/write acceptance results. Manual checkpoints
+are not automatic task actions; no simulated evidence for physical or external gates. Preserve parent approval digest and P1
+Living Specs outside MODIFIED set. Do not close this Draft, or start implementation, until its exact digest is approved and
+the approval checkpoint committed.
 - Verified-by: `check:verify`
-- Verified-by: manual:owner-authorized actual route, layout and target-device admission acceptance before P2 closure
+- Verified-by: manual:owner-authorized X1 delivery, actual route/layout and target-device admission acceptance after G-admission (T13)
