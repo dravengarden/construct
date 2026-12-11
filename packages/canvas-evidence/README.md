@@ -566,11 +566,88 @@ and while async cleanup was in progress, source revision change and
 coordinated leave to another Canvas prevented late advance. Busy
 duplicate controls were disabled; terminal completion did not replay.
 
+## T2/T3a — delivered X1 adapter
+
+Columbus closed `chg-d943yt`, req-f5c8r2, at
+`58b8dccb0a8841d280e21cc598f4f4bb67f03836`. The read-only inspection
+of the living requirement and `TestRouteClaimCLIContract` used
+Columbus origin/main `55b780803089b3098849452071f8bf778f22b552`.
+The installed executable had SHA-256
+`5693ae0a5b3eb1338bc8fce27274eb1edf8d58a2937b5b2b56a3fe1555d0dad4`.
+The hashes of its exact help stdout are:
+
+| Command | SHA-256 |
+| --- | --- |
+| `hawk route --help` | `349510442531687adec55c15919b1b685ec3f84c0f632922288ec7df99a39eeb` |
+| `hawk route claim --help` | `ff9e79b17838fa64db6f8c5b3cc419a01af31911ec0c3904e7a2bd076cd28fba` |
+| `hawk route renew --help` | `14b58f9678d099d3485e31d8136b86ddf9dd8e6131113310dcf852de5cf6ee41` |
+| `hawk route release --help` | `e81c02356f6ccf904d4cf27f29a0239d1df6886a1c70dbc61cc1f849a36a53f0` |
+| `hawk route show --help` | `484c0624cd4160765849096f1f4601cd8132e29a042248d12d0d28fc3fd7d540` |
+
+The full captured help, requirement, upstream CLI contract and
+verification receipts are in the acceptance store's
+`construct/construct-p2-x1.EnX7kX/` receipt directory.
+
+The [adapter](../../service/hawk-routes.ts) uses argv-only claim/renew/release/show,
+an explicit absolute config, a two-second deadline and 64 KiB per pipe.
+The service constructs a read-only reader. The owner-side client uses the
+attested UID as `construct:<uid>` and the timestamped process incarnation
+as the stable create operation ID. Each process requests an independent
+incarnation-derived DNS label. The registry receipt binds the port;
+renew/release use host, owner, incarnation, receipt and the CLI's kernel UID,
+not a hostname-only operation. Independent show requires a complete
+matching claim and router-equivalent serving verdict; legacy, foreign,
+expired, displaced or unverifiable mappings are not live. Error codes and
+exit status pairs are checked; unknown/malformed output retires admission.
+
+The external TTL is 30 seconds (well below the 24-hour maximum). The
+owner extends the *same* receipt on the five-second heartbeat, before
+renewing its existing 20-second server-monotonic lease. Neither route
+renewal nor retry creates/extends a service lease on its own. A failed
+renewal stops the owner; a route read failure retires the registry session
+and keeps last-good data offline. Lost/ambiguous claim responses cannot
+authorize cleanup by guesswork and expire by TTL. The seven-day incarnation
+start window and retirement ledger are enforced by Hawk, with corresponding
+fake coverage. On age/retirement/expiry refusal a fresh owner process is
+required; never resurrect the same incarnation. The Vite listener remains
+IPv4 loopback, matching the delivered Hawk port route. These are binding
+choices within the approved conditional contract, not specification changes.
+
+Reproduce the installed binary, argv/error bounds and isolated route
+lifecycle tests with the pinned shell:
+
+```sh
+nix develop -c bun test tests/canvas-p2/hawk-routes.test.ts
+nix develop -c just verify-canvas
+```
+
+The installed-binary test creates a private config and state directory
+under the gate's `TMPDIR`, copying only the zone fields from the delivered
+CLI test. It checks receipt identity and unchanged TTL on retry, renew,
+conflict, read-back, expiry, start window, release retry and stale release
+against a successor. The isolated registry is empty of live claims on
+completion and is removed. An unavailable binary is explicitly skipped.
+The default application tests still inject the local fake, including the
+actual owner heartbeat, renewal refusal, registry retirement, write fence
+and browser paths. No test changes the real Hawk registry or loads the
+installed route config.
+
+**G-route remains pending.** Without explicit operator opt-in the service
+uses a disabled reader and the CLI refuses `dev` with `GRoutePending`.
+Only after separately recorded G-route authorization may the planner
+configure both processes with `CONSTRUCT_G_ROUTE=1` and the approved
+absolute `CONSTRUCT_HAWK_ROUTE_CONFIG`; `CONSTRUCT_HAWK_ROUTE_BIN` may
+select the approved absolute executable (default
+`/run/current-system/sw/bin/hawk`). These settings are not themselves an
+approval or an activation receipt. No deployment/module settings were
+changed and no actual route or device acceptance is claimed.
+
 ## Intentional remaining checkpoints
 
-T1a–T11 are local correctness tasks. X1 verified external delivery
-and the real route adapter, separate G-route authorization, T12 physical
+T1a–T11 are local correctness tasks. X1 delivery and the adapter's isolated
+conformance are recorded above. Separate G-route authorization, T12 physical
 measurements, G-admission envelope approval and T13 final acceptance
-remain pending. The independent skill/knowledge/package/area-map parts
-of T14 are not started in this run. No P3 capture API, deployment,
-activation, external repository edit or spec closure is implied.
+remain pending. T14's independent topology and skill/knowledge work is
+recorded; reproducible delivery and final integration/closure remain
+pending. No P3 capture API, deployment, activation, external repository
+edit or spec closure is implied.

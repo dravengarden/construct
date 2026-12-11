@@ -13,13 +13,14 @@ Use [construct](../construct/SKILL.md) for legacy published Storybook
 reviews, not the worktree Canvas workflow.
 
 **Availability:** local P2 conformance through T11 uses the X1
-target-contract test adapter. Real X1 delivery, routing authorization
-(G-route) and target-device acceptance (T12/T13) are pending. Production
-`construct dev` fails closed with `X1Pending` until its verified route
-adapter is delivered. Complete available offline work and report live
-review/promotion as pending. Never bypass this with hostname-only routing,
-a different renderer parent or fabricated receipts. The live steps below
-require X1 delivery and authorization.
+target-contract test adapter. X1 has been delivered and the real adapter
+verified against an isolated registry; routing authorization (G-route)
+and target-device acceptance (T12/T13) are pending. Production
+`construct dev` fails closed with `GRoutePending` until separately
+authorized route configuration is provided. Complete available offline
+work and report live review/promotion as pending. Never enable routing
+yourself or bypass this with hostname-only routing, a different renderer
+parent or fabricated receipts. The live steps below require G-route.
 
 ## 1. Brief and private alternatives
 
@@ -118,7 +119,7 @@ Exit 0 offline means static AST/path/type/authoring pass with
 `runtime: "not_run"` and `fullyValid: false`, not renderer validity.
 Fix invalid input (exit 2); operational failures (exit 1) are not success.
 
-Once X1 is delivered and the route is authorized, start `construct dev`
+Once the route configuration is separately authorized, start `construct dev`
 as the owner in a foreground terminal. It runs the worktree renderer
 and registers the verified session itself; do not use legacy
 `construct register` for a Canvas. In another terminal:

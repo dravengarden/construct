@@ -7,6 +7,7 @@
 import fs from 'node:fs';
 import net from 'node:net';
 import path from 'node:path';
+import { configuredHawkRouteOptions, HawkRouteClient, HawkRouteReader, hawkDevOrigin } from '../service/hawk-routes';
 import type { ServeOptions } from '../service/main';
 import type { TelemetrySummary } from '../service/telemetry';
 import {
@@ -302,10 +303,12 @@ export function parseServeOptions(
   env: NodeJS.ProcessEnv = process.env,
 ): ServeOptions {
   const hostOrigin = flag(flags, 'host-origin') ?? env.SBR_HOST_ORIGIN ?? DEFAULT_ORIGIN;
+  const routeOptions = configuredHawkRouteOptions(env);
   return {
     port: Number(flag(flags, 'port') ?? env.SBR_PORT ?? 47621),
     listen: flag(flags, 'listen') ?? env.SBR_LISTEN ?? '127.0.0.1',
     hostOrigin,
+    ...(routeOptions ? { canvasRoutes: new HawkRouteReader(routeOptions) } : {}),
     stateDir: flag(flags, 'state-dir') ?? env.STATE_DIRECTORY ?? '/var/lib/construct',
     runtimeDir: flag(flags, 'runtime-dir') ?? env.RUNTIME_DIRECTORY ?? '/run/construct',
     hostDir: flag(flags, 'host-dir') ?? env.SBR_HOST_DIR ?? null,
@@ -343,13 +346,22 @@ export async function runCli(
       io.out(EXAMPLE);
       return 0;
     case 'dev': {
-      if (!adapters?.dev)
+      const routeOptions = adapters?.dev ? undefined : configuredHawkRouteOptions(process.env);
+      if (!adapters?.dev && !routeOptions)
         throw new CliError(
-          'X1Pending: verified conditional route adapter delivery required; no hostname-only fallback',
+          'GRoutePending: owner-authorized route configuration required; no hostname-only fallback',
           1,
         );
       const { startOwnerDev } = await import('./canvas/dev');
-      const dev = await startOwnerDev(io.cwd, adapters.dev);
+      const dev = await startOwnerDev(
+        io.cwd,
+        adapters?.dev ?? {
+          routes: new HawkRouteClient(routeOptions!),
+          origin: (_endpoint, incarnation) => hawkDevOrigin(process.getuid!(), incarnation),
+          agent: (request) => agentRequest(sockPath, request),
+          hostOrigin: DEFAULT_ORIGIN,
+        },
+      );
       io.out(
         JSON.stringify({
           status: 'ready',

@@ -24,6 +24,7 @@ async function call<T>(endpoint: string, value: unknown): Promise<T> {
 }
 const routes: ConditionalRouteClient = {
   create: (claim) => call<RouteReceipt>('create', claim),
+  renew: (receipt) => call<RouteReceipt>('renew', receipt),
   async read(origin) {
     return (await call<RouteReceipt | null>('read', origin)) ?? undefined;
   },

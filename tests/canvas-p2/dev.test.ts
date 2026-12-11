@@ -6,6 +6,7 @@ import { frameUrl } from '../../packages/construct-core/src/frame-request';
 import { canonicalLayout } from '../../packages/construct-core/src/layout-contract';
 import type { PublicCanvas, RouteClaim } from '../../packages/construct-core/src/registry-contract';
 import { frameGeometry } from '../../packages/device-catalogue/src/index';
+import { newRouteIncarnation, routeOperationId } from '../../service/canvas-routes';
 import { monotonicMs } from '../../shared/canvasCapabilities';
 import { hashBytes } from '../../shared/canvasPaths';
 import { devHarness, hostOrigin, realCanvas, realSidecar, uid, untilFile, untilValue } from './dev-harness';
@@ -167,6 +168,35 @@ describe('T3a owner-run Vite and direct single writer', () => {
 });
 
 describe('T3a conditional route lifecycle and cross-incarnation handoff', () => {
+  test('owner heartbeat renews the same route; renewal refusal retires the lease and releases its receipt', async () => {
+    const f = await devHarness();
+    try {
+      const renew = f.route.renew.bind(f.route);
+      let renewals = 0;
+      let refuse = false;
+      f.route.renew = async (receipt) => {
+        renewals++;
+        if (refuse) throw new Error('Injected route renewal refusal');
+        return renew(receipt);
+      };
+      const worker = f.dev(f.tree(), 'heartbeat');
+      const ready = await worker.ready();
+      const receipt = (await f.route.read(ready.origin))!;
+      const initial = renewals;
+      await untilValue(() => (renewals > initial ? true : undefined), 10_000);
+      expect(await f.route.read(ready.origin)).toEqual(receipt);
+      expect(f.registry.list().find((c) => c.sessionId === ready.sessionId)?.writeReady).toBe(true);
+      const renewed = renewals;
+      refuse = true;
+      await untilValue(() => (worker.child.exitCode === null ? undefined : worker.child.exitCode), 15_000);
+      expect(renewals).toBeGreaterThan(renewed);
+      expect(await f.route.read(ready.origin)).toBeUndefined();
+      const saved = f.registry.list().find((c) => c.path === realCanvas);
+      expect(saved).toMatchObject({ status: 'offline', sessionId: null, writeReady: false });
+    } finally {
+      await f.dispose();
+    }
+  }, 30_000);
   test('conditional refusal leaves no registration; two worktrees independent, retired cleanup cannot delete a replacement receipt', async () => {
     const denied = await devHarness();
     try {
@@ -193,12 +223,13 @@ describe('T3a conditional route lifecycle and cross-incarnation handoff', () => 
       expect(
         await f.route.remove({ origin: old.origin, routeId: old.routeId, ownerUid: uid, incarnation: old.incarnation }),
       ).toBe(true);
+      const incarnation = newRouteIncarnation();
       const replacement: RouteClaim = {
         origin: old.origin,
         ownerUid: uid,
-        incarnation: 'replacement',
+        incarnation,
         endpoint: second.endpoint,
-        operationId: 'replacement',
+        operationId: routeOperationId(incarnation),
       };
       f.route.authorize(replacement);
       const receipt = await f.route.create(replacement);

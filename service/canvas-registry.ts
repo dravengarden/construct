@@ -19,7 +19,7 @@ import { monotonicMs, signLayoutCapability } from '../shared/canvasCapabilities'
 import { CanvasInputError, hashData, type WorktreeIdentity, worktreeId } from '../shared/canvasPaths';
 import type { ServerEvent } from '../shared/types';
 import { boundedDevFetch, type DevFetcher, verifyDevIndex } from './canvas-index';
-import { pendingX1, type RouteReader, sameRoute } from './canvas-routes';
+import { disabledRoutes, type RouteReader, sameRoute } from './canvas-routes';
 
 export class CanvasRegistryError extends Error {
   constructor(
@@ -102,7 +102,7 @@ export class CanvasRegistry {
   private chain: Promise<unknown> = Promise.resolve();
   private closed = false;
   constructor(file: string, opts: RegistryOptions = {}) {
-    this.routes = opts.routes ?? pendingX1;
+    this.routes = opts.routes ?? disabledRoutes;
     this.fetcher = opts.fetcher ?? boundedDevFetch;
     this.now = opts.now ?? monotonicMs;
     this.localTest = opts.localTest === true;
@@ -199,9 +199,17 @@ export class CanvasRegistry {
       validForMs: Math.max(0, Math.floor(session.expiresAt - this.now())),
     };
   }
+  private async verifyRoute(route: RouteReceipt) {
+    try {
+      if (sameRoute(await this.routes.read(route.origin), route)) return;
+    } catch {
+      // A registry I/O/parse/deadline error is a route verification failure,
+      // not a recoverable index fetch error for this incarnation.
+    }
+    return refusal('route', 'X1 route receipt not independently verified');
+  }
   private async readIndex(tree: WorktreeIdentity, route: RouteReceipt) {
-    if (!sameRoute(await this.routes.read(route.origin), route))
-      return refusal('route', 'X1 route receipt not independently verified');
+    await this.verifyRoute(route);
     const identity = devIdentitySchema.safeParse(await this.fetcher(route.origin, '/__construct/v2/identity'));
     if (
       !identity.success ||
@@ -212,8 +220,7 @@ export class CanvasRegistry {
       return refusal('route', 'Renderer identity does not match verified route');
     const raw = await this.fetcher(route.origin, '/__construct/v2/index');
     const index = verifyDevIndex(tree, route.incarnation, raw);
-    if (!sameRoute(await this.routes.read(route.origin), route))
-      return refusal('route', 'Route retired during index verification');
+    await this.verifyRoute(route);
     return { index, hash: hashData(raw) };
   }
   private publication(

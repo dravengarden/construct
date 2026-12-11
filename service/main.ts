@@ -31,7 +31,7 @@ export interface ServeOptions {
   legacyOrigins?: string[];
   /** `clio` binary that compresses and retains the telemetry stream; null prunes raw files. */
   clioBin?: string | null;
-  /** Programmatic injection only. Real X1 route reader remains pending. */
+  /** Independent route reader; production remains disabled until G-route. */
   canvasRoutes?: RouteReader;
   canvasFetcher?: DevFetcher;
   canvasLocalTest?: boolean;

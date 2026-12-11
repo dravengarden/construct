@@ -15,8 +15,10 @@ For worktree Canvas design briefs, use the
 [construct-design skill](../skills/construct-design/SKILL.md).
 Its local P2 conformance covers literal Canvas/Variant authoring,
 static and renderer checks, comparison and explicit promotion.
-Real X1 route delivery/authorization and physical-device acceptance
-remain separate prerequisites.
+X1 delivery and isolated adapter conformance are recorded in the
+[Canvas evidence](../packages/canvas-evidence/README.md). Actual route
+authorization (G-route) and physical-device acceptance remain separate
+prerequisites.
 
 The pinned dependency workspace is [packages](../packages/package.json).
 From the Construct checkout, run:

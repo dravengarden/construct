@@ -16,7 +16,14 @@ import {
 } from '../../packages/construct-core/src/registry-contract';
 import { boundedDevFetch, type DevReadEndpoint } from '../../service/canvas-index';
 import { CanvasRegistry } from '../../service/canvas-registry';
-import { ConditionalRouteFake } from '../../service/canvas-routes';
+import {
+  ConditionalRouteFake,
+  newRouteIncarnation,
+  ROUTE_RETIRE_MS,
+  ROUTE_TTL_MS,
+  routeOperationId,
+} from '../../service/canvas-routes';
+import { HawkRouteError } from '../../service/hawk-routes';
 import { createFetchHandler, EventHub } from '../../service/http';
 import { ReviewRegistry } from '../../service/reviews';
 import { startAgentSocket } from '../../service/socket';
@@ -28,13 +35,16 @@ import { canvasPath, design, makeWorktree, sidecar } from './worktree-fixture';
 
 const uid = process.getuid!();
 const host = 'https://construct.columbus.stormbird.xyz';
-const claim = (incarnation: string, origin = 'https://dev-a.example.test', port = 41111): RouteClaim => ({
-  ownerUid: uid,
-  incarnation,
-  origin,
-  endpoint: { host: '127.0.0.1', port },
-  operationId: `create-${incarnation}`,
-});
+const claim = (label: string, origin = 'https://dev-a.example.test', port = 41111): RouteClaim => {
+  const incarnation = `${newRouteIncarnation()}-${label}`;
+  return {
+    ownerUid: uid,
+    incarnation,
+    origin,
+    endpoint: { host: '127.0.0.1', port },
+    operationId: routeOperationId(incarnation),
+  };
+};
 const retire = (r: RouteReceipt): RouteRetire => ({
   origin: r.origin,
   ownerUid: r.ownerUid,
@@ -153,6 +163,37 @@ describe('T2 conditional X1 target adapter', () => {
     expect(await fake.remove({ ...retire(first), routeId: 'another' })).toBe(false);
     expect(await fake.read(a.origin)).toEqual(second);
     expect(() => fake.authorize(a)).toThrow('Retired');
+  });
+  test('route TTL is not extended by create retries; exact renew, expiry and retirement match X1', async () => {
+    let now = Date.now();
+    const fake = new ConditionalRouteFake(false, () => now);
+    const a = claim('expiry');
+    now = Date.now();
+    fake.authorize(a);
+    const first = await fake.create(a);
+    now += ROUTE_TTL_MS - 1;
+    expect(await fake.create(a)).toEqual(first);
+    now++;
+    expect(await fake.read(a.origin)).toBeUndefined();
+    await expect(fake.create(a)).rejects.toThrow('authority');
+    await expect(fake.renew(first)).rejects.toThrow('authority');
+    expect(await fake.remove(retire(first))).toBe(true);
+    const incarnation = `${now}-successor`;
+    const b = { ...a, incarnation, operationId: routeOperationId(incarnation) };
+    fake.authorize(b);
+    const second = await fake.create(b);
+    now += ROUTE_TTL_MS - 1;
+    expect(await fake.renew(second)).toEqual(second);
+    now++;
+    expect(await fake.read(b.origin)).toEqual(second);
+    await expect(fake.renew(first)).rejects.toThrow('authority');
+    expect(await fake.remove(retire(first))).toBe(true);
+    expect(await fake.read(b.origin)).toEqual(second);
+    expect(await fake.remove(retire(second))).toBe(true);
+    expect(() => fake.authorize(b)).toThrow('Retired');
+    now += ROUTE_RETIRE_MS + 1;
+    expect(await fake.remove(retire(second))).toBe(false);
+    expect(() => fake.authorize(a)).toThrow('Retired incarnation age');
   });
   test('fixed bounded transport only; refuses redirect/oversize without reading another endpoint', async () => {
     let extra = 0;
@@ -275,6 +316,36 @@ describe('T2 registry, attested lease and durable fences', () => {
       f.dev.revision++;
       await f.registry.poll();
       expect(f.registry.detail(id)?.status).toBe('invalid');
+    } finally {
+      await f.dispose();
+    }
+  });
+  test('unverifiable route read retires the session without another probe or a resurrected lease', async () => {
+    const f = await registeredFixture();
+    try {
+      const first = await f.lease();
+      await f.registry.request(uid, { op: 'dev-renew', ...leaseReq(first), installedFence: first.writeFence });
+      const id = f.registry.list()[0]!.id;
+      expect(f.registry.detail(id)?.writeReady).toBe(true);
+      const fetches = f.fetches;
+      const read = f.route.read.bind(f.route);
+      f.route.read = async () => {
+        throw new HawkRouteError('invalid_response');
+      };
+      await expect(f.registry.layoutCapability(id)).rejects.toMatchObject({ code: 'route' });
+      expect(f.fetches).toBe(fetches);
+      expect(f.registry.detail(id)).toMatchObject({
+        status: 'offline',
+        sessionId: null,
+        origin: null,
+        writeReady: false,
+      });
+      f.route.read = read;
+      await expect(f.registry.request(uid, { op: 'dev-renew', ...leaseReq(first) })).rejects.toMatchObject({
+        code: 'stale',
+      });
+      await expect(f.lease()).rejects.toMatchObject({ code: 'stale' });
+      expect(f.fetches).toBe(fetches);
     } finally {
       await f.dispose();
     }

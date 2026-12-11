@@ -7,7 +7,12 @@ import type { ControlDescriptor } from '../../cli/canvas/control';
 import { WorktreeMutationLock } from '../../cli/canvas/lock';
 import { Worktree } from '../../cli/canvas/worktree';
 import { agentRequest } from '../../cli/main';
-import type { DevLease, RouteClaim, RouteRetire } from '../../packages/construct-core/src/registry-contract';
+import type {
+  DevLease,
+  RouteClaim,
+  RouteReceipt,
+  RouteRetire,
+} from '../../packages/construct-core/src/registry-contract';
 import { CanvasPreviewCache } from '../../service/canvas-previews';
 import { CanvasRegistry } from '../../service/canvas-registry';
 import { ConditionalRouteFake } from '../../service/canvas-routes';
@@ -119,7 +124,8 @@ export async function devHarness(options?: {
           if (refuse) throw new Error('Injected conditional route refusal');
           route.authorize(value as RouteClaim);
           result = await route.create(value as RouteClaim);
-        } else if (which === '/read') result = (await route.read(value as string)) ?? null;
+        } else if (which === '/renew') result = await route.renew(value as RouteReceipt);
+        else if (which === '/read') result = (await route.read(value as string)) ?? null;
         else if (which === '/remove') result = await route.remove(value as RouteRetire);
         else throw new Error('Unknown fake route op');
         return Response.json({ ok: true, result });

@@ -14,9 +14,11 @@ and [ADR-5bc002](adr-5bc002-construct-format.md). Use
 lineage.
 
 The local implementation through T11 uses the approved X1 route contract
-via a test adapter. Real X1 delivery, separate G-route authorization and
-T12/T13 target-device acceptance remain pending. This ADR records the
-decision, not approval of activation or completion of P2.
+via a test adapter. X1 was delivered by Columbus `chg-d943yt` at
+`58b8dccb`; the real adapter has isolated CLI conformance. Separate
+G-route authorization and T12/T13 target-device acceptance remain
+pending. This ADR records the decision, not approval of activation or
+completion of P2.
 
 ## Context
 
@@ -44,7 +46,8 @@ the Host or service an adopter build or execution system.
   the same binding and receipt; compare-delete requires the exact
   receipt and incarnation, so stale cleanup cannot remove a successor.
   Read back the current mapping and revocation independently. There is
-  no hostname-only fallback while X1 delivery is pending.
+  no hostname-only fallback; production admission remains disabled
+  until separately authorized route configuration.
 - Keep the fixed Host at
   `https://construct.columbus.stormbird.xyz`. A distinct Canvas document
   has an immutable response CSP admitting only its verified dev origin,

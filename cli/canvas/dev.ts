@@ -16,7 +16,13 @@ import {
   type RouteReceipt,
 } from '../../packages/construct-core/src/registry-contract';
 import type { DevViteOptions, startDevVite } from '../../packages/scripts/dev-vite';
-import { type ConditionalRouteClient, sameRoute } from '../../service/canvas-routes';
+import {
+  type ConditionalRouteClient,
+  newRouteIncarnation,
+  routeOperationId,
+  routeRetire,
+  sameRoute,
+} from '../../service/canvas-routes';
 import { monotonicMs, verifyLayoutCapability } from '../../shared/canvasCapabilities';
 import { CanvasInputError } from '../../shared/canvasPaths';
 import {
@@ -69,7 +75,7 @@ export async function startOwnerDev(cwd: string, adapters: OwnerDevAdapters): Pr
   )
     throw new CanvasInputError('InvalidHost', '.', 'Expected exact configured Host origin');
   const tree = Worktree.select(cwd);
-  const incarnation = crypto.randomUUID();
+  const incarnation = newRouteIncarnation();
   const lock = new WorktreeMutationLock(tree, adapters.testStateRoot);
   const indexes = new DevIndexStore(tree, incarnation);
   const cacheDir = fs.mkdtempSync(path.join(tmpdir(), 'construct-vite-'));
@@ -112,11 +118,17 @@ export async function startOwnerDev(cwd: string, adapters: OwnerDevAdapters): Pr
   };
   function renew(installedFence?: number) {
     const next = renewTail.then(async () => {
-      if (!lease || stopping) throw new Error('No current lease');
+      const current = active();
+      if (!current || !route) throw new Error('No current lease');
+      // Extend the same X1 receipt before asking the registry to extend its
+      // separate lease. A retired/expired claim must never be re-created.
+      if (!sameRoute(await adapters.routes.renew(route), route))
+        throw new CanvasInputError('Route', '.', 'Conditional route renewal mismatch', true);
+      if (!active()) throw new Error('Lease expired or dev stopping during route renewal');
       const started = performance.now();
       const value = await adapters.agent({
         op: 'dev-renew',
-        ...credential(lease.value),
+        ...credential(current.value),
         ...(installedFence === undefined ? {} : { installedFence }),
       });
       if (stopping) throw new Error('Dev stopping');
@@ -229,7 +241,12 @@ export async function startOwnerDev(cwd: string, adapters: OwnerDevAdapters): Pr
   }
   async function frame(url: URL): ReturnType<DevViteOptions['frame']> {
     const current = active();
-    if (!current || !route || !sameRoute(await adapters.routes.read(route.origin), route)) return;
+    if (!current || !route) return;
+    try {
+      if (!sameRoute(await adapters.routes.read(route.origin), route)) return;
+    } catch {
+      return;
+    }
     const request = await decodeFrameUrl(url);
     if (!request || !active() || request.address.sessionId !== current.value.sessionId) return;
     const snapshot = await lock.indexSnapshot(() => indexes.scan());
@@ -311,12 +328,7 @@ export async function startOwnerDev(cwd: string, adapters: OwnerDevAdapters): Pr
         }
       if (route)
         try {
-          await adapters.routes.remove({
-            origin: route.origin,
-            ownerUid: route.ownerUid,
-            incarnation: route.incarnation,
-            routeId: route.routeId,
-          });
+          await adapters.routes.remove(routeRetire(route));
           if (sameRoute(await adapters.routes.read(route.origin), route))
             throw new Error('Conditional route retirement not verified');
         } catch (error) {
@@ -355,16 +367,12 @@ export async function startOwnerDev(cwd: string, adapters: OwnerDevAdapters): Pr
       incarnation,
       endpoint,
       origin: await adapters.origin(endpoint, incarnation),
-      operationId: crypto.randomUUID(),
+      operationId: routeOperationId(incarnation),
     };
     route = await adapters.routes.create(claim);
     if (
       !sameRoute(await adapters.routes.read(route.origin), route) ||
-      route.ownerUid !== claim.ownerUid ||
-      route.incarnation !== incarnation ||
-      route.endpoint.host !== endpoint.host ||
-      route.endpoint.port !== endpoint.port ||
-      route.origin !== claim.origin
+      !sameRoute(route, { ...claim, routeId: route.routeId })
     )
       throw new CanvasInputError('Route', '.', 'Conditional route read-back mismatch', true);
     vite.allowOrigin(route.origin);
