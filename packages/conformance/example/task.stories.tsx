@@ -12,7 +12,12 @@ const meta = preview.meta({
   component: TaskListConnector,
   args: { title: 'Tasks' },
   argTypes: { title: { control: 'text' } },
-  ...fixtureAnnotation({ fixtureName: 'meta', fixtures: marker('meta'), loaders: [loader('meta')] }),
+  ...fixtureAnnotation({
+    fixtureName: 'meta',
+    fixtures: marker('meta'),
+    parameters: { construct: { bar: [{ type: 'Bar', id: 'root', children: [] }] } },
+    loaders: [loader('meta')],
+  }),
   beforeEach: before('meta'),
   afterEach: after('meta'),
   decorators: [decorate('meta')],
@@ -146,3 +151,15 @@ export const Async = meta.story({
   ...fixtureAnnotation({ fixtureName: 'base', fixtures: Base }),
   args: { title: 'Async data' },
 });
+
+export const ArrayAfterFalse = Overview.extend({
+  parameters: {
+    construct: {
+      bar: [
+        { type: 'Bar', id: 'restored', children: ['title'] },
+        { type: 'Select', id: 'title', label: 'Title', bind: 'args.title' },
+      ],
+    },
+  },
+});
+export const DirectDisabled = Second.extend({ parameters: { construct: { bar: false } } });

@@ -3,11 +3,15 @@ import { attachBridge, type DocumentSession, type MountedFrame } from '@construc
 import { Clock } from 'effect';
 import { AsyncResult } from 'effect/reactivity';
 import preview, { diagnostics, lifecycle } from './.storybook/preview';
+import semanticCanvas from './example/overview.canvas';
+import { NoBar } from './example/plain.stories';
 import { clockReading } from './example/task.model';
 import {
+  ArrayAfterFalse,
   Async,
   Delayed,
   DelayedScript,
+  DirectDisabled,
   DomainError,
   Missing,
   Overview,
@@ -16,7 +20,36 @@ import {
   Uncooperative,
 } from './example/task.stories';
 
-const stories = { Overview, Second, Delayed, DelayedScript, Missing, DomainError, Uncooperative, Pure, Async };
+const stories = {
+  ArrayAfterFalse,
+  DirectDisabled,
+  NoBar,
+  Overview,
+  Second,
+  Delayed,
+  DelayedScript,
+  Missing,
+  DomainError,
+  Uncooperative,
+  Pure,
+  Async,
+};
+function canvasProjection() {
+  return {
+    title: semanticCanvas.title,
+    sections: semanticCanvas.sections.map((group) => ({
+      title: group.title,
+      entries: group.children.map((entry) => {
+        const exported = Object.entries(stories).find(([, value]) => value === entry.story)?.[0];
+        if (!exported) throw new Error('Unknown evaluated Story reference');
+        const story = { module: './task.stories', exported };
+        return entry.kind === 'frame'
+          ? { kind: entry.kind, title: entry.title, story, ...entry.options }
+          : { kind: entry.kind, story, glob: entry.glob };
+      }),
+    })),
+  };
+}
 export function start(env: FrameEnvironment) {
   let session: DocumentSession | undefined;
   let handle: MountedFrame | undefined;
@@ -26,6 +59,7 @@ export function start(env: FrameEnvironment) {
   });
   window.__constructHarness = {
     diagnostics,
+    canvasProjection,
     mount: async (assignment: MountAssignment) => {
       handle = await session!.mount(assignment.story, root, assignment);
       return session!.state();
@@ -59,6 +93,7 @@ declare global {
   interface Window {
     __constructHarness?: {
       diagnostics: typeof diagnostics;
+      canvasProjection: typeof canvasProjection;
       mount: (assignment: MountAssignment) => Promise<ReturnType<DocumentSession['state']>>;
       updateLocal: (args: Record<string, string>) => Promise<'reset' | 'fresh-document'>;
       time: FrameEnvironment['time'];

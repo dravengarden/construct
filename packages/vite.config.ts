@@ -9,6 +9,7 @@ export default defineConfig({
     include: ['react', 'react-dom', 'effect', 'effect/reactivity', '@effect/atom-react', '@sinonjs/fake-timers'],
   },
   build: {
+    outDir: 'dist/renderer',
     rollupOptions: {
       input: {
         frame: resolve(import.meta.dirname, 'conformance/frame.html'),

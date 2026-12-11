@@ -4,6 +4,7 @@ set -euo pipefail
 cd "$(dirname "$0")"
 bun install --frozen-lockfile --registry=https://registry.npmjs.org
 bun run typecheck
+bun run build:index
 bun run test:unit
 
 repo="$(git rev-parse --show-toplevel)"
@@ -16,3 +17,4 @@ bun run test:browser
 bun run build:renderer
 bun run build:storybook
 node --experimental-transform-types scripts/native-parity.ts
+node --experimental-transform-types scripts/ast-parity.ts

@@ -9,6 +9,7 @@ import {
   tracked,
   valueFixture,
 } from '@construct/core';
+import { frame } from '@construct/core/canvas';
 import { definePreview } from '@storybook/react-vite';
 import { Context, Effect } from 'effect';
 import { Atom } from 'effect/reactivity';
@@ -76,3 +77,11 @@ const application = defineAppRuntime<Data>();
 application.AppRuntime.atom(tracked('read', Data));
 // @ts-expect-error Other is not in this application's R
 application.AppRuntime.atom(Other);
+
+// Canvas accepts actual CSF 4 factories and catalogue ids only.
+const indexedStory = meta.story({ ...scene({ fixtureName: 'typed', fixtures: emptyFixture() }) });
+frame('State', indexedStory, { device: 'iphone18Pro', theme: 'dark' });
+// @ts-expect-error unknown catalogue device
+frame('Invalid', indexedStory, { device: 'not-a-device' });
+// @ts-expect-error a framework component is not a Story reference
+frame('Invalid', Count, { device: 'iphone18Pro' });

@@ -84,7 +84,7 @@ export default definePreview({
   ...fixtureAnnotation({
     fixtureName: 'preview',
     fixtures: marker('preview'),
-    parameters: { layout: 'fullscreen', construct: { bar: [{ type: 'Bar', id: 'root', children: [] }] } },
+    parameters: { layout: 'fullscreen' },
     loaders: [loader('preview')],
   }),
   globalTypes: { theme: { toolbar: { items: ['light', 'dark'] } } },
