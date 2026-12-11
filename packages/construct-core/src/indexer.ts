@@ -388,6 +388,37 @@ export function indexPreviewAnnotations(path: string, source: string): Effective
   return annotation(r, expr.arguments[0]!, imports);
 }
 
+// Resolve only the syntactic preview import used by the literal meta factory.
+// Consumers resolve/read this explicit reference; this parser opens no file.
+export function indexStoryPreviewModule(path: string, source: string): string {
+  const r = new Reader(path, source);
+  const imports = namedImports(r);
+  let module: string | undefined;
+  for (const statement of r.file.statements) {
+    if (!ts.isVariableStatement(statement)) continue;
+    for (const declaration of statement.declarationList.declarations) {
+      const call = declaration.initializer;
+      if (
+        !call ||
+        !ts.isCallExpression(call) ||
+        !ts.isPropertyAccessExpression(call.expression) ||
+        call.expression.name.text !== 'meta'
+      )
+        continue;
+      const receiver = call.expression.expression;
+      const ref = ts.isIdentifier(receiver) ? imports.get(receiver.text) : undefined;
+      if (
+        ref?.exported !== 'default' ||
+        !/^\.\.?\/(?:.*\/)?preview(?:\.[cm]?[jt]sx?)?$/.test(ref.module) ||
+        module !== undefined
+      )
+        r.fail(call, 'Expected one imported literal preview.meta');
+      module = ref!.module;
+    }
+  }
+  return module ?? r.fail(r.file, 'Missing literal preview.meta');
+}
+
 export function indexStoryAnnotations(path: string, source: string, preview: EffectiveAnnotation) {
   const r = new Reader(path, source),
     imports = namedImports(r);

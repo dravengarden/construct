@@ -2,7 +2,10 @@
 default:
     @just --list
 
-typecheck:
+format-deps:
+    cd packages && bun install --frozen-lockfile --registry=https://registry.npmjs.org
+
+typecheck: format-deps
     npx tsc --noEmit -p tsconfig.json
 
 lint:

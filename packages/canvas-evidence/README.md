@@ -35,14 +35,41 @@ Commit `4a52c101849c8edb7dab7caab6456329edbbfd98`.
 These are data contracts, not evidence of registration, isolation of a live
 Variant graph, applied renderer state or pool behavior.
 
-## T1b — blocking contract feasibility finding (not implemented)
+## T1b — historical deadline finding and approved resolution
 
 See [counterexample and interpretation](t1b-deadline/README.md) and the
 [raw receipt](t1b-deadline/receipt.txt). This probe is not a conformance test:
 its successful exit confirms the counterexample to the literal hard deadline
 requirement. It is intentionally not part of the automatic gate.
 
-No serving writer, registry, dev integration or subsequent task is reported
-as completed. The current approved spec remains unchanged; resolving the
-deadline contract requires the planner and owner rather than an implicit
-weakening by an implementation.
+The owner selected option A; the spec amendment is `182da6b` and the
+approval checkpoint is `9a06bad` with digest
+`sha256:1aa3a25ea6b047ac8277f9c8458803590f12adf0dd474129366840fe70d87f8f`.
+The original diagnostic remains an historical counterexample to the old
+wording, not a failure against the amended admission-only contract.
+
+### T1b — resolver/writer conformance
+
+Reproduce with `nix develop -c bun test tests/canvas-p2/resolver-writer.test.ts`
+or the complete `nix develop -c just verify-canvas`. The owner-side resolver,
+static projection and writer are in [cli/canvas](../../cli/canvas);
+the service can later consume the non-executing [shared projection](../../shared/canvasSource.ts).
+
+The T1b tests cover canonical aliases/worktree identities, bounded contained
+regular source reads, closed AST and reference resolution, literal Variant
+paths, stable keys, read-only/offline CLI behavior, exact raw-byte revisions,
+CAS/no-op, confirmed repair, permissions, current lease/fence, grant replay
+and expiry before admission, and rollback. Separate processes use the real
+kernel flock. For the amended positive case, strace delays entry into the
+actual writer rename syscall by 1200 ms after a 500 ms grant was validly
+admitted; a successor must wait through both success and injected rollback.
+The local run reported 22 total P2 tests, zero failures. Actual delayed
+rename times were 1223.475 ms (commit) and 1212.120 ms (rollback); the
+successor observed persisted SHA-256 values
+`ef6b2d44737a82b0ccb8f28fc26eb574b197ba7f310bd673cf99709c6219e4e3`
+and `94562d158a926eb2ec48d0d5f13806baf9d4731d35a5eb4497c27fb33003113e`,
+respectively. The higher fence then rejects the original writer.
+
+The serving dev HTTP/owner-local CLI path, registry authorization and real
+runtime receipts belong to subsequent tasks; offline CLI does not pretend
+to implement them or to be fully renderer-valid.

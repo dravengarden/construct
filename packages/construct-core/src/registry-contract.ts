@@ -154,6 +154,7 @@ export const memberSchema = z.strictObject({
   key: memberKeySchema,
   title: z.string().max(FILE_BYTES),
   story: storyReferenceSchema,
+  preview: relativePathSchema,
   device: z.custom<DeviceId>(isDeviceId),
   theme: z.enum(['light', 'dark']).nullable(),
   variant: relativePathSchema.nullable(),
@@ -178,7 +179,7 @@ export const canvasSourceSchema = z.strictObject({
   source: sourceTextSchema.nullable(),
   semanticRevision: digestSchema,
   layout: layoutReadSchema,
-  preview: sourceTextSchema.nullable(),
+  previews: z.array(sourceTextSchema).max(MAX_ENTRIES),
   stories: z.array(sourceTextSchema).max(MAX_ENTRIES),
   variants: z.array(sourceTextSchema).max(MAX_ENTRIES * MAX_VARIANTS),
   sections: z.array(sectionIndexSchema).max(MAX_ENTRIES),
@@ -247,7 +248,7 @@ export function decodeDevIndex(value: unknown): DevIndex | undefined {
 export const publicCanvasSchema = canvasSourceSchema
   .omit({
     source: true,
-    preview: true,
+    previews: true,
     stories: true,
     variants: true,
     status: true,

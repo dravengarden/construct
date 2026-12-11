@@ -104,13 +104,10 @@ stdenvNoCC.mkDerivation {
     mkdir -p $TMPDIR/bin
     ln -s ${bun}/bin/bun $TMPDIR/bin/node
     export PATH=$TMPDIR/bin:$PATH
-    bun node_modules/vite/bin/vite.js build --config host/vite.config.ts
-    bun build --compile --no-compile-autoload-bunfig --no-compile-autoload-dotenv --no-compile-autoload-tsconfig --no-compile-autoload-package-json --target=bun-linux-x64 cli/main.ts --outfile dist/construct
-
+    # The compiled Canvas CLI consumes the same frozen format modules
+    # as the renderer. Materialize their dependency tree before bundling.
     (
       cd packages
-      export PATH=${nodejs_24}/bin:$PATH
-      export CI=1 STORYBOOK_DISABLE_TELEMETRY=1 STORYBOOK_DISABLE_UPDATE_CHECK=1
       cp -R ${formatDeps}/node_modules node_modules
       chmod -R u+w node_modules
       for package in construct-core construct-react device-catalogue; do
@@ -119,6 +116,14 @@ stdenvNoCC.mkDerivation {
           chmod -R u+w "$package/node_modules"
         fi
       done
+    )
+    bun node_modules/vite/bin/vite.js build --config host/vite.config.ts
+    bun build --compile --no-compile-autoload-bunfig --no-compile-autoload-dotenv --no-compile-autoload-tsconfig --no-compile-autoload-package-json --target=bun-linux-x64 cli/main.ts --outfile dist/construct
+
+    (
+      cd packages
+      export PATH=${nodejs_24}/bin:$PATH
+      export CI=1 STORYBOOK_DISABLE_TELEMETRY=1 STORYBOOK_DISABLE_UPDATE_CHECK=1
       # Unlike the legacy direct Bun invocations, the workspace scripts use
       # npm-style CLI bins. Resolve their env shebangs inside the sandbox.
       patchShebangs --build node_modules

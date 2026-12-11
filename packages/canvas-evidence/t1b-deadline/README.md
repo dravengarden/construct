@@ -1,5 +1,9 @@
 # T1b commit-deadline feasibility
 
+Historical diagnostic for the original approved wording. Option A was
+subsequently approved; see [P2 evidence](../README.md) for the amended
+contract and actual writer conformance.
+
 ## Contract
 
 Approved req-cp2003 requires a bounded one-use registry commit grant expiring

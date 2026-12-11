@@ -57,6 +57,7 @@
           pkgs.nodejs_24
           pkgs.just
           pkgs.sqlite
+          pkgs.strace
           vasco.packages.${system}.default
         ];
       };

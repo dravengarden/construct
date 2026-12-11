@@ -38,6 +38,10 @@ Usage:
   construct bar-catalog                   print the Story Bar authoring schema
   construct check <file> [--offline]      validate a review file (and its boards/stories
                                           against the Storybook unless --offline)
+  construct check <canvas.ts> [--offline]  static Canvas checks; runtime validity requires renderer receipts
+  construct layout <canvas.ts> [--json]    read Canvas layout and revision
+  construct layout <canvas.ts> --edit --json | --repair --confirm --json
+                                          submit an edit/repair to the serving dev
   construct register <file>               register (or re-register) a review file by path
   construct unregister <review-id>        stop showing a review
   construct list [--all]                  registered reviews and their state
@@ -103,7 +107,7 @@ export class CliError extends Error {
 export function parseArgs(argv: string[]): { positional: string[]; flags: Map<string, string | true> } {
   const positional: string[] = [];
   const flags = new Map<string, string | true>();
-  const booleans = new Set(['json', 'all', 'offline', 'landscape', 'no-navigate', 'help']);
+  const booleans = new Set(['json', 'all', 'offline', 'landscape', 'no-navigate', 'help', 'edit', 'repair', 'confirm']);
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i]!;
     if (a.startsWith('--')) {
@@ -324,6 +328,10 @@ export async function runCli(argv: string[], io = { out: console.log, cwd: proce
     case 'check': {
       const file = positional[0];
       if (!file) throw new CliError('usage: construct check <file> [--offline]', 2);
+      if (file.endsWith('.canvas.ts')) {
+        const { checkCanvas } = await import('./canvas/commands');
+        return checkCanvas(file, flags.has('offline'), asJson, io);
+      }
       const r = await checkFile(path.resolve(io.cwd, file), flags.has('offline'));
       let barsChecked = false;
       if (r.ok && r.config && r.buildId) {
@@ -358,6 +366,12 @@ export async function runCli(argv: string[], io = { out: console.log, cwd: proce
         for (const w of r.warnings) io.out(`warning: ${w}`);
       }
       return r.ok ? 0 : 2;
+    }
+    case 'layout': {
+      const file = positional[0];
+      if (!file) throw new CliError('usage: construct layout <canvas.ts> [--json]', 2);
+      const { layoutCanvas } = await import('./canvas/commands');
+      return layoutCanvas(file, flags, asJson, io);
     }
     case 'register': {
       const file = positional[0];
