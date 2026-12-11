@@ -3,7 +3,7 @@ import { resolve } from 'node:path';
 import { checkLinks, markdownFiles } from './knowledge-links';
 
 const root = resolve('..');
-const files = [...markdownFiles(resolve(root, 'knowledge')), resolve(root, 'skills/construct-author/SKILL.md')];
+const files = [...markdownFiles(resolve(root, 'knowledge')), ...markdownFiles(resolve(root, 'skills'))];
 const receipts = await checkLinks(root, files);
 mkdirSync('artifacts', { recursive: true });
 writeFileSync('artifacts/knowledge-links.json', `${JSON.stringify(receipts, null, 2)}\n`);
