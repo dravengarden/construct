@@ -1,0 +1,162 @@
+---
+description: Read before changing Construct's typed story annotations, Fixtures, Scripts, Frame runtime, Canvas format, renderer, or authoring rules.
+---
+
+# Construct format
+
+### req-cp1001: Typed CSF 4 authoring (req-cx0001)
+
+Use standard addon typed annotations and `preview.type`, real `meta.story()` and `.extend()`. Legal literal Scene with Bar:
+`meta.story({ ...scene({ fixtureName: "seeded", fixtures: Seeded, atoms, parameters: { construct: { bar: false } } }), args, render, play })`.
+`fixtures` type-required, `atoms` and `parameters` optional, native args/play contextual types intact. The Fixture/Scene helper combines
+its typed parameters with required `parameters.construct.fixtureName` (literal name from the helper), optional literal Bar array or
+false and loader closures. Other Storybook parameters may pass through; the Fixture name key is reserved to the helper.
+Without a helper at a level use direct literal `parameters: { construct: { bar: ... } }`. With a helper, supply parameters inside
+its literal argument; no separate `parameters` property or ambiguous spread at that level (lint/AST reject, not silent overwrite).
+Preview -> meta -> story -> extend precedence merges the namespace: omitted bar inherits without writing undefined, false disables,
+later array replaces false/array atomically. Fixture name follows helper precedence independently and survives Bar-only replacement;
+no Layer/atom values in parameters.
+
+One lifecycle hook/decorator owns/binds the Frame runtime in both consumers. Carry actual Layers, verified provenance and typed
+standalone atom seeds in per-level symbol-keyed non-serialized loader closures, not arbitrary top-level annotations. Compose payloads
+preview -> meta -> story -> extend -> Frame override. Scenes mount real Connectors/production components; both consumers use the same
+Story exports, not mockups.
+- Verified-by: `check:verify`
+
+### req-cp1002: Fixture and Script values (req-cx0001, req-cx0003, req-cx0005)
+
+A Fixture is an Effect Layer, closed when mounted; retain type-level requirements/errors. Compose by verified Layer merge/provideMerge
+(req-cp1003), later visible service/atom values winning. Provide curated samples and Schema-derived entities seeded by Story id,
+Fixture name and entity path, independent of merge/evaluation order, never a global random seed.
+
+Each effective annotation contribution has a stable slot (level/occurrence) with a default and named Fixture Layers (incl. empty/huge).
+Names resolve only in that Story's assembled catalogue, not a global registry; commands address slot and name, Canvas fixture-name
+shorthand must resolve uniquely. Each named Fixture exports its latency alternatives and named `failures` map of Layers from
+Schema-tagged errors. Select `setFixture` in that slot (reset preset to default), or `setLatency`/`injectFailure` from
+the selected Fixture's declared alternatives in that slot. One active alternative per slot: each selection replaces the previous
+Layer, never appends to it; clear/default restores base. Combined behavior requires its own declared replacement, not implicit mixing.
+Apply the Frame's named override as a final slot selection, not an additional Layer. Validate the full selected graph before successor
+acquisition; invalid/unknown/ambiguous selections leave the current state applied. A valid switch remounts after old teardown,
+acquires only selected providers, reports actual selection on ready. Preserve annotation-order composition between slots.
+
+A Script is typed reusable steps with stable selectors and bounded idle waits, composed into CSF 4 `play`. One per-Frame runner
+tracks cursor/progress/errors; run executes remaining steps, step executes one, reset remounts at the start with current inputs
+(req-cp1005). No parallel Script format.
+- Verified-by: `check:verify`
+
+### req-cp1003: Frame-scoped Effect runtime (req-cx0002, req-cx0003)
+
+Each app defines one root AtomRuntime whose layer atom has no default; the app entry seeds Live, each Frame seeds its composed
+Fixture Layer and standalone atoms in one Registry. Models never bind Layers or separate runtimes. One winning Context service per tag
+is shared; evaluation Scopes are distinct from each other and the Frame-owned acquisition Scope (not ManagedRuntime).
+Cancelling one evaluation neither cancels another nor releases Frame services early.
+
+Verified Fixture constructors/combinators produce both the actual Layer and sealed, identity-bound Context-key provenance from the
+same construction graph, not a caller assertion. Leaf constructors derive provider key and kind (pure value vs conservatively
+resourceful Effect/scoped); composition helpers build Layer merge/provide/provideMerge from verified children and derive all provider
+nodes, including hidden acquired dependencies, from those exact operands. Construction is inert; acquire only after verification
+under Scope. No ambient registry/free-form manifest for an opaque Layer. Provider bodies cannot hide Layer builds/composition;
+enforce the closed construction boundary by authoring API/lint.
+Any raw/unverifiable Layer, missing/incomplete/forged/mismatched provenance (including raw Layer.provide hiding a dependency) fails
+before any Layer acquisition. Verify the full selected graph; reject repeated keys if either provider is resourceful, even hidden
+providers. `Layer.provideMerge(later, earlier)` does not eliminate earlier acquisitions: select the final provider first (req-cp1002).
+Fixtures remain Layers; do not claim introspection of erased Layer types.
+
+Dispose cancels/awaits both finite and persistent tracked evaluations, interrupts interruptible Layer construction, awaits Scope.close
+and async finalizers. Preserve `R` at Effect/Model/Fixture boundaries; at erased render boundaries translate only Context's named
+ServiceNotFoundError defect into tagged MissingService with stable service key. Unseeded frames fail; no default Live/fallback.
+- Verified-by: `check:verify`
+
+### req-cp1004: Deterministic render environment (req-cx0003, req-cx0005)
+
+Canvas mode starts at fixed T0 with real timers; capture assigns a fresh document and installs its clock before adopter graph
+evaluation, beforeAll and loaders in both consumers. Date, performance.now, timers, RAF and Effect Clock share one virtual source;
+only the bounded internal idle driver advances it. Keep real task scheduler, microtasks and MessageChannel available.
+Drive lifecycle promises (beforeAll, loaders, hooks/play, teardown/finalizers including beforeAll release) to settlement through that
+driver, not await a virtual-timer promise before pumping it. Use phase-specific completion plus idle barriers where appropriate,
+bounded virtual steps and an independent real-time deadline (unpatched monotonic clock/scheduler); nested idle waits share the driver.
+Keep the clock installed through async cleanup. Deadline/nonsettlement gives typed failure with busy labels, no success ACK.
+
+Track all one-shot Model/Service effects. Explicitly annotated persistent atom/fiber streams/subscriptions **do not block idle**
+(including their pending atom nodes); finite child work remains tracked. Idle observes finite fibers/pending observed atoms, real task/commit quiescence,
+fonts.ready, image decode (typed asset failure), settled animations; typed IdleTimeout names busy work. Dispose awaits both work kinds.
+CSS transitions/animations jump to end in capture; supported opt-ins are explicitly named/finite. Untracked async or unsupported
+animations are defects needing adapters, not generic introspection. Typed per-Frame locale/timezone, actual viewport/theme affect
+render before loaders; reject unsupported settings. Freeze awaits idle, then holds virtual time after ACK until an explicit admitted
+operation requiring advancement (including cleanup); no background pump. Canvas real timers are not claimed frozen.
+Pin Hawk Nix Chromium, software raster/no LCD text/subpixel positioning, DPR, locale/timezone and bundled fonts. Immutable P1
+references require zero differing pixels including antialiasing across fresh runs; noncanonical runs never update them.
+- Verified-by: `check:verify`
+
+### req-cp1005: React renderer lifecycle (req-cx0001, req-cx0005, req-cx0006, req-cx0008)
+
+Core has no framework code. React 19 uses effect/reactivity Atom and @effect/atom-react. A document session owns beforeAll setup/release
+once per document, independently of `mount(story, element, frame) -> { update(args), unmount() }`. One lifecycle hook and
+RegistryContext.Provider decorator own/bind each Frame. Actual composeStory uses factory .input/.meta.input without duplicating preview
+annotations. Compare native/portable preview/meta/story/extend, args/globals, loaders, beforeAll/beforeEach/afterEach, decorators,
+play and teardown, including native story switch.
+
+`unmount()` is awaited/idempotent for its generation's story/Frame teardown: stop admission, abort supported loader/Script/update work, interrupt
+tracked evaluations/acquisition, await settlement, React unmount, remaining upstream cleanups (supported API or pinned/tested
+empty-story load drain) and acquisition Scope closure, exactly once. No late completion can mount/publish. Noncancellable work must
+settle under the deadline or fail the slot; never reuse a failed session. Frame teardown leaves beforeAll active; same-document
+interactive remount retains document scope but gets fresh Frame generation/Registry/Scope. Awaited/idempotent `closeDocument()` disallows all new mounts,
+cancels/awaits pending mounts and document setup, awaits Frame teardown then beforeAll's returned async release exactly once (also with
+no active Frame), and environment cleanup. These are distinct protocol dispose scopes/ACKs; abrupt exit cannot guarantee finalizers.
+
+Normal mounts run CSF 4 play, if present, once in both consumers. In explicit Script-controlled Construct mounts the typed play
+builder captures actual play context but executes zero steps; upstream lifecycle (including afterEach) runs once as usual.
+Run/step/reset use the same runner only in a ready controlled generation with a typed Script, no repeat loaders/hooks.
+Reject manual commands in normal mode and controlled mounts for arbitrary non-Script play. Reset remounts at cursor zero
+without auto-play. P1 `update(args)` merges validated args into current selected inputs (story/globals, Fixture/presets, atom seed,
+environment and play mode retained), then resets via remount: new runtime/seeded state, cursor zero; normal mode plays once anew,
+controlled mode stays at start. No claim of in-place update or retained transient state; any future in-place path needs supported
+portable parity evidence. Reuse interactive document only for same graph with verified cleanup/reset; capture remount, graph change
+or unresettable globals require document close ACK then fresh document. Expected domain errors are view states; render failures and
+bounded Effect Cause reach v2.
+- Verified-by: `check:verify`
+
+### req-cp1006: Closed Canvas syntax and AST index (req-cx0001)
+
+One `*.canvas.ts` module contains only named value imports (aliases allowed) from the core Canvas DSL and relative `*.stories` modules
+plus one top-level `export default canvas({ title: String, sections: [Section, ...] })`. Section = `section(String, [Entry, ...])`;
+Entry = `frame(String, StoryRef, { device: DeviceId, fixture?: String, theme?: Theme })` or `variants(StoryRef,
+"./drafts/<brief>/*.variant.tsx")`. Strings (not templates), arrays and objects are literals; StoryRef is a named Story import, DeviceId
+a catalogue key, Theme 'light' or 'dark' (omit to inherit). The glob's brief is a nonempty literal name
+(letters/digits/underscore/hyphen). Bind helper calls to their named core imports, including aliases. No other statements,
+default/namespace/side-effect imports, spreads, computed keys/properties, dynamic expressions/calls, unknown fields, duplicates or
+malformed syntax. Require unique section titles and frame titles within each section. Return JSON references (original module
+specifier/export name), sections, options, literal globs and 1-based source locations with repairable diagnostics. Use only AST parsing
+of supplied source text; compiled indexer neither resolves nor opens/evaluates adopter story modules. Value DSL type-checks the same
+documents for renderer consumption; only renderer evaluates them. Keep `*.canvas.layout.json` out of the semantic AST; no layout
+writing, path resolution, glob expansion or Variant graph building in this indexer.
+- Verified-by: `check:verify`
+
+### req-cp1007: Shared device catalogue (req-cx0003, req-cx0008)
+
+Port current device geometry and keyboard data to one framework-agnostic catalogue package: validated ids, viewport/orientation,
+safe areas, browser/PWA/native shell dimensions and pure keyboard geometry/overlap calculations. New renderer, Host-facing
+calculation helpers and test fixtures consume the same source, no competing presets. Actual new-format focus/keyboard dispatch,
+applied overlap reports and UI integration are P2; P1 tests data/calculations, not a new keyboard wire path. Preserve legacy manifest
+geometry adapter; do not edit/replace the external addon in P1.
+- Verified-by: `check:verify`
+
+### req-cp1008: Enforced authoring layers (req-cx0002, req-cx0006)
+
+Domain (`*.domain.ts`) contains Schema/pure functions and no UI/upper layer; Service (`*.service.ts`) imports Domain; Model
+(`*.model.ts`) imports Service tags and Domain, never Live or a UI framework. Connector (`*.connector.tsx`) imports Model, View and
+Domain and is the thin atom-to-props bridge. View (`*.view.tsx`) has layer edges to View and Domain types only. It may keep ephemeral
+open/focus/IME state (useState), refs (useRef), ids (useId) and observers, not domain state, data effects, API clients or
+fetch/WebSocket/EventSource/localStorage. Live modules are entry-only, Fixtures story/canvas/test-only; Scenes require scene() and
+Connector-only render. No production import of drafts; exclude drafts from production builds/default typecheck (per-Variant checking is
+P2). Enforce this DAG/purity using Biome overrides and an import-graph checker covering resolved aliases, reexports, type imports and
+relevant script blocks in .vue/.svelte files. Gate authoring examples and adopter-shaped fixtures, not a rewrite of the existing Host or
+Matrix.
+- Verified-by: `check:verify`
+
+### req-cp1009: Knowledge and author skill (req-cx0007)
+
+Ship knowledge/effect (official v4 Effect, Layer, Schema, Atom, bindings, migration), knowledge/csf4 (official CSF 4, addon, Vitest and
+visual-test refs), knowledge/practice (layering, Connectors, Fixtures, Scripts, lint, examples). Gate every link; compile/render examples.
+construct-author teaches this style alongside official Storybook skills. Install knowledge/skill alongside the existing review skill.
+- Verified-by: `check:verify`

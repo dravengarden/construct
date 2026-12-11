@@ -20,24 +20,20 @@ or state and settles; never sacrifice stability for flourish.
 
 ### req-5bc00f: Canvas and staged views
 
-Canvas provides a pannable/zoomable overview of variant/device snapshots,
-with selected live frames on desktop. Focus stages the chosen device
-below the controls; page mode fills desktop tabs in review mode and
-emulates mobile device geometry. Raw-story links open without review mode.
-Keep navigation and appearance stable through republish; live and snapshot
-schemes match the Host unless overridden by the app.
+Canvas provides a pannable/zoomable overview of variant/device snapshots, with selected live frames on desktop. Focus stages the chosen
+device below the controls; page mode fills desktop tabs in review mode and emulates mobile device geometry. Raw-story links open without
+review mode. Keep navigation and appearance stable through republish; live and snapshot schemes match the Host unless overridden by the
+app.
 
-Phones and tablets support touch navigation, bounded live frame budgets
-and a compact phone dock. Use real input on touch hosts, rather than
-emulating a keyboard or finger. Keep the reviewed app responsive during
-pan and zoom. Device emulation uses addon geometry and applied keyboard
-overlap rather than competing layout rules. Support orientation, safe areas
-and browser/PWA/native shell modes. The virtual keyboard follows editable
-focus or the reviewer's explicit mode; draw the applied overlap returned
-by the bridge, with native shell geometry resizing the frame.
+Phones and tablets support touch navigation, bounded live frame budgets and a compact phone dock. Use real input on touch hosts, rather
+than emulating a keyboard or finger. Keep the reviewed app responsive during pan and zoom. Legacy device emulation uses addon geometry
+and applied keyboard overlap, not competing layout rules. Support orientation, safe areas and browser/PWA/native shell modes. The
+legacy virtual keyboard follows editable focus or the reviewer's explicit mode; draw bridge-applied overlap, with native shell
+geometry resizing the frame. P1 provides new-format catalogue geometry and keyboard calculations (req-cp1007), not new Host UI;
+new-format focus, keyboard dispatch and applied-overlap behavior remain P2.
 
-Source: `host/src/Canvas.tsx`, `host/src/DeviceStage.tsx`,
-`host/src/keyboard.ts`, `host/src/capability.ts`.
+Source: `host/src/Canvas.tsx`, `host/src/DeviceStage.tsx`, `host/src/keyboard.ts`, `host/src/capability.ts`.
+- Verified-by: `check:verify`
 
 ### req-5bc00g: Unified Story Bar and dock
 

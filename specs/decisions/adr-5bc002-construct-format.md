@@ -9,7 +9,7 @@ description: Read before changing Construct's story, Fixture, Canvas, runtime, o
 Accepted for P1 by `chg-nsbkf8` (approval checkpoint `a57f28d`),
 implementing the approved redesign proposal `chg-r4vyjb`
 and S1 evidence `chg-t5w5eb` ([results](../../spike/s1/RESULTS.md)).
-Use Vasco's change history for the decision lineage after closure.
+Use `vasco spec history chg-nsbkf8` for the approval and closure lineage.
 This supersedes only the
 format decision in [ADR-5bc001](adr-5bc001-review-boundaries.md); the existing
 publication and operational contracts remain in force through their
@@ -54,7 +54,7 @@ and legacy retirement.
 
 ## Consequences
 
-Implement and verify the P1 requirements in the approved change package;
-integrate its formal deltas into the Living Specs at closure. Author using
+The verified P1 requirements are integrated into [Construct format](../architecture/construct-format.md)
+and the existing Living Specs at closure of the approved change package. Author using
 the [Construct practice](../../knowledge/practice/README.md) and
 [construct-author skill](../../skills/construct-author/SKILL.md).

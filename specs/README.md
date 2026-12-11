@@ -32,6 +32,7 @@ the owning specs.
 
 ## specs/architecture
 
+- [Construct format](architecture/construct-format.md) — Read before changing Construct's typed story annotations, Fixtures, Scripts, Frame runtime, Canvas format, renderer, or authoring rules.
 - [Review system](architecture/review-system.md) — Read before changing repository ownership, publication delivery, the Host bridge, or release boundaries.
 
 ## specs/decisions
