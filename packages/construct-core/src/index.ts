@@ -1,6 +1,7 @@
 export * from './annotations';
 export * from './bar';
 export * from './bridge';
+export * from './controls';
 export * from './environment';
 export * from './fixture';
 export * from './runtime';

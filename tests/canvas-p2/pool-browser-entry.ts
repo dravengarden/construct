@@ -15,6 +15,9 @@ let events: CanvasEvent[] = [];
 let failures: string[] = [];
 let joined = false;
 let pool: CanvasPool | undefined;
+let rawPort: MessagePort | undefined;
+let rawDocumentId = '';
+let rawEvents: CanvasEvent[] = [];
 let poolEvents: PoolEvent[] = [];
 const outcome = async <A>(operation: Promise<A>) => {
   try {
@@ -28,6 +31,7 @@ const outcome = async <A>(operation: Promise<A>) => {
   }
 };
 function start(admission: FrameAdmission, deadline = 10000) {
+  rawPort?.close();
   connection?.discard();
   iframe?.remove();
   events = [];
@@ -44,6 +48,50 @@ function start(admission: FrameAdmission, deadline = 10000) {
   document.body.append(iframe);
 }
 const api = {
+  rawStart(admission: FrameAdmission) {
+    connection?.discard();
+    iframe?.remove();
+    rawPort?.close();
+    rawEvents = [];
+    rawDocumentId = crypto.randomUUID();
+    iframe = document.createElement('iframe');
+    iframe.sandbox.add('allow-scripts', 'allow-same-origin');
+    iframe.width = String(admission.boot.viewport.width);
+    iframe.height = String(admission.boot.viewport.height);
+    iframe.addEventListener(
+      'load',
+      () => {
+        const channel = new MessageChannel();
+        rawPort = channel.port1;
+        rawPort.onmessage = (event) => rawEvents.push(event.data);
+        rawPort.start();
+        iframe!.contentWindow!.postMessage(
+          {
+            protocol: 2,
+            type: 'construct-init',
+            documentId: rawDocumentId,
+            assignment: admission.assignment,
+          },
+          admission.origin,
+          [channel.port2],
+        );
+      },
+      { once: true },
+    );
+    iframe.src = admission.url;
+    document.body.append(iframe);
+  },
+  rawSnapshot: () => [...rawEvents],
+  rawSend(request: Record<string, unknown>) {
+    rawPort!.postMessage({ ...request, protocol: 2, documentId: rawDocumentId });
+  },
+  async rawWait(type: string) {
+    const deadline = performance.now() + 15000;
+    while (!rawEvents.some((e) => e.type === type)) {
+      if (performance.now() > deadline) throw new Error(`No event: ${type}`);
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    }
+  },
   start,
   snapshot: () => ({
     phase: connection?.phase,

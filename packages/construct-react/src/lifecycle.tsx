@@ -1,11 +1,14 @@
 import {
   type Application,
   bindScript,
+  collectControls,
   collectFixtures,
   createFrame,
   type FixtureSlot,
   type Frame,
+  type FrameControls,
   type FrameEnvironment,
+  frameControls,
   initialSelection,
   isProvisionedEnvironment,
   MissingService,
@@ -30,6 +33,7 @@ export interface FrameBinding {
   readonly frame: Frame;
   readonly slots: readonly FixtureSlot[];
   readonly selection: readonly SlotSelection[];
+  readonly controls: FrameControls;
   readonly context: StoryContext;
   readonly onError: (error: unknown) => void;
   script?: ScriptHandle;
@@ -111,6 +115,7 @@ export function reactLifecycle<R, E>(
     }
     signal.throwIfAborted();
     const slots = collectFixtures(context.loaded);
+    const controls = collectControls(context.loaded);
     const selected = request?.selection ?? initialSelection(slots, request?.fixture);
     const resolved = resolveSelection(slots, selected);
     const frame = createFrame(app, { ...resolved, clock: env.effectClock, scheduleTask });
@@ -119,6 +124,7 @@ export function reactLifecycle<R, E>(
       frame,
       slots,
       selection: resolved.selection,
+      controls: frameControls(frame, controls),
       context,
       onError: request?.onError ?? reportNative,
     };
@@ -135,7 +141,11 @@ export function reactLifecycle<R, E>(
     });
     request?.onFrame(binding);
     observe?.(binding);
+    // Hold synchronous setting atoms for this Frame lifetime, including
+    // settings not currently consumed by a visible Connector.
+    const unsubscribe = binding.controls.watch(() => undefined);
     return async () => {
+      unsubscribe();
       await env.drive(frame.dispose(), 'Frame Scope cleanup');
       if (current === binding) {
         current = undefined;

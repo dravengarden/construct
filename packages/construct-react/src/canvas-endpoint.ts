@@ -7,6 +7,7 @@ import {
   decodeCanvasRequest,
 } from '@construct/core/canvas-bridge';
 import { requestedAssignmentId } from '@construct/core/frame-request';
+import { canonicalJson } from '@construct/core/identity';
 import type { FrameIdentity } from '@construct/core/registry-contract';
 import { wireKey } from '@construct/core/wire';
 import { createDocumentSession, type DocumentOptions, type DocumentSession } from './session';
@@ -36,13 +37,76 @@ export function attachCanvasBridge(
 ) {
   let port: MessagePort | undefined;
   let initializing = false;
+  let session: DocumentSession | undefined;
+  let unsubscribe: (() => void) | undefined;
+  let reportGeneration = 0,
+    sequence = 0,
+    lastRuntime = '',
+    queued = false;
+  const interactive = options.env.options.mode === 'canvas';
   function send(event: CanvasEvent) {
     if (!decodeCanvasEvent(event)) throw new Error('Invalid P2 endpoint event');
     port?.postMessage(event);
   }
+  function applied(state: AppliedState): CanvasApplied {
+    return { ...baseApplied(state), ...session?.controlState() };
+  }
+  function stopReports() {
+    unsubscribe?.();
+    unsubscribe = undefined;
+  }
+  function reportRuntime() {
+    const g = session?.current(),
+      state = session?.state();
+    if (!interactive || !g || !state || g.id !== reportGeneration || g.controller.signal.aborted) return;
+    const complete = applied(state);
+    const key = canonicalJson(complete.runtime);
+    if (key === lastRuntime) return;
+    lastRuntime = key;
+    send({
+      protocol: BRIDGE_PROTOCOL,
+      documentId: sessionDocumentId,
+      generation: g.id,
+      seq: ++sequence,
+      type: 'runtimeState',
+      state: complete,
+    });
+  }
+  let sessionDocumentId = '';
+  function queueReport() {
+    if (queued) return;
+    queued = true;
+    queueMicrotask(() => {
+      queued = false;
+      try {
+        reportRuntime();
+      } catch (error) {
+        session?.reportError(error);
+      }
+    });
+  }
   function emit(event: BridgeEvent) {
-    if (event.type === 'ready' || event.type === 'applied') send({ ...event, state: baseApplied(event.state) });
-    else if (event.type !== 'hello') send(event);
+    if (event.type === 'mounting') {
+      stopReports();
+      reportGeneration = event.generation;
+      sequence = 0;
+      lastRuntime = '';
+    }
+    if (event.type === 'ready' || event.type === 'applied') {
+      const state = applied(event.state);
+      lastRuntime = canonicalJson(state.runtime);
+      send({ ...event, state });
+      if (event.type === 'ready' && interactive) {
+        const g = session?.current();
+        stopReports();
+        unsubscribe = g?.binding?.controls.watch(queueReport);
+        g?.controller.signal.addEventListener('abort', stopReports, { once: true });
+      }
+    } else if (event.type !== 'hello') {
+      if (event.type === 'disposed' && (event.scope === 'document' || event.generation === session?.current()?.id))
+        stopReports();
+      send(event);
+    }
   }
   async function onInit(event: MessageEvent) {
     if (
@@ -66,16 +130,41 @@ export function attachCanvasBridge(
         return;
       }
       port = candidate;
+      sessionDocumentId = parsed.documentId;
       const envelope = { protocol: BRIDGE_PROTOCOL, documentId: parsed.documentId } as const;
-      const session = createDocumentSession({
+      session = createDocumentSession({
         ...options,
         documentId: parsed.documentId,
         emit,
         reuseInteractive: options.env.options.mode === 'canvas',
+        runtimeControls: interactive,
       });
       observe?.(session);
       let handling = 0,
         documentClosed = false;
+      // Cache the full v2 receipt at completion, not a P1 receipt enriched
+      // later with a successor's runtime targets or values.
+      const receipts = new Map<string, { fingerprint: string; reply: Promise<CanvasEvent> }>();
+      async function executeReply(request: Parameters<DocumentSession['dispatch']>[0]): Promise<CanvasEvent> {
+        const reply = await session!.dispatch(request);
+        if (reply.type === 'error' && 'generation' in request && request.generation === session?.current()?.id) {
+          try {
+            reportRuntime();
+          } catch (error) {
+            session?.reportError(error);
+          }
+        }
+        if (reply.type === 'applied') {
+          const state = applied(reply.state);
+          lastRuntime = canonicalJson(state.runtime);
+          return { ...reply, state };
+        }
+        if (reply.type === 'disposed' && (reply.scope === 'document' || reply.generation === session?.current()?.id))
+          stopReports();
+        if (reply.type === 'ready') return { ...reply, state: applied(reply.state) };
+        if (reply.type === 'hello') throw new Error('Unexpected session hello reply');
+        return reply;
+      }
       port.onmessage = async (message: MessageEvent) => {
         handling++;
         try {
@@ -97,7 +186,10 @@ export function attachCanvasBridge(
             return;
           }
           if (request.documentId !== parsed.documentId) return;
-          const base = request.type === 'mountFrame' ? request : decodeRequest(request);
+          const base =
+            request.type === 'mountFrame' || request.type === 'setSetting' || request.type === 'invokeAction'
+              ? request
+              : decodeRequest(request);
           if (!base) {
             send({
               ...envelope,
@@ -108,8 +200,22 @@ export function attachCanvasBridge(
             });
             return;
           }
-          const reply = await session.dispatch(base);
-          emit(reply);
+          const fingerprint = canonicalJson(request);
+          const prior = receipts.get(request.requestId);
+          if (prior && prior.fingerprint !== fingerprint) {
+            send({
+              ...envelope,
+              type: 'error',
+              requestId: request.requestId,
+              ...('generation' in request ? { generation: request.generation } : {}),
+              error: { tag: 'DuplicateRequest', message: 'Request ID already used' },
+            });
+            return;
+          }
+          const response = prior?.reply ?? executeReply(base);
+          if (!prior && receipts.size < 4096) receipts.set(request.requestId, { fingerprint, reply: response });
+          const reply = await response;
+          send(reply);
           if (reply.type === 'disposed' && reply.scope === 'document') {
             documentClosed = true;
             window.removeEventListener('message', onInit);
@@ -124,10 +230,10 @@ export function attachCanvasBridge(
         ...envelope,
         type: 'hello',
         identity: options.identity,
-        features: options.env.options.mode === 'canvas' ? ['mountFrame'] : [],
+        features: interactive ? ['mountFrame', 'runtimeControls'] : [],
       });
       void session.mount(parsed.assignment.story, options.root, parsed.assignment).catch((error) => {
-        if (!session.current()) send({ ...envelope, type: 'error', requestId: 'init', error: describeFailure(error) });
+        if (!session?.current()) send({ ...envelope, type: 'error', requestId: 'init', error: describeFailure(error) });
       });
     } catch (error) {
       candidate.close();

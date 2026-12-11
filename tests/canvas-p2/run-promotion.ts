@@ -120,6 +120,7 @@ try {
     ownerCli(tree.root, f.sockPath, ['promote', draft(brief), '--canvas', realCanvas, ...extra]);
   const plan = async (brief: string) => {
     const result = await selected(brief);
+    assert(result.stdout.trim(), JSON.stringify({ brief, exit: result.exit, stderr: result.stderr }));
     const data = JSON.parse(result.stdout);
     assert.equal(result.exit, 0, JSON.stringify({ data, stderr: result.stderr }));
     assert.equal(data.status, 'planned');
@@ -139,6 +140,7 @@ try {
   const reject = async (brief: string, code: string, extra: string[] = []) => {
     const result = await selected(brief, extra);
     assert.notEqual(result.exit, 0, result.stdout);
+    assert(result.stdout.trim(), JSON.stringify({ brief, exit: result.exit, stderr: result.stderr }));
     const data = JSON.parse(result.stdout);
     assert.equal(data.error.code, code, JSON.stringify(data));
     return data;

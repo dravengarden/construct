@@ -2,7 +2,7 @@ import { Box, Button, MenuItem, Select, Switch, TextField, Typography } from '@m
 import type { ArgTypeLite, Json, RuntimeSchema } from '../../shared/protocol';
 import { tokens } from './tokens';
 
-type Scalar = string | number | boolean;
+type Scalar = string | number | boolean | null;
 
 export interface WidgetItem {
   id: string;
@@ -16,6 +16,7 @@ export interface WidgetItem {
   max?: number;
   step?: number;
   value?: Json;
+  disabled?: boolean;
 }
 
 export function widgetItems(
@@ -221,7 +222,7 @@ export function LegacyEditor({
                 <Control
                   key={item.id}
                   item={item}
-                  disabled={!enabled || (item.kind === 'action' && actionsPending)}
+                  disabled={!enabled || item.disabled || (item.kind === 'action' && actionsPending)}
                   onSet={(value) => onSet(item, value)}
                   onAction={() => onAction(item)}
                 />

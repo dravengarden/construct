@@ -1,5 +1,6 @@
 import type { Bar } from './bar';
 import { validateConstructBar } from './bar';
+import { type ControlBindings, mergeControls, validateControls } from './controls';
 import { type AtomSeed, type ClosedFixture, composeFixtures, InvalidFixture } from './fixture';
 
 export interface ConstructParameters {
@@ -22,6 +23,7 @@ export interface FixtureAnnotation<P extends AuthorParameters = AuthorParameters
   readonly latency?: Readonly<Record<string, ClosedFixture>>;
   readonly failures?: Readonly<Record<string, ClosedFixture>>;
   readonly parameters?: P;
+  readonly controls?: ControlBindings;
   readonly loaders?: readonly ((context: {
     readonly abortSignal: AbortSignal;
     readonly loaded: object;
@@ -62,6 +64,7 @@ export function fixtureAnnotation<P extends AuthorParameters>(input: FixtureAnno
     alternatives,
     latency: freezeOptions(input.latency),
     failures: freezeOptions(input.failures),
+    controls: validateControls(input.controls),
   });
   return {
     parameters: { ...input.parameters, construct },
@@ -81,26 +84,33 @@ export interface FixtureSlot {
   readonly choices: ReadonlyMap<string, FixtureDefinition>;
   readonly atoms: readonly AtomSeed[];
 }
-export function collectFixtures(loaded: object): readonly FixtureSlot[] {
+function contributions(loaded: object) {
   return Object.getOwnPropertySymbols(loaded)
     .filter((key) => key.description === description)
-    .map((key, occurrence) => {
+    .map((key) => {
       const value: unknown = Reflect.get(loaded, key);
       if (!(value instanceof Contribution)) throw new InvalidFixture({ message: 'Invalid Fixture loader payload' });
-      const a = value.annotation;
-      const choices = new Map<string, FixtureDefinition>();
-      choices.set(a.fixtureName, { layer: a.fixtures, latency: a.latency, failures: a.failures });
-      for (const [key, choice] of Object.entries(a.alternatives ?? {})) {
-        name(key);
-        if (choices.has(key)) throw new InvalidFixture({ message: `Duplicate Fixture alternative: ${key}` });
-        choices.set(key, choice);
-      }
-      for (const choice of choices.values()) {
-        for (const key of [...Object.keys(choice.latency ?? {}), ...Object.keys(choice.failures ?? {})]) name(key);
-      }
-      // The occurrence is stable in CSF's composed level/loader order.
-      return { id: `slot-${occurrence}`, defaultName: a.fixtureName, choices, atoms: a.atoms ?? [] };
+      return value.annotation;
     });
+}
+export function collectControls(loaded: object) {
+  return mergeControls(contributions(loaded).map((a) => a.controls));
+}
+export function collectFixtures(loaded: object): readonly FixtureSlot[] {
+  return contributions(loaded).map((a, occurrence) => {
+    const choices = new Map<string, FixtureDefinition>();
+    choices.set(a.fixtureName, { layer: a.fixtures, latency: a.latency, failures: a.failures });
+    for (const [key, choice] of Object.entries(a.alternatives ?? {})) {
+      name(key);
+      if (choices.has(key)) throw new InvalidFixture({ message: `Duplicate Fixture alternative: ${key}` });
+      choices.set(key, choice);
+    }
+    for (const choice of choices.values()) {
+      for (const key of [...Object.keys(choice.latency ?? {}), ...Object.keys(choice.failures ?? {})]) name(key);
+    }
+    // The occurrence is stable in CSF's composed level/loader order.
+    return { id: `slot-${occurrence}`, defaultName: a.fixtureName, choices, atoms: a.atoms ?? [] };
+  });
 }
 
 export type VariantChoice = Readonly<{ kind: 'latency' | 'failure'; name: string }>;

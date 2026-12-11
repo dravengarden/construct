@@ -7,6 +7,14 @@ type Group = 'args' | 'settings';
 type Scalar = string | number | boolean;
 type Target = { control: string | null; options?: Scalar[]; min?: number; max?: number; step?: number };
 export type BarIdentity = { origin: string; buildId: string | null; storyId: string };
+// The existing inline and overflow renderer is shared by the v1 store and
+// the generation-scoped v2 store; neither wire format is translated.
+export type StoryBarViewModel = Pick<
+  StoryBarModel,
+  'store' | 'configure' | 'enabled' | 'settingPending' | 'read' | 'writePath' | 'available' | 'press'
+> & {
+  options(bind: string): { value: Scalar | null; label: string }[];
+};
 const parseBind = (bind: string) => bind.split('.') as [Group, string];
 const pointer = (key: string) => key.replaceAll('~', '~0').replaceAll('/', '~1');
 

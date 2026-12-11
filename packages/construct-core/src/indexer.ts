@@ -326,6 +326,7 @@ const fixtureFields = new Set([
   'failures',
   'parameters',
   'loaders',
+  'controls',
 ]);
 function annotation(r: Reader, node: ts.Expression, imports: Map<string, ImportRef>): EffectiveAnnotation {
   let direct: EffectiveAnnotation | undefined, helper: EffectiveAnnotation | undefined;

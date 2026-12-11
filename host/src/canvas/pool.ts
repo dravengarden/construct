@@ -29,6 +29,10 @@ export interface PoolSlotSnapshot {
   memberId: string;
   phase: SlotPhase;
   documentId: string | null;
+  sessionId: string | null;
+  sourceRevision: string;
+  graphId: string;
+  graphRevision: number;
   generation: number;
   busy: boolean;
   admitted: boolean;
@@ -52,7 +56,7 @@ interface PoolOptions {
   onEvent?: (event: PoolEvent) => void;
   onToast?: (toasts: readonly FrameErrorToastState[]) => void;
   onTelemetry?: (event: FrameTelemetryEvent) => void;
-  onAssignment?: (memberId: string, assignment: MountAssignment) => void;
+  onAssignment?: (memberId: string, assignment: MountAssignment, member: IndexedMember) => void;
   deadlineMs?: number;
   settleMs?: number;
 }
@@ -131,6 +135,10 @@ export class CanvasPool {
         memberId: slot.desired.member.id,
         phase: slot.phase,
         documentId: connection?.documentId ?? null,
+        sessionId: slot.desired.canvas.sessionId,
+        sourceRevision: slot.desired.member.sourceRevision,
+        graphId: slot.desired.member.graphId,
+        graphRevision: slot.desired.member.graphRevision,
         generation: connection?.generation ?? 0,
         busy: connection?.busy ?? false,
         admitted,
@@ -423,7 +431,7 @@ export class CanvasPool {
       this.recovery.reportSuccess(d.member.id);
       if (slot.notifyAssignment) {
         slot.notifyAssignment = false;
-        this.options.onAssignment?.(d.member.id, connection.expected.assignment);
+        this.options.onAssignment?.(d.member.id, connection.expected.assignment, d.member);
       }
       this.publish();
     } catch (error) {
@@ -568,7 +576,7 @@ export class CanvasPool {
       await this.mountDocument(slot);
     }
   }
-  async command(memberId: string, body: CanvasCommand) {
+  async command(memberId: string, body: CanvasCommand, address?: { documentId: string; generation: number }) {
     const slot = this.slots.find(
       (s) => s.desired.member.id === memberId && s.phase === 'ready' && this.current(s) && this.eligible(s.desired),
     );
@@ -576,6 +584,8 @@ export class CanvasPool {
       throw new CanvasConnectionError('NotReady', 'No current ready Frame or command busy');
     const connection = slot.connection,
       previous = slot.desired;
+    if (address && (address.documentId !== connection.documentId || address.generation !== connection.generation))
+      throw new CanvasConnectionError('StaleGeneration', 'Command belongs to a retired Frame', 'invalid');
     const transition = ['updateArgs', 'setFixture', 'setLatency', 'injectFailure', 'resetScript'].includes(body.type);
     if (transition) {
       slot.phase = 'mounting';
@@ -594,7 +604,7 @@ export class CanvasPool {
             throw new CanvasConnectionError('Cancelled', 'Desired assignment changed');
           slot.desired = next;
           this.desired.set(memberId, next);
-          this.options.onAssignment?.(memberId, next.assignment);
+          this.options.onAssignment?.(memberId, next.assignment, next.member);
         }
         slot.phase = 'ready';
         this.publish();

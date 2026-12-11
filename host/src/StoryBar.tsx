@@ -27,7 +27,7 @@ import { type Bar, type BarItem, barSpec } from '../../shared/storyBar';
 import { Pill } from './Chrome';
 import { DockButton } from './Dock';
 import { dropdownPaperSx, dropdownPlacement } from './ListPicker';
-import { barLayout, type StoryBarModel, visible } from './storyBarModel';
+import { barLayout, type StoryBarViewModel, visible } from './storyBarModel';
 import { glassSx, tokens } from './tokens';
 
 const icons = {
@@ -43,7 +43,7 @@ const icons = {
 };
 type Surface = 'inline' | 'panel';
 const SurfaceContext = createContext<{
-  model: StoryBarModel;
+  model: StoryBarViewModel;
   items: ReadonlyMap<string, BarItem>;
   surface: Surface;
   confirm: string | null;
@@ -323,7 +323,7 @@ export function StoryBar({
   warnings,
 }: {
   bar: Bar;
-  model: StoryBarModel;
+  model: StoryBarViewModel;
   legacy?: ReactNode;
   anchor: HTMLElement | null;
   setAnchor: (anchor: HTMLElement | null) => void;

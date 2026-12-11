@@ -17,6 +17,7 @@
     "./layout-contract": "./src/layout-contract.ts",
     "./registry-contract": "./src/registry-contract.ts",
     "./canvas-bridge": "./src/canvas-bridge.ts",
+    "./arg-targets": "./src/arg-targets.ts",
     "./frame-request": "./src/frame-request.ts",
     "./canvas-client": "./src/canvas-client.ts"
   },

@@ -1,6 +1,8 @@
 // Shared browser-side v2 admission client. Both visible Host slots and
 // internal Host-origin parent use exact correlated document/generation ACKs.
+import { acceptsArg } from './arg-targets';
 import {
+  acceptsSetting,
   type CanvasApplied,
   type CanvasEvent,
   type CanvasFeature,
@@ -433,6 +435,36 @@ export class CanvasConnection {
       ...(body.type === 'dispose' && body.scope === 'document' ? {} : { generation }),
     });
     if (!request) return Promise.reject(new CanvasConnectionError('InvalidCommand', 'Malformed command', 'invalid'));
+    // P2 validates the actual current targets on both endpoints. Reports
+    // cannot make unknown or disabled commands admissible.
+    const state = this.lastState;
+    if (state && this.advertised.has('runtimeControls')) {
+      let valid = true;
+      if (body.type === 'setSetting') {
+        const target = state.runtime.settings.find((s) => s.key === body.key);
+        valid = !!target && acceptsSetting(target, body.value);
+      } else if (body.type === 'invokeAction') {
+        valid = state.runtime.actions.some((a) => a.key === body.action && a.enabled !== false);
+      } else if (body.type === 'updateArgs') {
+        valid = Object.entries(body.args).every(
+          ([key, value]) => Object.hasOwn(state.argTargets, key) && acceptsArg(state.argTargets[key]!, value),
+        );
+      }
+      if (body.type === 'setFixture' || body.type === 'setLatency' || body.type === 'injectFailure') {
+        const slot = state.fixtures.find((s) => s.slot === body.slot);
+        const selection = state.selection.find((s) => s.slot === body.slot);
+        const choice = slot?.choices.find((c) => c.name === selection?.fixture);
+        if (body.type === 'setFixture') valid = !!slot?.choices.some((c) => c.name === body.name);
+        else
+          valid =
+            !!choice &&
+            (body.name === null || (body.type === 'setLatency' ? choice.latency : choice.failures).includes(body.name));
+      }
+      if (!valid)
+        return Promise.reject(
+          new CanvasConnectionError('InvalidTarget', 'Unknown, disabled or incompatible live target', 'invalid'),
+        );
+    }
     return new Promise((resolve, reject) => {
       const timer = setTimeout(
         () => this.fail(new CanvasConnectionError('CommandTimeout', 'Correlated command did not settle')),

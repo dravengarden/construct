@@ -15,6 +15,7 @@ import {
   record,
   selectFixture,
 } from '@construct/core';
+import { acceptsArg, argTargets } from '@construct/core/arg-targets';
 import type { CanvasRequest } from '@construct/core/canvas-bridge';
 import { canonicalJson } from '@construct/core/identity';
 import { composeStory, type Meta, type ReactRenderer } from '@storybook/react';
@@ -42,6 +43,7 @@ export interface DocumentOptions {
   // A caller may allow same-graph interactive reuse only after its reset
   // path has been conformance-tested. Capture always needs a new document.
   readonly reuseInteractive?: boolean;
+  readonly runtimeControls?: boolean;
 }
 export interface MountedFrame {
   readonly generation: number;
@@ -54,7 +56,7 @@ export interface MountedFrame {
   unmount(): Promise<void>;
 }
 type Composed = ReturnType<typeof composeStory>;
-type SessionRequest = BridgeRequest | Extract<CanvasRequest, { type: 'mountFrame' }>;
+type SessionRequest = BridgeRequest | Extract<CanvasRequest, { type: 'mountFrame' | 'setSetting' | 'invokeAction' }>;
 type Generation = {
   readonly id: number;
   readonly assignment: MountAssignment;
@@ -216,6 +218,13 @@ export function createDocumentSession(options: DocumentOptions) {
       fail('InvalidInput', 'Applied state exceeds protocol bounds');
     return result;
   }
+  function controlState() {
+    if (!current?.binding) return;
+    return {
+      argTargets: argTargets(current.composed.argTypes, current.args),
+      runtime: current.binding.controls.snapshot(),
+    };
+  }
   function renderError(g: Generation, error: unknown) {
     if (current !== g || g.status === 'retiring' || g.status === 'disposed' || g.controller.signal.aborted) return;
     if (g.error === undefined)
@@ -329,6 +338,63 @@ export function createDocumentSession(options: DocumentOptions) {
   }
   function cancelTransition() {
     if (transition) transition.cancelled = true;
+  }
+  async function runtimeCommand(
+    g: Generation,
+    request: Extract<CanvasRequest, { type: 'setSetting' | 'invokeAction' }>,
+  ) {
+    if (!options.runtimeControls || !g.binding) fail('UnsupportedFeature', 'Runtime controls unavailable');
+    const controls = g.binding.controls;
+    const command = new AbortController();
+    const signal = AbortSignal.any([command.signal, g.controller.signal]);
+    let settled = false;
+    const raw = Promise.resolve().then(async () => {
+      signal.throwIfAborted();
+      if (request.type === 'setSetting') controls.write(request.key, request.value);
+      else await controls.invoke(request.action, signal);
+    });
+    void raw.then(
+      () => {
+        settled = true;
+      },
+      () => {
+        settled = true;
+      },
+    );
+    let problem: unknown,
+      operationFailed = false;
+    try {
+      await env.drive(raw, 'Frame control');
+    } catch (error) {
+      problem = error;
+      operationFailed = true;
+      if (!settled) {
+        command.abort();
+        try {
+          await env.drive(Promise.allSettled([raw]), 'cancel control');
+        } catch (failure) {
+          renderError(g, failure);
+          failed = true;
+          g.status = 'failed';
+          throw failure;
+        }
+      }
+    }
+    // An operation may change a Model and still fail. Await its finite
+    // effects and report the actual state, never fabricate a rollback.
+    try {
+      await env.awaitIdle(root, () => g.binding?.frame, undefined, g.controller.signal);
+    } catch (error) {
+      if (!g.controller.signal.aborted) {
+        renderError(g, error);
+        failed = true;
+        g.status = 'failed';
+      }
+      throw error;
+    }
+    if (operationFailed) throw problem;
+    if (request.type === 'setSetting' && !Object.hasOwn(controls.snapshot().appliedSettings, request.key))
+      fail('InvalidAppliedState', 'Setting is not compatible after idle');
   }
   function closeDocument(): Promise<void> {
     if (closing) return closing;
@@ -447,6 +513,13 @@ export function createDocumentSession(options: DocumentOptions) {
         const selected = g.binding.selection.map((s) => ({ ...s }));
         switch (request.type) {
           case 'updateArgs':
+            if (options.runtimeControls) {
+              const targets = argTargets(g.composed.argTypes, g.args);
+              for (const [key, value] of Object.entries(request.args)) {
+                if (!Object.hasOwn(targets, key) || !acceptsArg(targets[key]!, value))
+                  fail('InvalidTarget', `Arg control unavailable or incompatible: ${key}`);
+              }
+            }
             return await replace(
               g,
               replacementAssignment(g, validateArgs(g.composed, g.args, request.args), selected),
@@ -478,6 +551,11 @@ export function createDocumentSession(options: DocumentOptions) {
             await env.drive(g.operation, 'Script command');
             break;
           }
+          case 'setSetting':
+          case 'invokeAction':
+            g.operation = runtimeCommand(g, request);
+            await g.operation;
+            break;
           case 'awaitIdle':
           case 'freeze':
             g.operation = env.awaitIdle(root, () => g.binding?.frame, undefined, g.controller.signal);
@@ -567,6 +645,10 @@ export function createDocumentSession(options: DocumentOptions) {
     },
     current: () => current,
     state: () => (current && current.status === 'ready' ? state(current) : undefined),
+    controlState,
+    reportError(error: unknown) {
+      if (current) renderError(current, error);
+    },
   };
 }
 export type DocumentSession = ReturnType<typeof createDocumentSession>;

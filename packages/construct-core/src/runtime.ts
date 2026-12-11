@@ -1,7 +1,8 @@
 import { Clock, Context, Effect, Exit, Fiber, Layer, Option, Scope } from 'effect';
 import { AsyncResult, Atom, AtomRegistry } from 'effect/reactivity';
+import { RenderCause } from './bridge';
 import { type AtomSeed, type ClosedFixture, InvalidFixture, providersOf, verifyProviders } from './fixture';
-import { checked, FrameWork, isPersistent, type MissingService, UnseededFrame, WorkTracker } from './work';
+import { checked, FrameWork, isPersistent, type MissingService, tracked, UnseededFrame, WorkTracker } from './work';
 
 type RuntimeError = MissingService | UnseededFrame;
 type AppLayer<R, E> = Layer.Layer<R | FrameWork, E | RuntimeError>;
@@ -99,6 +100,23 @@ export function createFrame<R, E>(app: Application<R, E>, options: FrameOptions)
       const result = registry.get(app.AppRuntime);
       if (!AsyncResult.isSuccess(result)) return undefined;
       return Option.getOrUndefined(Context.getOption(result.value, tag));
+    },
+    async runOperation<A, E2, R2>(label: string, operation: Effect.Effect<A, E2, R2>, signal: AbortSignal): Promise<A> {
+      if (disposed || signal.aborted) throw new Error('Frame operation retired');
+      const result = registry.get(app.AppRuntime);
+      if (AsyncResult.isFailure(result)) throw new RenderCause(result.cause);
+      if (!AsyncResult.isSuccess(result)) throw new Error('Frame runtime is not ready');
+      // The actual already-built AppRuntime Context, Registry and Scope.
+      // Each operation has its own evaluation fiber, tracked by this Frame.
+      // The adapter erases R at this boundary; checked() retains the named
+      // missing-service error if a binding requires an unseeded service.
+      const context = Context.add(Context.add(result.value, Scope.Scope, scope), AtomRegistry.AtomRegistry, registry);
+      const exit = await Effect.runPromiseExitWith(context as unknown as Context.Context<R2 | FrameWork>)(
+        tracked(label, operation),
+        { signal },
+      );
+      if (Exit.isFailure(exit)) throw new RenderCause(exit.cause);
+      return exit.value;
     },
     dispose(): Promise<void> {
       if (closing) return closing;

@@ -358,3 +358,52 @@ reopened a fresh policy and three new documents. The actual server
 observed ordered Host telemetry receipts, not inferred cleanup from
 iframe removal. This is local functional browser evidence, not the
 preliminary or final target-device admission evidence.
+
+## T8 — actual Frame controls and unified Story Bar
+
+`bindSetting(atom, descriptor)` type-checks the scalar write type (including
+select option unions); `bindAction(descriptor, registry => Effect)` runs
+the tracked operation on the same already-built AppRuntime Context,
+Registry and Scope. The Fixture/Scene contribution carries only local
+closures, merged by namespace/key in preview/meta/story/extend order.
+The static AST reader recognizes the opaque controls field without
+evaluating it or adding executable metadata. P1 native/portable
+annotations and v1 request/response types retain their original behavior.
+
+The P2 endpoint reports real usable arg targets, runtime descriptors
+and actual atom reads. Invalid descriptor/value combinations are
+rejected on both endpoints, unsupported or disabled bindings cannot
+execute. Each control operation settles under the existing bounded
+idle driver, including cancellation/actual state after an Effect failure.
+A full correlated v2 reply is cached once per request; a duplicate action
+does not execute again or enrich its old receipt with a successor's
+state. Observational reports use monotone generation sequence and never
+serve as command ACKs.
+
+[CanvasBarModel](../../host/src/canvas/bar-model.ts) and the shared
+StoryBar inline/overflow components use one controlled v2 store for
+the exact session/source/graph/story/document/generation. Only explicit
+writes dispatch, coalesced current-generation value edits are bounded,
+one-shot actions are never queued/replayed, and replacement resets the
+queue and confirmations. Focus uses the existing capsule layout,
+page uses the dock secondary row, compact/overflow-only uses Story.
+False disables the business Bar/editor, not Construct's Fixture
+switcher; absence has at most two fallback settings plus the compatibility
+editor. Menus use the existing labelled, priority/confirmation controls
+and make the current live iframe inert.
+
+Reproduce with `nix develop -c just verify-canvas`
+(controls.test.ts, run-controls.ts). Actual typed browser receipt:
+`sha256:05ad37d7a9754ef38c604b81d5e1306ebce3494d3587b98dd70d9cc51a0a3225`.
+A requested setting of 5 normalized to 4 in the actual Model; the later
+extend binding replaced the entire preceding descriptor/operation.
+A real action used the current Tasks service; a typed domain failure
+changed selection to 8 and reported that actual state. User increment
+emitted a runtime report, not an echo. Type/range/step/options, unknown
+and disabled commands rejected. Duplicate request produced identical
+receipts once even after a separate action, stale generation rejected;
+args reset restored the declared atom seed and resourceful Fixture
+selection disposed/acquired only the chosen provider. Real Host focus
+and page exercised inline/overflow, danger confirmation, picker
+inertness, Fixture switching and absence/false. Unit tests independently
+assert pending coalescing and discard across generations.

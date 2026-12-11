@@ -35,6 +35,7 @@ import { ListPicker } from '../ListPicker';
 import { record as telemetryRecord } from '../telemetry';
 import { useThemeControls } from '../theme';
 import { tokens } from '../tokens';
+import { useStageControls } from './controls-ui';
 import { CanvasPool, type DesiredCanvasFrame, type PoolSlotSnapshot } from './pool';
 import { type PreviewInput, Thumbnail, useCanvasPreviews } from './previews';
 import { CanvasSurface, type LayoutDrag, type SurfaceHandle, type VisibleMember } from './Surface';
@@ -72,6 +73,7 @@ export function CanvasDocument({ policy }: { policy: CanvasDocumentPolicy }) {
   const surface = useRef<SurfaceHandle>(null),
     unusedIframe = useRef<HTMLIFrameElement>(null);
   const beforeLeave = useRef<() => Promise<void>>(async () => undefined);
+  const pickerOpen = useRef(false);
   const refreshSequence = useRef(0);
   const stopAdmission = useCallback(() => {
     pool.current?.block();
@@ -99,9 +101,14 @@ export function CanvasDocument({ policy }: { policy: CanvasDocumentPolicy }) {
             { member: event.memberId, document: event.documentId, generation: event.generation },
           );
       },
-      onAssignment: (id, assignment) => {
+      onAssignment: (id, assignment, admitted) => {
         const member = canvasRef.current?.members.find((m) => m.id === id);
-        if (member)
+        if (
+          member &&
+          member.sourceRevision === admitted.sourceRevision &&
+          member.graphId === admitted.graphId &&
+          member.graphRevision === admitted.graphRevision
+        )
           setOverrides((prior) => ({
             ...prior,
             [id]: {
@@ -228,23 +235,36 @@ export function CanvasDocument({ policy }: { policy: CanvasDocumentPolicy }) {
       const target = e.target as HTMLElement | null;
       if (
         e.key === 'Escape' &&
+        !e.defaultPrevented &&
         !picker &&
+        !pickerOpen.current &&
         !target?.isContentEditable &&
         !['INPUT', 'TEXTAREA', 'SELECT'].includes(target?.tagName ?? '')
       )
         setView((v) => ({ ...v, mode: 'canvas' }));
     };
     window.addEventListener('popstate', pop);
-    window.addEventListener('keydown', key);
+    // Observe picker ownership before its own Escape handler closes it.
+    // A single Escape must not also leave the staged Frame.
+    window.addEventListener('keydown', key, true);
     return () => {
       window.removeEventListener('popstate', pop);
-      window.removeEventListener('keydown', key);
+      window.removeEventListener('keydown', key, true);
     };
   }, [picker]);
   useEffect(() => {
     if (canvas) document.title = `${canvas.title} · Construct`;
   }, [canvas]);
   const selected = canvas?.members.find((m) => m.id === view.selected);
+  const controls = useStageControls({
+    member: selected,
+    sessionId: canvas?.sessionId,
+    slots,
+    pool,
+    staged: view.mode !== 'canvas' && !blocked && !leaving,
+    compact: profile.compact,
+  });
+  pickerOpen.current = controls.inert;
   const writable =
     !!canvas &&
     !blocked &&
@@ -410,10 +430,21 @@ export function CanvasDocument({ policy }: { policy: CanvasDocumentPolicy }) {
     if (canvas) instance.retainMembers(new Set(canvas.members.map((m) => m.id)));
     instance.update(desired, profile.maxLive, {
       touchOverview: profile.touch && view.mode === 'canvas',
-      inert: Boolean(picker),
+      inert: Boolean(picker) || controls.inert,
     });
     instance.reposition();
-  }, [desired, blocked, leaving, policy.origin, canvas, profile.maxLive, profile.touch, view.mode, picker]);
+  }, [
+    desired,
+    blocked,
+    leaving,
+    policy.origin,
+    canvas,
+    profile.maxLive,
+    profile.touch,
+    view.mode,
+    picker,
+    controls.inert,
+  ]);
   const gestureChanged = useCallback((active: boolean) => {
     pool.current?.setGesture(active);
     setGesture(active);
@@ -477,6 +508,37 @@ export function CanvasDocument({ policy }: { policy: CanvasDocumentPolicy }) {
     ...sources.map((c) => ({ id: c.id, label: c.title, detail: `${c.status} · ${c.path}`, group: 'Canvases' })),
     ...reviews.map((r) => ({ id: r.id, label: r.title, detail: r.state, group: 'Reviews' })),
   ];
+  const tools = (
+    <>
+      {staged ? (
+        <DockButton label="Back to Canvas" onClick={() => setView((v) => ({ ...v, mode: 'canvas' }))}>
+          <ArrowBackIcon sx={{ fontSize: 18 }} />
+          Canvas
+        </DockButton>
+      ) : (
+        <>
+          <DockButton label="Focus selected frame" disabled={!selected} onClick={() => selected && focus(selected.id)}>
+            <GridViewIcon sx={{ fontSize: 18 }} />
+          </DockButton>
+          <ZoomPill
+            zoom={zoom}
+            onZoomIn={() => surface.current?.zoomBy(1.25)}
+            onZoomOut={() => surface.current?.zoomBy(0.8)}
+            onActual={() => surface.current?.actual()}
+            onFit={() => surface.current?.fit()}
+            onSelection={selected ? () => surface.current?.selection() : null}
+          />
+        </>
+      )}
+      <DockDivider />
+      <DockButton label="Open frame page" disabled={!selected} onClick={() => selected && page(selected.id)}>
+        <OpenInNewIcon sx={{ fontSize: 18 }} />
+      </DockButton>
+      {controls.fixtureButton}
+      {controls.storyButton}
+      <ThemePill dock />
+    </>
+  );
   return (
     <Box
       data-testid="construct-canvas-document"
@@ -509,7 +571,7 @@ export function CanvasDocument({ policy }: { policy: CanvasDocumentPolicy }) {
               iframeRef={unusedIframe}
               onFrameLoad={() => undefined}
               frameContent={render(selected)}
-              inert={Boolean(picker)}
+              inert={Boolean(picker) || controls.inert}
               caption={
                 view.mode === 'focus' ? (
                   <>
@@ -560,7 +622,13 @@ export function CanvasDocument({ policy }: { policy: CanvasDocumentPolicy }) {
           zIndex: 5,
         }}
       >
-        <Pill title="Choose source" onClick={(e) => setPicker(e.currentTarget)}>
+        <Pill
+          title="Choose source"
+          onClick={(e) => {
+            controls.closePickers();
+            setPicker(e.currentTarget);
+          }}
+        >
           {canvas?.title ?? 'Canvas'}
         </Pill>
         {canvas && (
@@ -571,38 +639,50 @@ export function CanvasDocument({ policy }: { policy: CanvasDocumentPolicy }) {
           </Glass>
         )}
       </Box>
-      <Dock>
-        {staged ? (
-          <DockButton label="Back to Canvas" onClick={() => setView((v) => ({ ...v, mode: 'canvas' }))}>
-            <ArrowBackIcon sx={{ fontSize: 18 }} />
-            Canvas
-          </DockButton>
-        ) : (
-          <>
-            <DockButton
-              label="Focus selected frame"
-              disabled={!selected}
-              onClick={() => selected && focus(selected.id)}
+      {view.mode === 'focus' && !profile.compact ? (
+        <>
+          {controls.inline && (
+            <Box
+              data-chrome
+              sx={{
+                position: 'absolute',
+                top: 'calc(var(--sat, 0px) + 16px)',
+                left: '50%',
+                transform: 'translateX(-50%)',
+                width: 'min(44vw, 640px)',
+                zIndex: 6,
+              }}
             >
-              <GridViewIcon sx={{ fontSize: 18 }} />
-            </DockButton>
-            <ZoomPill
-              zoom={zoom}
-              onZoomIn={() => surface.current?.zoomBy(1.25)}
-              onZoomOut={() => surface.current?.zoomBy(0.8)}
-              onActual={() => surface.current?.actual()}
-              onFit={() => surface.current?.fit()}
-              onSelection={selected ? () => surface.current?.selection() : null}
-            />
-          </>
-        )}
-        <DockDivider />
-        <DockButton label="Open frame page" disabled={!selected} onClick={() => selected && page(selected.id)}>
-          <OpenInNewIcon sx={{ fontSize: 18 }} />
-        </DockButton>
-        <ThemePill dock />
-      </Dock>
-      {notice && (
+              {controls.story()}
+            </Box>
+          )}
+          <Glass
+            data-chrome
+            sx={{
+              position: 'absolute',
+              top: 'calc(var(--sat, 0px) + 16px)',
+              right: 'calc(var(--sar, 0px) + 16px)',
+              display: 'flex',
+              alignItems: 'center',
+              px: 0.5,
+              gap: 0.25,
+              zIndex: 6,
+            }}
+          >
+            {tools}
+          </Glass>
+        </>
+      ) : (
+        <Dock
+          secondary={controls.inline ? controls.story(true) : undefined}
+          secondaryWidth={controls.inline ? controls.width : 0}
+        >
+          {tools}
+        </Dock>
+      )}
+      {!controls.inline && controls.story()}
+      {controls.fixturePanel}
+      {(notice || controls.notice) && (
         <Glass
           sx={{
             position: 'absolute',
@@ -616,7 +696,7 @@ export function CanvasDocument({ policy }: { policy: CanvasDocumentPolicy }) {
           }}
         >
           <Typography data-testid="canvas-notice" sx={{ fontSize: 13 }}>
-            {notice}
+            {controls.notice || notice}
           </Typography>
           <Pill title="Dismiss" onClick={() => setNotice('')}>
             Dismiss

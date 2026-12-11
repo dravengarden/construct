@@ -16,6 +16,7 @@ import {
   boundedJson,
   failureSchema,
   initSchema,
+  type Json,
   requestSchema,
   wireCommand,
   wireEnvelope,
@@ -117,6 +118,27 @@ export const argTargetSchema = z
   );
 const argTargetsSchema = z.record(wireName, argTargetSchema).refine((v) => Object.keys(v).length <= 128);
 export type ArgTarget = z.infer<typeof argTargetSchema>;
+export function acceptsArg(target: ArgTarget, value: unknown): value is Json {
+  if (!boundedJson(value)) return false;
+  const base = { key: 'arg', label: target.name };
+  switch (target.control) {
+    case 'select':
+    case 'radio':
+      return !!target.options && acceptsSetting({ ...base, type: 'select', options: target.options }, value);
+    case 'boolean':
+      return typeof value === 'boolean';
+    case 'number':
+    case 'range':
+      return acceptsSetting({ ...base, type: 'number', min: target.min, max: target.max, step: target.step }, value);
+    case 'text':
+    case 'color':
+      return typeof value === 'string' && value.length <= 4096;
+    case 'object':
+      return value === null || typeof value === 'object';
+    default:
+      return false;
+  }
+}
 const keyboardLayout = z.enum(KEYBOARD_LAYOUTS);
 const px = z.number().finite().nonnegative();
 const viewport = z.strictObject({ width: z.number().finite().positive(), height: z.number().finite().positive() });
@@ -131,13 +153,20 @@ export const keyboardStateSchema = z
 const focus = z.strictObject({ editable: z.boolean() });
 const fraction = z.number().finite().min(0).max(1);
 export const scrollPositionSchema = z.strictObject({ surface: wireName, x: fraction, y: fraction });
-export const canvasAppliedSchema = appliedSchema.extend({
-  argTargets: argTargetsSchema,
-  runtime: runtimeControlsSchema,
-  focus,
-  keyboard: keyboardStateSchema,
-  scroll: scrollPositionSchema.optional(),
-});
+export const canvasAppliedSchema = appliedSchema
+  .extend({
+    argTargets: argTargetsSchema,
+    runtime: runtimeControlsSchema,
+    focus,
+    keyboard: keyboardStateSchema,
+    scroll: scrollPositionSchema.optional(),
+  })
+  .superRefine((value, ctx) => {
+    for (const [key, target] of Object.entries(value.argTargets)) {
+      if (target.control !== null && (!Object.hasOwn(value.args, key) || !acceptsArg(target, value.args[key])))
+        ctx.addIssue({ code: 'custom', message: 'Incompatible applied arg control', path: ['argTargets', key] });
+    }
+  });
 export type CanvasApplied = z.infer<typeof canvasAppliedSchema>;
 export const canvasRequestSchema = z.union([
   requestSchema,

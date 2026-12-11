@@ -1,5 +1,6 @@
 // Compile-only native CSF 4 and Effect boundary contracts.
 import {
+  bindSetting,
   type ConstructParameters,
   defineAppRuntime,
   effectFixture,
@@ -119,3 +120,14 @@ defineVariant(indexedStory, { args: { unexpected: true } });
 defineVariant(indexedStory, { fixture: 'a', selection: [] });
 // @ts-expect-error not a native Story
 defineVariant(Count, { fixture: 'a' });
+
+// P2 runtime controls bind the atom's real scalar write type.
+const modeAtom = Atom.make<'normal' | 'large'>('normal');
+bindSetting(countAtom, { key: 'count', label: 'Count', type: 'number', min: 0, step: 1 });
+bindSetting(modeAtom, { key: 'mode', label: 'Mode', type: 'select', options: ['normal', 'large'] });
+// @ts-expect-error wrong scalar kind
+bindSetting(countAtom, { key: 'count', label: 'Count', type: 'boolean' });
+// @ts-expect-error an enum atom is not an arbitrary text setting
+bindSetting(modeAtom, { key: 'mode', label: 'Mode', type: 'text' });
+// @ts-expect-error select option not in the atom's write type
+bindSetting(modeAtom, { key: 'mode', label: 'Mode', type: 'select', options: ['other'] });
