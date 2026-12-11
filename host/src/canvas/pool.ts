@@ -56,7 +56,7 @@ interface PoolOptions {
   onEvent?: (event: PoolEvent) => void;
   onToast?: (toasts: readonly FrameErrorToastState[]) => void;
   onTelemetry?: (event: FrameTelemetryEvent) => void;
-  onAssignment?: (memberId: string, assignment: MountAssignment, member: IndexedMember) => void;
+  onAssignment?: (memberId: string, assignment: MountAssignment, member: IndexedMember, boot: BootEnvironment) => void;
   deadlineMs?: number;
   settleMs?: number;
 }
@@ -229,12 +229,18 @@ export class CanvasPool {
       el.style.pointerEvents = show && !this.gesture && !this.inert && !this.touchOverview ? 'auto' : 'none';
       el.inert = !show || this.inert || this.gesture || this.touchOverview;
       if (r) {
-        const { width, height } = slot.desired.boot.viewport;
+        const base = slot.desired.boot.viewport;
+        const { width, height } = connection?.viewport ?? base;
         el.style.left = `${r.left - bounds.left}px`;
         el.style.top = `${r.top - bounds.top}px`;
         el.style.width = `${width}px`;
         el.style.height = `${height}px`;
-        el.style.transform = `scale(${r.width / width},${r.height / height})`;
+        el.style.transform = `scale(${r.width / width})`;
+        const overlap = connection?.state?.keyboard.overlap ?? 0;
+        el.style.clipPath =
+          !matchMedia('(pointer: coarse)').matches && slot.desired.boot.shell !== 'native' && overlap > 0
+            ? `inset(0 0 ${overlap}px 0)`
+            : '';
         const g = frameGeometry(slot.desired.boot.device, slot.desired.boot.orientation, slot.desired.boot.shell);
         el.style.borderRadius = g.geometry.offset.top === 0 ? `${g.device.cornerRadius}px` : '0';
       }
@@ -371,6 +377,14 @@ export class CanvasPool {
   private listen(slot: Slot, connection: CanvasConnection) {
     slot.unsubscribe = connection.subscribe((event) => {
       if (!this.present(slot) || slot.connection !== connection) return;
+      if (
+        (event.type === 'runtimeState' ||
+          event.type === 'focus' ||
+          event.type === 'outsidePress' ||
+          event.type === 'scroll') &&
+        (slot.phase !== 'ready' || !this.current(slot) || this.blocked)
+      )
+        return;
       this.options.onEvent?.({
         type: 'bridge',
         slotId: slot.id,
@@ -431,7 +445,7 @@ export class CanvasPool {
       this.recovery.reportSuccess(d.member.id);
       if (slot.notifyAssignment) {
         slot.notifyAssignment = false;
-        this.options.onAssignment?.(d.member.id, connection.expected.assignment, d.member);
+        this.options.onAssignment?.(d.member.id, connection.expected.assignment, d.member, d.boot);
       }
       this.publish();
     } catch (error) {
@@ -604,7 +618,7 @@ export class CanvasPool {
             throw new CanvasConnectionError('Cancelled', 'Desired assignment changed');
           slot.desired = next;
           this.desired.set(memberId, next);
-          this.options.onAssignment?.(memberId, next.assignment, next.member);
+          this.options.onAssignment?.(memberId, next.assignment, next.member, next.boot);
         }
         slot.phase = 'ready';
         this.publish();

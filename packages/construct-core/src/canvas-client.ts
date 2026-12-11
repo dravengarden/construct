@@ -1,5 +1,7 @@
 // Shared browser-side v2 admission client. Both visible Host slots and
 // internal Host-origin parent use exact correlated document/generation ACKs.
+
+import { type KeyboardPlan, keyboardPlan } from '../../device-catalogue/src';
 import { acceptsArg } from './arg-targets';
 import {
   acceptsSetting,
@@ -74,6 +76,7 @@ type Pending = {
   reject: (error: unknown) => void;
   timer: ReturnType<typeof setTimeout>;
   transition?: Transition;
+  keyboard?: KeyboardPlan;
 };
 function matchesPatch(actual: Record<string, unknown>, expected: Record<string, unknown> | undefined) {
   return Object.entries(expected ?? {}).every(
@@ -174,6 +177,32 @@ export class CanvasConnection {
   get busy() {
     return this.pending !== undefined;
   }
+  // The boot viewport is immutable identity. Native keyboard resizing is
+  // a transient measured viewport within it, not another boot.
+  get viewport() {
+    const base = this.admission.boot.viewport;
+    if (this.admission.boot.shell !== 'native') return base;
+    return (
+      this.pending?.keyboard?.viewport ??
+      (this.pending?.transition ? base : (this.lastState?.keyboard.viewport ?? base))
+    );
+  }
+  private syncViewport() {
+    if (this.admission.boot.shell === 'native') this.iframe.style.height = `${this.viewport.height}px`;
+  }
+  private keyboardMatches(state: CanvasApplied) {
+    const base = this.admission.boot.viewport,
+      keyboard = state.keyboard;
+    return (
+      keyboard.viewport.width === base.width &&
+      keyboard.viewport.height <= base.height &&
+      keyboard.height < base.height &&
+      (this.admission.boot.shell === 'native'
+        ? matchMedia('(pointer: coarse)').matches ||
+          (keyboard.overlap === 0 && keyboard.viewport.height === base.height - keyboard.height)
+        : keyboard.viewport.height === base.height)
+    );
+  }
   subscribe(listener: (event: CanvasEvent) => void) {
     this.listeners.add(listener);
     return () => this.listeners.delete(listener);
@@ -189,6 +218,7 @@ export class CanvasConnection {
     const pending = this.pending;
     if (!pending) return;
     this.pending = undefined;
+    this.syncViewport();
     clearTimeout(pending.timer);
     if (error !== undefined) pending.reject(error);
     else if (event) pending.resolve(event);
@@ -274,6 +304,12 @@ export class CanvasConnection {
     }
     if (event.type === 'ready') {
       if (this.phaseValue !== 'mounting' || event.generation !== this.announced || this.announced === 0) return;
+      if (!this.keyboardMatches(event.state) || event.state.keyboard.layout !== 'none') {
+        this.fail(
+          new CanvasConnectionError('InvalidViewport', 'Ready keyboard/viewport is outside its boot', 'invalid'),
+        );
+        return;
+      }
       const transition = this.pending?.transition;
       if (transition) {
         if (transition.successor !== event.generation || transition.ready) return;
@@ -329,7 +365,7 @@ export class CanvasConnection {
       )
         return;
       if (event.type === 'runtimeState') {
-        if (!matchesAssignment(event.state, this.admission.assignment)) return;
+        if (!matchesAssignment(event.state, this.admission.assignment) || !this.keyboardMatches(event.state)) return;
         this.lastState = event.state;
       } else if (event.type === 'focus' && this.lastState)
         this.lastState = { ...this.lastState, focus: { editable: event.editable } };
@@ -362,6 +398,10 @@ export class CanvasConnection {
     }
     if (event.type === 'applied') {
       if (event.generation !== pending.generation) return;
+      if (!this.keyboardMatches(event.state)) {
+        this.fail(new CanvasConnectionError('InvalidViewport', 'Applied viewport is outside its boot', 'invalid'));
+        return;
+      }
       const transition = pending.transition;
       if (transition) {
         if (
@@ -399,6 +439,25 @@ export class CanvasConnection {
         );
         return;
       }
+      if (pending.keyboard) {
+        const expected = pending.keyboard,
+          actual = event.state.keyboard;
+        if (
+          actual.layout !== expected.layout ||
+          actual.height !== expected.height ||
+          canonicalJson(actual.viewport) !== canonicalJson(expected.viewport) ||
+          actual.overlap > expected.overlap
+        ) {
+          this.fail(
+            new CanvasConnectionError(
+              'InvalidViewport',
+              'Applied keyboard disagrees with admitted geometry',
+              'invalid',
+            ),
+          );
+          return;
+        }
+      }
       this.lastState = event.state;
       this.idle = pending.body.type === 'awaitIdle' || pending.body.type === 'freeze';
       this.clearPending(undefined, event);
@@ -435,6 +494,17 @@ export class CanvasConnection {
       ...(body.type === 'dispose' && body.scope === 'document' ? {} : { generation }),
     });
     if (!request) return Promise.reject(new CanvasConnectionError('InvalidCommand', 'Malformed command', 'invalid'));
+    let keyboard: KeyboardPlan | undefined;
+    if (body.type === 'setKeyboard') {
+      if (matchMedia('(pointer: coarse)').matches && body.layout !== 'none')
+        return Promise.reject(new CanvasConnectionError('RealInput', 'Use the real touch keyboard', 'invalid'));
+      try {
+        const boot = this.admission.boot;
+        keyboard = keyboardPlan(boot.device, boot.orientation, boot.shell, body.layout, body.heightOverride);
+      } catch (error) {
+        return Promise.reject(new CanvasConnectionError('InvalidTarget', String(error), 'invalid'));
+      }
+    }
     // P2 validates the actual current targets on both endpoints. Reports
     // cannot make unknown or disabled commands admissible.
     const state = this.lastState;
@@ -470,7 +540,17 @@ export class CanvasConnection {
         () => this.fail(new CanvasConnectionError('CommandTimeout', 'Correlated command did not settle')),
         this.deadlineMs,
       );
-      this.pending = { id, generation, body, resolve, reject, timer, ...(transition ? { transition } : {}) };
+      this.pending = {
+        id,
+        generation,
+        body,
+        resolve,
+        reject,
+        timer,
+        ...(transition ? { transition } : {}),
+        ...(keyboard ? { keyboard } : {}),
+      };
+      this.syncViewport();
       try {
         this.port!.postMessage(request);
       } catch {
@@ -555,6 +635,7 @@ export class CanvasConnection {
           throw new CanvasConnectionError('DisposeMissing', 'Frame ACK missing');
         if (!this.closingDocument) this.phaseValue = 'frame-disposed';
         this.lastState = undefined;
+        this.syncViewport();
       } catch (error) {
         if (!this.closingDocument) this.phaseValue = 'failed';
         throw error;

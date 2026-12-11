@@ -407,3 +407,45 @@ selection disposed/acquired only the chosen provider. Real Host focus
 and page exercised inline/overflow, danger confirmation, picker
 inertness, Fixture switching and absence/false. Unit tests independently
 assert pending coalescing and discard across generations.
+
+## T9 — actual assigned device and keyboard geometry
+
+The shared device catalogue now supplies the bounded keyboard plan for
+both endpoints (including the ported 0.55 detection cap). The new renderer's
+document-owned adapter observes editable focus and trusted outside presses,
+without text or element handles. Desktop review of a mobile device
+applies the virtual VisualViewport overlap and measures the resulting
+CSS pixels; a native shell resizes the actual iframe viewport once and
+reports zero additional overlap. The Host accepts only the correlated
+layout/height/viewport report, uses actual viewport/overlap for the
+existing DeviceStage art, and restores the assigned viewport on reset.
+The stable pool element is repositioned after its actual stage geometry
+commits. Real touch hosts retain real input and viewport; they do not
+install the simulated overlap or issue fake keyboard/key/touch actions.
+
+Device/orientation/shell/appearance choices use the shared catalogue,
+persist valid local preferences and require a document identity change
+with the declared inputs retained. A boot theme change does not retain
+an obsolete automatic default theme global. Anchored pickers use the
+existing chrome, inert live iframe and exact-generation outside report.
+Legacy geometry/keyboard paths are unchanged.
+
+Reproduce with `nix develop -c just verify-canvas`
+(keyboard.test.ts, run-keyboard.ts). Actual locked Chromium receipt:
+`sha256:4ac7aced9e28cdc1be8a05a97c601615b22deaf795d4e6ca93991fe2f5725aaf`.
+- iPhone 18 Pro browser: 402x728 assigned viewport; iOS English
+  height/actual overlap 345 CSS px, measured VisualViewport reduction 345.
+- Native shell: base 402x874, actual iframe viewport 402x529,
+  height 345, zero additional overlap (no double subtraction).
+- Landscape iPad Pro 11 PWA: 1194x834, hardware height/overlap 55,
+  actual catalogue safe-area variables; floating layout overlap zero.
+
+Real Host followed focus, drew the actual overlap, switched shell,
+orientation, theme and device via fresh renderer documents, retained
+declared Fixture/args, handled manual mode and picker ownership.
+Invalid layout/height and stale-generation commands rejected at the
+actual endpoints; args reset restored native viewport and keyboard state.
+The local touch-browser test observed a trusted touch pointer event,
+real input and DPR 2, with no virtual keyboard or fake overlap. This
+is functional browser conformance only; physical iOS/WKWebView input
+and performance receipts remain T13.

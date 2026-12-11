@@ -14,33 +14,85 @@ import {
 import { canvasNavigateSchema, canvasUrl, frameIdSchema } from '../../../shared/canvasNavigation';
 import type { ManifestDevice } from '../../../shared/types';
 
-export interface CanvasView {
-  mode: 'canvas' | 'focus' | 'page';
-  selected: string | null;
+export interface DeviceChoice {
   device: DeviceId | null;
   orientation: Orientation;
   shell: Shell;
+  appearance: 'light' | 'dark' | null;
+}
+export interface CanvasView extends DeviceChoice {
+  mode: 'canvas' | 'focus' | 'page';
+  selected: string | null;
+}
+export const defaultDeviceChoice: DeviceChoice = {
+  device: null,
+  orientation: 'portrait',
+  shell: 'browser',
+  appearance: null,
+};
+export function readDeviceChoices(canvasId: string): Record<string, DeviceChoice> {
+  try {
+    const value: unknown = JSON.parse(localStorage.getItem(`construct-device-choices:${canvasId}`) ?? '{}');
+    if (!value || typeof value !== 'object' || Array.isArray(value)) return {};
+    return Object.fromEntries(
+      Object.entries(value)
+        .slice(-128)
+        .flatMap(([key, raw]) => {
+          if (key.length > 4096 || !raw || typeof raw !== 'object') return [];
+          const v = raw as Partial<DeviceChoice>;
+          if (
+            (v.device !== null && !isDeviceId(v.device)) ||
+            !ORIENTATIONS.includes(v.orientation as Orientation) ||
+            !SHELLS.includes(v.shell as Shell) ||
+            !(v.appearance === null || v.appearance === 'light' || v.appearance === 'dark')
+          )
+            return [];
+          return [
+            [key, { device: v.device, orientation: v.orientation, shell: v.shell, appearance: v.appearance }] as [
+              string,
+              DeviceChoice,
+            ],
+          ];
+        }),
+    );
+  } catch {
+    return {};
+  }
+}
+export function writeDeviceChoices(canvasId: string, choices: Record<string, DeviceChoice>) {
+  try {
+    localStorage.setItem(
+      `construct-device-choices:${canvasId}`,
+      JSON.stringify(Object.fromEntries(Object.entries(choices).slice(-128))),
+    );
+  } catch {
+    /* Local preference is optional. */
+  }
 }
 export function readCanvasView(url = new URL(location.href)): CanvasView {
   const query = url.searchParams,
     frame = frameIdSchema.safeParse(query.get('frame')),
     device = query.get('device'),
     shell = query.get('shell');
+  const stored = frame.success
+    ? (readDeviceChoices(query.get('canvas') ?? '')[frame.data] ?? defaultDeviceChoice)
+    : defaultDeviceChoice;
   return {
+    ...stored,
     mode: frame.success ? (url.hash === '#focus' ? 'focus' : 'page') : 'canvas',
     selected: frame.success ? frame.data : null,
-    device: isDeviceId(device) ? device : null,
-    orientation: query.get('o') === 'l' ? 'landscape' : 'portrait',
-    shell: SHELLS.includes(shell as Shell) ? (shell as Shell) : 'browser',
+    device: isDeviceId(device) ? device : stored.device,
+    orientation: query.has('o') ? (query.get('o') === 'l' ? 'landscape' : 'portrait') : stored.orientation,
+    shell: SHELLS.includes(shell as Shell) ? (shell as Shell) : stored.shell,
   };
 }
 export function viewUrl(canvasId: string, view: CanvasView) {
   const target = canvasNavigateSchema.parse({
     canvas: canvasId,
     ...(view.mode !== 'canvas' && view.selected ? { frame: view.selected } : {}),
-    ...(view.device ? { device: view.device } : {}),
-    ...(view.orientation === 'landscape' ? { o: 'l' } : {}),
-    ...(view.shell !== 'browser' ? { shell: view.shell } : {}),
+    ...(view.mode !== 'canvas' && view.device ? { device: view.device } : {}),
+    ...(view.mode !== 'canvas' && view.orientation === 'landscape' ? { o: 'l' } : {}),
+    ...(view.mode !== 'canvas' && view.shell !== 'browser' ? { shell: view.shell } : {}),
   });
   return canvasUrl(location.origin, target) + (view.mode === 'focus' ? '#focus' : '');
 }
@@ -49,13 +101,15 @@ export function memberBoot(
   view: CanvasView,
   scheme: 'light' | 'dark',
   mode: BootEnvironment['mode'] = 'capture',
+  preference: DeviceChoice = defaultDeviceChoice,
 ) {
   const staged = view.mode !== 'canvas' && view.selected === member.id;
+  const choice = staged ? view : preference;
   return bootFor(member, {
-    device: (staged ? view.device : null) ?? member.device,
-    orientation: staged ? view.orientation : 'portrait',
-    shell: staged ? view.shell : 'browser',
-    theme: member.theme ?? scheme,
+    device: choice.device ?? member.device,
+    orientation: choice.orientation,
+    shell: choice.shell,
+    theme: choice.appearance ?? member.theme ?? scheme,
     mode,
     dpr: mode === 'canvas' ? window.devicePixelRatio : 1,
   });

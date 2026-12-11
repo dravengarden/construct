@@ -1,5 +1,6 @@
 import { Box, Typography } from '@mui/material';
 import { type Ref, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import type { DeviceGeometry, KeyboardLayout, ManifestDevice, Shell } from '../../shared/types';
 import { FrameSkeleton } from './FrameSkeleton';
 import { ACCESSORY_HEIGHT } from './keyboard';
@@ -11,6 +12,7 @@ export interface StageKeyboard {
   /** Requested height (without accessory). */
   height: number;
   accessory: boolean;
+  accessoryHeight?: number;
   /** Overlap the bridge reported as applied (browser / standalone shells). */
   applied: number;
 }
@@ -100,7 +102,7 @@ function KeyboardArt({ kb, dark }: { kb: StageKeyboard; dark: boolean }) {
       {kb.accessory && (
         <Box
           sx={{
-            height: ACCESSORY_HEIGHT,
+            height: kb.accessoryHeight ?? ACCESSORY_HEIGHT,
             flex: 'none',
             display: 'flex',
             alignItems: 'center',
@@ -185,6 +187,9 @@ export function DeviceStage({
   caption,
   glow,
   frameContent,
+  keyboardViewport,
+  overlayRoot,
+  onGeometry,
 }: {
   frameUrl: string | null;
   frameKey: string;
@@ -206,8 +211,17 @@ export function DeviceStage({
   glow?: string;
   /** Construct v2 uses an already-admitted pool element or a read-only thumbnail. */
   frameContent?: React.ReactNode;
+  /** v2 native shell's actual correlated viewport, not a second subtraction. */
+  keyboardViewport?: { width: number; height: number };
+  /** v2 pool is a stable DOM sibling; put the shared art above its iframe. */
+  overlayRoot?: HTMLElement | null;
+  onGeometry?: () => void;
 }) {
   const hostRef = useRef<HTMLDivElement>(null);
+  const screenRef = useRef<HTMLDivElement>(null);
+  const [overlayRect, setOverlayRect] = useState<{ left: number; top: number; width: number; height: number } | null>(
+    null,
+  );
   /** The frame key whose document finished loading (skeleton until then). */
   const [loadedKey, setLoadedKey] = useState<string | null>(null);
   const [avail, setAvail] = useState({ w: 800, h: 600 });
@@ -231,8 +245,13 @@ export function DeviceStage({
   const factor = scale === 'fit' ? Math.max(0.1, fit) : 1;
 
   const kbBase = keyboard.visible ? keyboard.height : 0;
-  const kbTotal = kbBase > 0 ? kbBase + (keyboard.accessory ? ACCESSORY_HEIGHT : 0) : 0;
-  const nativeShrink = shell === 'native' && keyboard.layout !== 'ipad-floating' ? kbTotal : 0;
+  const kbTotal = kbBase > 0 ? kbBase + (keyboard.accessory ? (keyboard.accessoryHeight ?? ACCESSORY_HEIGHT) : 0) : 0;
+  const nativeShrink =
+    shell === 'native' && keyboard.layout !== 'ipad-floating'
+      ? keyboardViewport
+        ? Math.max(0, geometry.viewport.height - keyboardViewport.height)
+        : kbTotal
+      : 0;
   const frameHeight = Math.max(0, geometry.viewport.height - nativeShrink);
   // Drawn keyboard: native shells draw the requested keyboard under the shrunk
   // web view; other shells draw exactly the applied overlap.
@@ -254,6 +273,83 @@ export function DeviceStage({
     return () => clearTimeout(t);
   }, [showDrawn]);
 
+  useLayoutEffect(() => {
+    if (!overlayRoot || !screenRef.current) return;
+    const update = () => {
+      const r = screenRef.current?.getBoundingClientRect(),
+        root = overlayRoot.getBoundingClientRect();
+      if (!r) return;
+      const next = {
+        left: r.left - root.left,
+        top: r.top - root.top,
+        width: screen.width * factor,
+        height: screen.height * factor,
+      };
+      setOverlayRect((prior) =>
+        prior &&
+        prior.left === next.left &&
+        prior.top === next.top &&
+        prior.width === next.width &&
+        prior.height === next.height
+          ? prior
+          : next,
+      );
+    };
+    const observer = new ResizeObserver(update);
+    observer.observe(screenRef.current);
+    if (hostRef.current) observer.observe(hostRef.current);
+    window.addEventListener('resize', update);
+    update();
+    return () => {
+      observer.disconnect();
+      window.removeEventListener('resize', update);
+    };
+  }, [overlayRoot, factor, screen.width, screen.height]);
+  // Reposition the stable v2 browsing context after the actual stage DOM
+  // (including a native keyboard resize) commits. Legacy has no callback.
+  useLayoutEffect(() => {
+    onGeometry?.();
+  });
+  const keyboardDecorations = (
+    <>
+      <Box
+        data-testid="keyboard"
+        data-applied={showDrawn ? drawnHeight : 0}
+        sx={{
+          position: 'absolute',
+          left: 0,
+          right: 0,
+          top: drawnTop,
+          height: shell === 'browser' ? screen.height - drawnTop : drawnHeight,
+          transform: showDrawn ? 'translateY(0)' : `translateY(${screen.height}px)`,
+          transition: anim ? 'transform 250ms cubic-bezier(0.2, 0.9, 0.3, 1)' : 'none',
+          zIndex: 5,
+          pointerEvents: 'none',
+        }}
+      >
+        {showDrawn && <KeyboardArt kb={keyboard} dark={dark} />}
+      </Box>
+      {floating && (
+        <Box
+          sx={{
+            position: 'absolute',
+            bottom: 40,
+            left: '50%',
+            ml: '-160px',
+            width: 320,
+            height: 250,
+            borderRadius: 3,
+            overflow: 'hidden',
+            zIndex: 5,
+            boxShadow: '0 8px 30px rgba(0,0,0,0.5)',
+            pointerEvents: 'none',
+          }}
+        >
+          <KeyboardArt kb={{ ...keyboard, accessory: false }} dark={dark} />
+        </Box>
+      )}
+    </>
+  );
   return (
     <Box
       ref={hostRef}
@@ -319,6 +415,7 @@ export function DeviceStage({
           }}
         >
           <Box
+            ref={screenRef}
             sx={{
               position: 'relative',
               width: screen.width,
@@ -439,42 +536,28 @@ export function DeviceStage({
                 </Box>
               </Box>
             )}
-            <Box
-              data-testid="keyboard"
-              data-applied={showDrawn ? drawnHeight : 0}
-              sx={{
-                position: 'absolute',
-                left: 0,
-                right: 0,
-                top: drawnTop,
-                height: shell === 'browser' ? screen.height - drawnTop : drawnHeight,
-                transform: showDrawn ? 'translateY(0)' : `translateY(${screen.height}px)`,
-                transition: anim ? 'transform 250ms cubic-bezier(0.2, 0.9, 0.3, 1)' : 'none',
-                zIndex: 5,
-                pointerEvents: 'none',
-              }}
-            >
-              {showDrawn && <KeyboardArt kb={keyboard} dark={dark} />}
-            </Box>
-            {floating && (
-              <Box
-                sx={{
-                  position: 'absolute',
-                  bottom: 40,
-                  left: '50%',
-                  ml: '-160px',
-                  width: 320,
-                  height: 250,
-                  borderRadius: 3,
-                  overflow: 'hidden',
-                  zIndex: 5,
-                  boxShadow: '0 8px 30px rgba(0,0,0,0.5)',
-                  pointerEvents: 'none',
-                }}
-              >
-                <KeyboardArt kb={{ ...keyboard, accessory: false }} dark={dark} />
-              </Box>
-            )}
+            {overlayRoot && overlayRect
+              ? createPortal(
+                  <Box
+                    sx={{
+                      position: 'absolute',
+                      left: overlayRect.left,
+                      top: overlayRect.top,
+                      width: screen.width,
+                      height: screen.height,
+                      transform: `scale(${overlayRect.width / screen.width},${overlayRect.height / screen.height})`,
+                      transformOrigin: '0 0',
+                      pointerEvents: 'none',
+                      overflow: 'hidden',
+                      borderRadius: mobile ? `${device.cornerRadius}px` : 0,
+                      zIndex: 5,
+                    }}
+                  >
+                    {keyboardDecorations}
+                  </Box>,
+                  overlayRoot,
+                )
+              : keyboardDecorations}
             {mobile && device.hasHomeIndicator && (
               <Box
                 sx={{

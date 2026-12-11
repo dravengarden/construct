@@ -224,7 +224,7 @@ try {
   assert(original.features.includes('mountFrame'));
   assert((await trace()).trace.includes('play:second'));
   expectOutcome(
-    await bridge('command', { type: 'setKeyboard', layout: 'ios-en', heightOverride: null }),
+    await bridge('command', { type: 'setScroll', surface: 'root', x: 0, y: 0 }),
     false,
     'UnsupportedFeature',
   );

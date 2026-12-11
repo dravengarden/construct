@@ -4,6 +4,7 @@ import { type BootEnvironment, normalizeBoot, type StoryReference } from '@const
 import type { FrameIdentity } from '@construct/core/registry-contract';
 import { frameGeometry } from '@construct/device-catalogue';
 import { attachCanvasBridge } from './canvas-endpoint';
+import { RendererKeyboard } from './keyboard';
 import { documentLifecycle } from './lifecycle';
 import type { StoryFactory } from './session';
 
@@ -56,6 +57,7 @@ export async function startDevFrame(
     animations: boot.animations,
   });
   const geometry = frameGeometry(boot.device, boot.orientation, boot.shell, boot.viewport.dpr);
+  const keyboard = new RendererKeyboard(boot, env);
   for (const [side, value] of Object.entries(geometry.geometry.safe))
     document.documentElement.style.setProperty(`--construct-safe-area-${side}`, `${value}px`);
   if (loadGlobs) {
@@ -83,6 +85,7 @@ export async function startDevFrame(
       storyId: config.storyId,
       assignmentId: config.assignmentId,
       hostOrigin: config.hostOrigin,
+      keyboard,
     },
     undefined,
     pending,

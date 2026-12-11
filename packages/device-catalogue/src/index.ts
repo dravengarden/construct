@@ -334,3 +334,39 @@ export function keyboardOverlap(requested: number, shell: Shell, layoutHeight: n
   const cap = Math.floor(layoutHeight * detectRatio) - 1;
   return Math.max(0, Math.min(Math.round(requested), cap));
 }
+
+// Legacy review's default detection cap (the P2 contract has no adopter
+// threshold override). Both endpoints use this one catalogue rule.
+export const KEYBOARD_DETECTION_RATIO = 0.55;
+export function keyboardPlan(
+  id: DeviceId,
+  orientation: Orientation,
+  shell: Shell,
+  layout: KeyboardLayout,
+  heightOverride: number | null,
+) {
+  const geometry = geometryFor(id, orientation, shell);
+  if (
+    !KEYBOARD_LAYOUTS.includes(layout) ||
+    (heightOverride !== null &&
+      (!Number.isFinite(heightOverride) || heightOverride < 0 || heightOverride > geometry.viewport.height))
+  )
+    throw new InvalidDevice('Invalid keyboard layout or viewport height');
+  if ((layout === 'none' || layout === 'ipad-floating') && heightOverride !== null && heightOverride !== 0)
+    throw new InvalidDevice('This layout has no docked keyboard height');
+  const requested =
+    layout === 'none' || layout === 'ipad-floating'
+      ? 0
+      : Math.round(heightOverride ?? requestedKeyboardHeight(layout, geometry.keyboardHeight));
+  const accessory = requested > 0 && layout !== 'hardware' ? ACCESSORY_HEIGHT : 0;
+  const height = Math.min(geometry.viewport.height - 1, requested + accessory);
+  const native = shell === 'native' ? height : 0;
+  return {
+    layout,
+    height,
+    accessory: Math.min(accessory, height),
+    overlap: keyboardOverlap(height, shell, geometry.viewport.height, KEYBOARD_DETECTION_RATIO),
+    viewport: { width: geometry.viewport.width, height: geometry.viewport.height - native },
+  };
+}
+export type KeyboardPlan = ReturnType<typeof keyboardPlan>;

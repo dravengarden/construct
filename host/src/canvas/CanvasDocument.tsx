@@ -6,7 +6,7 @@ import GridViewIcon from '@mui/icons-material/GridViewOutlined';
 import OpenInNewIcon from '@mui/icons-material/OpenInNew';
 import { Box, Typography } from '@mui/material';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { canonicalJson } from '../../../packages/construct-core/src/identity';
+import { type BootEnvironment, canonicalJson } from '../../../packages/construct-core/src/identity';
 import {
   type LayoutRead,
   layoutEditSchema,
@@ -27,7 +27,7 @@ import { api, subscribeEvents } from '../api';
 import { Backdrop } from '../Backdrop';
 import { Glass, Pill, ThemePill, ZoomPill } from '../Chrome';
 import { useProfile } from '../capability';
-import { DeviceStage, type StageKeyboard } from '../DeviceStage';
+import { DeviceStage } from '../DeviceStage';
 import { Dock, DockButton, DockDivider } from '../Dock';
 import { FrameErrorToast } from '../FrameErrorToast';
 import type { FrameErrorToastState } from '../frameResilience';
@@ -36,12 +36,22 @@ import { record as telemetryRecord } from '../telemetry';
 import { useThemeControls } from '../theme';
 import { tokens } from '../tokens';
 import { useStageControls } from './controls-ui';
+import { useStageDevice } from './device-controls';
 import { CanvasPool, type DesiredCanvasFrame, type PoolSlotSnapshot } from './pool';
 import { type PreviewInput, Thumbnail, useCanvasPreviews } from './previews';
 import { CanvasSurface, type LayoutDrag, type SurfaceHandle, type VisibleMember } from './Surface';
-import { type CanvasView, catalogueManifest, memberBoot, readCanvasView, viewUrl } from './view';
+import {
+  type CanvasView,
+  catalogueManifest,
+  type DeviceChoice,
+  defaultDeviceChoice,
+  memberBoot,
+  readCanvasView,
+  readDeviceChoices,
+  viewUrl,
+  writeDeviceChoices,
+} from './view';
 
-const noKeyboard: StageKeyboard = { visible: false, layout: 'none', height: 0, accessory: false, applied: 0 };
 type LayoutReceipt = { sessionId: string | null; semanticRevision: string; indexRevision: number; layout: LayoutRead };
 export function CanvasDocument({ policy }: { policy: CanvasDocumentPolicy }) {
   const { scheme } = useThemeControls();
@@ -49,6 +59,8 @@ export function CanvasDocument({ policy }: { policy: CanvasDocumentPolicy }) {
   const [canvas, setCanvas] = useState<PublicCanvas | null>(null),
     canvasRef = useRef<PublicCanvas | null>(null);
   const [view, setView] = useState<CanvasView>(readCanvasView);
+  const [deviceChoices, setDeviceChoices] = useState(() => readDeviceChoices(policy.canvasId));
+  useEffect(() => writeDeviceChoices(policy.canvasId, deviceChoices), [policy.canvasId, deviceChoices]);
   const [sources, setSources] = useState<CanvasSummary[]>([]),
     [reviews, setReviews] = useState<ReviewSummary[]>([]);
   const [picker, setPicker] = useState<HTMLElement | null>(null);
@@ -67,13 +79,23 @@ export function CanvasDocument({ policy }: { policy: CanvasDocumentPolicy }) {
   const [slots, setSlots] = useState<PoolSlotSnapshot[]>([]);
   const [frameToasts, setFrameToasts] = useState<readonly FrameErrorToastState[]>([]);
   const [overrides, setOverrides] = useState<
-    Record<string, { sourceRevision: string; graphId: string; graphRevision: number; assignment: MountAssignment }>
+    Record<
+      string,
+      {
+        sourceRevision: string;
+        graphId: string;
+        graphRevision: number;
+        assignment: MountAssignment;
+        theme: BootEnvironment['theme'];
+      }
+    >
   >({});
   const layoutReceipt = useRef<LayoutReceipt | null>(null);
   const surface = useRef<SurfaceHandle>(null),
     unusedIframe = useRef<HTMLIFrameElement>(null);
   const beforeLeave = useRef<() => Promise<void>>(async () => undefined);
   const pickerOpen = useRef(false);
+  const outsidePress = useRef<(member: string, documentId: string, generation: number) => void>(() => {});
   const refreshSequence = useRef(0);
   const stopAdmission = useCallback(() => {
     pool.current?.block();
@@ -88,6 +110,8 @@ export function CanvasDocument({ policy }: { policy: CanvasDocumentPolicy }) {
       onToast: setFrameToasts,
       onTelemetry: (event) => telemetryRecord(event.level, event.event, event.attrs, event.msg),
       onEvent: (event) => {
+        if (event.type === 'bridge' && event.event.type === 'outsidePress')
+          outsidePress.current(event.memberId, event.documentId, event.event.generation);
         if (
           event.type === 'document-disposed' ||
           event.type === 'discarded' ||
@@ -101,7 +125,7 @@ export function CanvasDocument({ policy }: { policy: CanvasDocumentPolicy }) {
             { member: event.memberId, document: event.documentId, generation: event.generation },
           );
       },
-      onAssignment: (id, assignment, admitted) => {
+      onAssignment: (id, assignment, admitted, assignedBoot) => {
         const member = canvasRef.current?.members.find((m) => m.id === id);
         if (
           member &&
@@ -116,6 +140,7 @@ export function CanvasDocument({ policy }: { policy: CanvasDocumentPolicy }) {
               graphId: member.graphId,
               graphRevision: member.graphRevision,
               assignment,
+              theme: assignedBoot.theme,
             },
           }));
       },
@@ -256,6 +281,27 @@ export function CanvasDocument({ policy }: { policy: CanvasDocumentPolicy }) {
     if (canvas) document.title = `${canvas.title} · Construct`;
   }, [canvas]);
   const selected = canvas?.members.find((m) => m.id === view.selected);
+  const boot = useCallback(
+    (member: IndexedMember) => memberBoot(member, view, scheme, 'capture', deviceChoices[member.id]),
+    [view, scheme, deviceChoices],
+  );
+  const staged = view.mode !== 'canvas' && selected;
+  const stageBoot = staged ? boot(selected) : null;
+  const changeDevice = useCallback(
+    (patch: Partial<DeviceChoice>) => {
+      if (!view.selected) return;
+      const choice = {
+        device: view.device,
+        orientation: view.orientation,
+        shell: view.shell,
+        appearance: view.appearance,
+        ...patch,
+      };
+      setDeviceChoices((old) => ({ ...old, [view.selected!]: choice }));
+      setView((v) => ({ ...v, ...choice }));
+    },
+    [view],
+  );
   const controls = useStageControls({
     member: selected,
     sessionId: canvas?.sessionId,
@@ -264,7 +310,29 @@ export function CanvasDocument({ policy }: { policy: CanvasDocumentPolicy }) {
     staged: view.mode !== 'canvas' && !blocked && !leaving,
     compact: profile.compact,
   });
-  pickerOpen.current = controls.inert;
+  const device = useStageDevice({
+    boot: stageBoot,
+    choice: view,
+    change: changeDevice,
+    slot: controls.slot,
+    pool,
+    staged: !!staged,
+    touch: profile.touch,
+    compact: profile.compact,
+    otherPicker: controls.inert || !!picker,
+  });
+  pickerOpen.current = controls.inert || device.inert;
+  outsidePress.current = (member, documentId, generation) => {
+    if (
+      member === selected?.id &&
+      controls.slot?.documentId === documentId &&
+      controls.slot.generation === generation
+    ) {
+      controls.closePickers();
+      device.closePickers();
+      setPicker(null);
+    }
+  };
   const writable =
     !!canvas &&
     !blocked &&
@@ -359,18 +427,29 @@ export function CanvasDocument({ policy }: { policy: CanvasDocumentPolicy }) {
     },
     [policy, refresh],
   );
-  const boot = useCallback((member: IndexedMember) => memberBoot(member, view, scheme), [view, scheme]);
+
   const assignmentFor = useCallback(
     (member: IndexedMember) => {
       const value = overrides[member.id];
-      return value &&
-        value.sourceRevision === member.sourceRevision &&
-        value.graphId === member.graphId &&
-        value.graphRevision === member.graphRevision
-        ? value.assignment
-        : member.assignment;
+      if (
+        !value ||
+        value.sourceRevision !== member.sourceRevision ||
+        value.graphId !== member.graphId ||
+        value.graphRevision !== member.graphRevision
+      )
+        return member.assignment;
+      if (
+        value.theme !== boot(member).theme &&
+        value.assignment.globals &&
+        !Object.hasOwn(member.assignment.globals ?? {}, 'theme')
+      ) {
+        const globals = { ...value.assignment.globals };
+        delete globals.theme;
+        return { ...value.assignment, globals };
+      }
+      return value.assignment;
     },
-    [overrides],
+    [overrides, boot],
   );
   const desired = useMemo<DesiredCanvasFrame[]>(() => {
     if (
@@ -403,7 +482,7 @@ export function CanvasDocument({ policy }: { policy: CanvasDocumentPolicy }) {
       .map((member) => ({
         canvas,
         member,
-        boot: memberBoot(member, view, scheme, 'canvas'),
+        boot: memberBoot(member, view, scheme, 'canvas', deviceChoices[member.id]),
         assignment: assignmentFor(member),
       }));
   }, [
@@ -418,6 +497,7 @@ export function CanvasDocument({ policy }: { policy: CanvasDocumentPolicy }) {
     visible,
     scheme,
     assignmentFor,
+    deviceChoices,
   ]);
   useLayoutEffect(() => {
     const instance = pool.current;
@@ -430,7 +510,7 @@ export function CanvasDocument({ policy }: { policy: CanvasDocumentPolicy }) {
     if (canvas) instance.retainMembers(new Set(canvas.members.map((m) => m.id)));
     instance.update(desired, profile.maxLive, {
       touchOverview: profile.touch && view.mode === 'canvas',
-      inert: Boolean(picker) || controls.inert,
+      inert: Boolean(picker) || controls.inert || device.inert,
     });
     instance.reposition();
   }, [
@@ -444,6 +524,7 @@ export function CanvasDocument({ policy }: { policy: CanvasDocumentPolicy }) {
     view.mode,
     picker,
     controls.inert,
+    device.inert,
   ]);
   const gestureChanged = useCallback((active: boolean) => {
     pool.current?.setGesture(active);
@@ -498,12 +579,36 @@ export function CanvasDocument({ policy }: { policy: CanvasDocumentPolicy }) {
       )}
     </Box>
   );
-  const select = useCallback((id: string) => setView((v) => ({ ...v, selected: id })), []);
-  const focus = useCallback((id: string) => setView((v) => ({ ...v, mode: 'focus', selected: id })), []);
+  const select = useCallback(
+    (id: string) =>
+      setView((v) => ({
+        ...v,
+        ...(v.selected === id ? {} : (deviceChoices[id] ?? defaultDeviceChoice)),
+        selected: id,
+      })),
+    [deviceChoices],
+  );
+  const focus = useCallback(
+    (id: string) =>
+      setView((v) => ({
+        ...v,
+        ...(v.selected === id ? {} : (deviceChoices[id] ?? defaultDeviceChoice)),
+        mode: 'focus',
+        selected: id,
+      })),
+    [deviceChoices],
+  );
   const page = (id: string) =>
-    window.open(viewUrl(policy.canvasId, { ...view, selected: id, mode: 'page' }), '_blank', 'noopener');
-  const staged = view.mode !== 'canvas' && selected;
-  const stageBoot = staged ? boot(selected) : null;
+    window.open(
+      viewUrl(policy.canvasId, {
+        ...view,
+        ...(view.selected === id ? {} : (deviceChoices[id] ?? defaultDeviceChoice)),
+        selected: id,
+        mode: 'page',
+      }),
+      '_blank',
+      'noopener',
+    );
   const items = [
     ...sources.map((c) => ({ id: c.id, label: c.title, detail: `${c.status} · ${c.path}`, group: 'Canvases' })),
     ...reviews.map((r) => ({ id: r.id, label: r.title, detail: r.state, group: 'Reviews' })),
@@ -535,6 +640,8 @@ export function CanvasDocument({ policy }: { policy: CanvasDocumentPolicy }) {
         <OpenInNewIcon sx={{ fontSize: 18 }} />
       </DockButton>
       {controls.fixtureButton}
+      {device.deviceButton}
+      {device.keyboardButton}
       {controls.storyButton}
       <ThemePill dock />
     </>
@@ -566,12 +673,15 @@ export function CanvasDocument({ policy }: { policy: CanvasDocumentPolicy }) {
               landscape={stageBoot.orientation === 'landscape'}
               shell={stageBoot.shell}
               scale="fit"
-              keyboard={noKeyboard}
+              keyboard={device.keyboard}
+              keyboardViewport={device.viewport}
+              overlayRoot={poolRoot.current}
+              onGeometry={reposition}
               dark={stageBoot.theme === 'dark'}
               iframeRef={unusedIframe}
               onFrameLoad={() => undefined}
               frameContent={render(selected)}
-              inert={Boolean(picker) || controls.inert}
+              inert={Boolean(picker) || controls.inert || device.inert}
               caption={
                 view.mode === 'focus' ? (
                   <>
@@ -626,6 +736,7 @@ export function CanvasDocument({ policy }: { policy: CanvasDocumentPolicy }) {
           title="Choose source"
           onClick={(e) => {
             controls.closePickers();
+            device.closePickers();
             setPicker(e.currentTarget);
           }}
         >
@@ -682,7 +793,9 @@ export function CanvasDocument({ policy }: { policy: CanvasDocumentPolicy }) {
       )}
       {!controls.inline && controls.story()}
       {controls.fixturePanel}
-      {(notice || controls.notice) && (
+      {device.devicePanel}
+      {device.keyboardPanel}
+      {(notice || controls.notice || device.notice) && (
         <Glass
           sx={{
             position: 'absolute',
@@ -696,7 +809,7 @@ export function CanvasDocument({ policy }: { policy: CanvasDocumentPolicy }) {
           }}
         >
           <Typography data-testid="canvas-notice" sx={{ fontSize: 13 }}>
-            {controls.notice || notice}
+            {device.notice || controls.notice || notice}
           </Typography>
           <Pill title="Dismiss" onClick={() => setNotice('')}>
             Dismiss

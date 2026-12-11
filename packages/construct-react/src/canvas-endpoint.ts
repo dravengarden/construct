@@ -10,6 +10,7 @@ import { requestedAssignmentId } from '@construct/core/frame-request';
 import { canonicalJson } from '@construct/core/identity';
 import type { FrameIdentity } from '@construct/core/registry-contract';
 import { wireKey } from '@construct/core/wire';
+import type { RendererKeyboard } from './keyboard';
 import { createDocumentSession, type DocumentOptions, type DocumentSession } from './session';
 
 export interface CanvasEndpointOptions extends Omit<DocumentOptions, 'documentId' | 'emit'> {
@@ -18,6 +19,7 @@ export interface CanvasEndpointOptions extends Omit<DocumentOptions, 'documentId
   storyId: string;
   assignmentId: string;
   hostOrigin: string;
+  keyboard: RendererKeyboard;
 }
 function baseApplied(state: AppliedState): CanvasApplied {
   return {
@@ -49,28 +51,38 @@ export function attachCanvasBridge(
     port?.postMessage(event);
   }
   function applied(state: AppliedState): CanvasApplied {
-    return { ...baseApplied(state), ...session?.controlState() };
+    return {
+      ...baseApplied(state),
+      ...session?.controlState(),
+      focus: options.keyboard.focus(),
+      keyboard: options.keyboard.state(),
+    };
   }
   function stopReports() {
     unsubscribe?.();
     unsubscribe = undefined;
   }
+  type Observation =
+    Extract<CanvasEvent, { seq: number }> extends infer R
+      ? R extends { seq: number }
+        ? Omit<R, 'protocol' | 'documentId' | 'generation' | 'seq'>
+        : never
+      : never;
+  function report(body: Observation) {
+    const g = session?.current();
+    if (!interactive || !g || g.status !== 'ready' || g.id !== reportGeneration || g.controller.signal.aborted) return;
+    send({ ...body, protocol: BRIDGE_PROTOCOL, documentId: sessionDocumentId, generation: g.id, seq: ++sequence });
+  }
+  const reportKey = (state: CanvasApplied) => canonicalJson([state.runtime, state.keyboard]);
   function reportRuntime() {
     const g = session?.current(),
       state = session?.state();
     if (!interactive || !g || !state || g.id !== reportGeneration || g.controller.signal.aborted) return;
     const complete = applied(state);
-    const key = canonicalJson(complete.runtime);
+    const key = reportKey(complete);
     if (key === lastRuntime) return;
     lastRuntime = key;
-    send({
-      protocol: BRIDGE_PROTOCOL,
-      documentId: sessionDocumentId,
-      generation: g.id,
-      seq: ++sequence,
-      type: 'runtimeState',
-      state: complete,
-    });
+    report({ type: 'runtimeState', state: complete });
   }
   let sessionDocumentId = '';
   function queueReport() {
@@ -94,12 +106,21 @@ export function attachCanvasBridge(
     }
     if (event.type === 'ready' || event.type === 'applied') {
       const state = applied(event.state);
-      lastRuntime = canonicalJson(state.runtime);
+      lastRuntime = reportKey(state);
       send({ ...event, state });
       if (event.type === 'ready' && interactive) {
         const g = session?.current();
         stopReports();
-        unsubscribe = g?.binding?.controls.watch(queueReport);
+        const controls = g?.binding?.controls.watch(queueReport);
+        const keyboard = options.keyboard.observe({
+          focus: (editable) => report({ type: 'focus', editable }),
+          outside: () => report({ type: 'outsidePress' }),
+          viewport: queueReport,
+        });
+        unsubscribe = () => {
+          controls?.();
+          keyboard();
+        };
         g?.controller.signal.addEventListener('abort', stopReports, { once: true });
       }
     } else if (event.type !== 'hello') {
@@ -156,7 +177,7 @@ export function attachCanvasBridge(
         }
         if (reply.type === 'applied') {
           const state = applied(reply.state);
-          lastRuntime = canonicalJson(state.runtime);
+          lastRuntime = reportKey(state);
           return { ...reply, state };
         }
         if (reply.type === 'disposed' && (reply.scope === 'document' || reply.generation === session?.current()?.id))
@@ -187,7 +208,10 @@ export function attachCanvasBridge(
           }
           if (request.documentId !== parsed.documentId) return;
           const base =
-            request.type === 'mountFrame' || request.type === 'setSetting' || request.type === 'invokeAction'
+            request.type === 'mountFrame' ||
+            request.type === 'setSetting' ||
+            request.type === 'invokeAction' ||
+            request.type === 'setKeyboard'
               ? request
               : decodeRequest(request);
           if (!base) {
@@ -230,7 +254,7 @@ export function attachCanvasBridge(
         ...envelope,
         type: 'hello',
         identity: options.identity,
-        features: interactive ? ['mountFrame', 'runtimeControls'] : [],
+        features: interactive ? ['mountFrame', 'runtimeControls', 'keyboard'] : [],
       });
       void session.mount(parsed.assignment.story, options.root, parsed.assignment).catch((error) => {
         if (!session?.current()) send({ ...envelope, type: 'error', requestId: 'init', error: describeFailure(error) });

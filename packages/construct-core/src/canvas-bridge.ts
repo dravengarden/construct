@@ -149,7 +149,12 @@ export const keyboardStateSchema = z
     overlap: px,
     viewport,
   })
-  .refine((v) => v.overlap <= v.viewport.height);
+  .refine(
+    (v) =>
+      v.overlap <= v.viewport.height &&
+      (v.layout !== 'none' || v.height === 0) &&
+      (v.layout !== 'ipad-floating' || (v.height === 0 && v.overlap === 0)),
+  );
 const focus = z.strictObject({ editable: z.boolean() });
 const fraction = z.number().finite().min(0).max(1);
 export const scrollPositionSchema = z.strictObject({ surface: wireName, x: fraction, y: fraction });

@@ -22,6 +22,7 @@ import { composeStory, type Meta, type ReactRenderer } from '@storybook/react';
 import { createElement } from 'react';
 import type { Args, StoryAnnotationsOrFn } from 'storybook/internal/types';
 import { composeStory as composeCoreStory } from 'storybook/preview-api';
+import type { RendererKeyboard } from './keyboard';
 import type { FrameBinding, ReactLifecycle } from './lifecycle';
 
 type Cleanup = () => unknown;
@@ -44,6 +45,7 @@ export interface DocumentOptions {
   // path has been conformance-tested. Capture always needs a new document.
   readonly reuseInteractive?: boolean;
   readonly runtimeControls?: boolean;
+  readonly keyboard?: RendererKeyboard;
 }
 export interface MountedFrame {
   readonly generation: number;
@@ -56,7 +58,9 @@ export interface MountedFrame {
   unmount(): Promise<void>;
 }
 type Composed = ReturnType<typeof composeStory>;
-type SessionRequest = BridgeRequest | Extract<CanvasRequest, { type: 'mountFrame' | 'setSetting' | 'invokeAction' }>;
+type SessionRequest =
+  | BridgeRequest
+  | Extract<CanvasRequest, { type: 'mountFrame' | 'setSetting' | 'invokeAction' | 'setKeyboard' }>;
 type Generation = {
   readonly id: number;
   readonly assignment: MountAssignment;
@@ -268,6 +272,8 @@ export function createDocumentSession(options: DocumentOptions) {
     g.mountWork = (async () => {
       await ensureDocument();
       aborted(g);
+      await options.keyboard?.reset(g.controller.signal);
+      aborted(g);
       env.resetCanvasEpoch();
       const end = lifecycle.begin({
         mode: assignment.playMode,
@@ -407,6 +413,7 @@ export function createDocumentSession(options: DocumentOptions) {
         release = undefined;
         await env.drive(Promise.resolve().then(cleanup), 'document release');
       }
+      options.keyboard?.dispose();
       env.uninstall();
     })().catch((error) => {
       failed = true;
@@ -556,6 +563,25 @@ export function createDocumentSession(options: DocumentOptions) {
             g.operation = runtimeCommand(g, request);
             await g.operation;
             break;
+          case 'setKeyboard': {
+            if (!options.keyboard) fail('UnsupportedFeature', 'Keyboard unavailable');
+            const keyboard = options.keyboard;
+            g.operation = (async () => {
+              await keyboard.apply(request.layout, request.heightOverride, g.controller.signal);
+              try {
+                await env.awaitIdle(root, () => g.binding?.frame, undefined, g.controller.signal);
+              } catch (error) {
+                if (!g.controller.signal.aborted) {
+                  renderError(g, error);
+                  failed = true;
+                  g.status = 'failed';
+                }
+                throw error;
+              }
+            })();
+            await g.operation;
+            break;
+          }
           case 'awaitIdle':
           case 'freeze':
             g.operation = env.awaitIdle(root, () => g.binding?.frame, undefined, g.controller.signal);
