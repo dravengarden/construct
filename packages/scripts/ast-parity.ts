@@ -47,6 +47,8 @@ try {
     { name: 'Second', id: 'construct-task--second', expected: task.Second },
     { name: 'ArrayAfterFalse', id: 'construct-task--array-after-false', expected: task.ArrayAfterFalse },
     { name: 'DirectDisabled', id: 'construct-task--direct-disabled', expected: task.DirectDisabled },
+    { name: 'Pure', id: 'construct-task--pure', expected: task.Pure },
+    { name: 'Async', id: 'construct-task--async', expected: task.Async },
     { name: 'NoBar', id: 'construct-plain--no-bar', expected: plain.NoBar },
   ];
   for (const entry of cases) {
@@ -76,9 +78,31 @@ try {
     const portableMetadata = await portable.evaluate(() => window.__constructDiagnostics?.().metadata);
     assert.deepEqual(nativeMetadata, entry.expected, `Native ${entry.name}`);
     assert.deepEqual(portableMetadata, entry.expected, `Portable ${entry.name}`);
+    const readDom = () => ({
+      scene: document.querySelector('.scene h1')?.textContent ?? null,
+      tasks: document.querySelector('[data-testid="tasks"]')?.textContent ?? null,
+      badges: [...document.querySelectorAll('.task-badge')].map((element) => element.textContent),
+    });
+    const nativeDom = await native.evaluate(readDom);
+    const portableDom = await portable.evaluate(readDom);
+    assert(nativeDom.scene || nativeDom.tasks || nativeDom.badges.length, `Rendered example: ${entry.name}`);
+    assert.deepEqual(nativeDom, portableDom, `Native/portable DOM: ${entry.name}`);
+    if (entry.name === 'Pure') assert.deepEqual(nativeDom.badges, ['Pure viewReview']);
+    if (entry.name === 'Async') assert(nativeDom.tasks?.includes('3 tasks'), 'Async Model settled');
+    if (entry.name === 'Overview') {
+      assert.equal(nativeDom.scene, 'Overview tasks');
+      assert(nativeDom.tasks?.includes('Selection 4'), 'Full Scene play completed');
+    }
     const evaluated = await portable.evaluate(() => window.__constructHarness!.canvasProjection());
     assert.deepEqual(evaluated, projection, 'Compiled index vs Vite-evaluated Canvas');
-    receipts.push({ story: entry.name, static: entry.expected, native: nativeMetadata, portable: portableMetadata });
+    receipts.push({
+      story: entry.name,
+      static: entry.expected,
+      native: nativeMetadata,
+      portable: portableMetadata,
+      nativeDom,
+      portableDom,
+    });
     await portable.evaluate(() =>
       window.__astPort!.postMessage({
         type: 'dispose',
@@ -103,7 +127,7 @@ try {
     JSON.stringify({ metadata: receipts, canvas: projection }, null, 2) + '\n',
   );
   console.log(
-    'Compiled Canvas AST matches Vite values; literal Bar/Fixture name projection matches native and portable consumers (5 cases).',
+    'Compiled Canvas AST matches Vite values; annotations and DOM match both consumers (7 cases, pure/async/full Scene).',
   );
   await context.close();
 } finally {

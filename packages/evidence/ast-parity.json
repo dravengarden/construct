@@ -1,0 +1,318 @@
+{
+  "metadata": [
+    {
+      "story": "Overview",
+      "static": {
+        "fixtureName": "extend",
+        "bar": false
+      },
+      "native": {
+        "fixtureName": "extend",
+        "bar": false
+      },
+      "portable": {
+        "fixtureName": "extend",
+        "bar": false
+      },
+      "nativeDom": {
+        "scene": "Overview tasks",
+        "tasks": "Review queuebaseextendSelection 43 tasksPrepare workspaceDoneReview proposed changeReviewShare feedbackOpen",
+        "badges": ["Prepare workspaceDone", "Review proposed changeReview", "Share feedbackOpen"]
+      },
+      "portableDom": {
+        "scene": "Overview tasks",
+        "tasks": "Review queuebaseextendSelection 43 tasksPrepare workspaceDoneReview proposed changeReviewShare feedbackOpen",
+        "badges": ["Prepare workspaceDone", "Review proposed changeReview", "Share feedbackOpen"]
+      }
+    },
+    {
+      "story": "Second",
+      "static": {
+        "fixtureName": "base",
+        "bar": [
+          {
+            "id": "root",
+            "type": "Bar",
+            "children": []
+          }
+        ]
+      },
+      "native": {
+        "fixtureName": "base",
+        "bar": [
+          {
+            "type": "Bar",
+            "id": "root",
+            "children": []
+          }
+        ]
+      },
+      "portable": {
+        "fixtureName": "base",
+        "bar": [
+          {
+            "type": "Bar",
+            "id": "root",
+            "children": []
+          }
+        ]
+      },
+      "nativeDom": {
+        "scene": "Second story",
+        "tasks": "Review queuebasemetaSelection 03 tasksPrepare workspaceDoneReview proposed changeReviewShare feedbackOpen",
+        "badges": ["Prepare workspaceDone", "Review proposed changeReview", "Share feedbackOpen"]
+      },
+      "portableDom": {
+        "scene": "Second story",
+        "tasks": "Review queuebasemetaSelection 03 tasksPrepare workspaceDoneReview proposed changeReviewShare feedbackOpen",
+        "badges": ["Prepare workspaceDone", "Review proposed changeReview", "Share feedbackOpen"]
+      }
+    },
+    {
+      "story": "ArrayAfterFalse",
+      "static": {
+        "fixtureName": "extend",
+        "bar": [
+          {
+            "id": "restored",
+            "type": "Bar",
+            "children": ["title"]
+          },
+          {
+            "id": "title",
+            "label": "Title",
+            "bind": "args.title",
+            "type": "Select"
+          }
+        ]
+      },
+      "native": {
+        "fixtureName": "extend",
+        "bar": [
+          {
+            "type": "Bar",
+            "id": "restored",
+            "children": ["title"]
+          },
+          {
+            "type": "Select",
+            "id": "title",
+            "label": "Title",
+            "bind": "args.title"
+          }
+        ]
+      },
+      "portable": {
+        "fixtureName": "extend",
+        "bar": [
+          {
+            "type": "Bar",
+            "id": "restored",
+            "children": ["title"]
+          },
+          {
+            "type": "Select",
+            "id": "title",
+            "label": "Title",
+            "bind": "args.title"
+          }
+        ]
+      },
+      "nativeDom": {
+        "scene": "Overview tasks",
+        "tasks": "Review queuebaseextendSelection 43 tasksPrepare workspaceDoneReview proposed changeReviewShare feedbackOpen",
+        "badges": ["Prepare workspaceDone", "Review proposed changeReview", "Share feedbackOpen"]
+      },
+      "portableDom": {
+        "scene": "Overview tasks",
+        "tasks": "Review queuebaseextendSelection 43 tasksPrepare workspaceDoneReview proposed changeReviewShare feedbackOpen",
+        "badges": ["Prepare workspaceDone", "Review proposed changeReview", "Share feedbackOpen"]
+      }
+    },
+    {
+      "story": "DirectDisabled",
+      "static": {
+        "fixtureName": "base",
+        "bar": false
+      },
+      "native": {
+        "fixtureName": "base",
+        "bar": false
+      },
+      "portable": {
+        "fixtureName": "base",
+        "bar": false
+      },
+      "nativeDom": {
+        "scene": "Second story",
+        "tasks": "Review queuebasemetaSelection 03 tasksPrepare workspaceDoneReview proposed changeReviewShare feedbackOpen",
+        "badges": ["Prepare workspaceDone", "Review proposed changeReview", "Share feedbackOpen"]
+      },
+      "portableDom": {
+        "scene": "Second story",
+        "tasks": "Review queuebasemetaSelection 03 tasksPrepare workspaceDoneReview proposed changeReviewShare feedbackOpen",
+        "badges": ["Prepare workspaceDone", "Review proposed changeReview", "Share feedbackOpen"]
+      }
+    },
+    {
+      "story": "Pure",
+      "static": {
+        "fixtureName": "empty",
+        "bar": [
+          {
+            "id": "root",
+            "type": "Bar",
+            "children": []
+          }
+        ]
+      },
+      "native": {
+        "fixtureName": "empty",
+        "bar": [
+          {
+            "type": "Bar",
+            "id": "root",
+            "children": []
+          }
+        ]
+      },
+      "portable": {
+        "fixtureName": "empty",
+        "bar": [
+          {
+            "type": "Bar",
+            "id": "root",
+            "children": []
+          }
+        ]
+      },
+      "nativeDom": {
+        "scene": null,
+        "tasks": null,
+        "badges": ["Pure viewReview"]
+      },
+      "portableDom": {
+        "scene": null,
+        "tasks": null,
+        "badges": ["Pure viewReview"]
+      }
+    },
+    {
+      "story": "Async",
+      "static": {
+        "fixtureName": "base",
+        "bar": [
+          {
+            "id": "root",
+            "type": "Bar",
+            "children": []
+          }
+        ]
+      },
+      "native": {
+        "fixtureName": "base",
+        "bar": [
+          {
+            "type": "Bar",
+            "id": "root",
+            "children": []
+          }
+        ]
+      },
+      "portable": {
+        "fixtureName": "base",
+        "bar": [
+          {
+            "type": "Bar",
+            "id": "root",
+            "children": []
+          }
+        ]
+      },
+      "nativeDom": {
+        "scene": null,
+        "tasks": "Async databasemetaSelection 03 tasksPrepare workspaceDoneReview proposed changeReviewShare feedbackOpen",
+        "badges": ["Prepare workspaceDone", "Review proposed changeReview", "Share feedbackOpen"]
+      },
+      "portableDom": {
+        "scene": null,
+        "tasks": "Async databasemetaSelection 03 tasksPrepare workspaceDoneReview proposed changeReviewShare feedbackOpen",
+        "badges": ["Prepare workspaceDone", "Review proposed changeReview", "Share feedbackOpen"]
+      }
+    },
+    {
+      "story": "NoBar",
+      "static": {
+        "fixtureName": "empty"
+      },
+      "native": {
+        "fixtureName": "empty"
+      },
+      "portable": {
+        "fixtureName": "empty"
+      },
+      "nativeDom": {
+        "scene": null,
+        "tasks": null,
+        "badges": ["No BarOpen"]
+      },
+      "portableDom": {
+        "scene": null,
+        "tasks": null,
+        "badges": ["No BarOpen"]
+      }
+    }
+  ],
+  "canvas": {
+    "title": "Example states",
+    "sections": [
+      {
+        "title": "States",
+        "entries": [
+          {
+            "kind": "frame",
+            "title": "Review queue",
+            "device": "iphone18Pro",
+            "fixture": "huge",
+            "theme": "light",
+            "story": {
+              "module": "./task.stories",
+              "exported": "Overview"
+            }
+          },
+          {
+            "kind": "frame",
+            "title": "Second",
+            "device": "ipadPro11",
+            "story": {
+              "module": "./task.stories",
+              "exported": "Second"
+            }
+          },
+          {
+            "kind": "frame",
+            "title": "Pure",
+            "device": "desktop-1512",
+            "story": {
+              "module": "./task.stories",
+              "exported": "Pure"
+            }
+          }
+        ]
+      },
+      {
+        "title": "Alternatives",
+        "entries": [
+          {
+            "kind": "variants",
+            "glob": "./drafts/example/*.variant.tsx",
+            "story": {
+              "module": "./task.stories",
+              "exported": "Overview"
+            }
+          }
+        ]
+      }
+    ]
+  }
+}

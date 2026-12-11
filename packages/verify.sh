@@ -14,9 +14,22 @@ chromium="$(nix build --no-link --print-out-paths --impure --expr \
   "(builtins.getFlake \"git+file://$repo\").inputs.nixpkgs.legacyPackages.x86_64-linux.chromium")"
 export CONSTRUCT_CHROMIUM="$chromium/bin/chromium"
 "$CONSTRUCT_CHROMIUM" --version
+unset CONSTRUCT_RECORD_BASELINES
+export UPDATE_SNAPSHOT=none
+sha256sum -c evidence/snapshot-hashes.txt
 bun run test:browser
+sha256sum -c evidence/snapshot-hashes.txt
+# The complete run above and two independent browser processes must all
+# match the same references, exactly. No writes to references in the gate.
+for run in 2 3; do
+  echo "Strict browser reference run $run of 3"
+  bun run test:browser -- -t 'strict screenshot'
+  sha256sum -c evidence/snapshot-hashes.txt
+done
 
 bun run build:renderer
 bun run build:storybook
 node --experimental-transform-types scripts/native-parity.ts
 node --experimental-transform-types scripts/ast-parity.ts
+bun scripts/check-knowledge.ts
+sha256sum -c evidence/trace-hashes.txt

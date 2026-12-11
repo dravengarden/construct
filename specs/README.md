@@ -37,6 +37,7 @@ the owning specs.
 ## specs/decisions
 
 - [ADR: Review architecture boundaries](decisions/adr-5bc001-review-boundaries.md) — Read before revisiting the original publication-only architecture, review ownership, feedback, or routing decisions.
+- [ADR: Construct format](decisions/adr-5bc002-construct-format.md) — Read before changing Construct's story, Fixture, Canvas, runtime, or renderer format boundaries.
 
 ## specs/domains
 

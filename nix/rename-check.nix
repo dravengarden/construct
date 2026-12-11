@@ -64,6 +64,23 @@ runCommand "construct-rename-compat" { } ''
   grep -F '"$id": "construct/review.schema.json"' "$share/review.schema.json"
   grep -Fx 'name: construct' "$share/skills/construct/SKILL.md"
   test ! -e "$share/skills/storybook-canvas"
+  grep -Fx 'name: construct-author' "$share/skills/construct-author/SKILL.md"
+  for area in effect csf4 practice; do
+    test -s "$share/knowledge/$area/README.md"
+  done
+  test -s "$share/knowledge/README.md"
+  format="$share/packages"
+  test -s "$format/bun.lock"
+  for package in construct-core construct-react device-catalogue; do
+    test -s "$format/$package/package.json"
+    test -s "$format/$package/src/index.ts"
+  done
+  test -s "$format/dist/renderer/conformance/frame.html"
+  test -s "$format/dist/storybook/iframe.html"
+  test -x "$format/dist/index-canvas"
+  "$format/dist/index-canvas" "$format/conformance/example/overview.canvas.ts" >index.json
+  grep -F '"module": "./task.stories"' index.json
+  echo "Locked P1 format, knowledge, skills and executable indexer installed"
 
   compare_cli() {
     local expected=$1

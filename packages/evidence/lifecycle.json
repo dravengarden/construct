@@ -1,0 +1,504 @@
+{
+  "firstNative": {
+    "trace": [
+      "beforeAll",
+      "loader:preview",
+      "loader:meta",
+      "loader:story",
+      "loader:extend",
+      "before:preview",
+      "acquire:base",
+      "before:meta",
+      "before:story",
+      "before:extend",
+      "play:Overview tasks",
+      "play:second",
+      "after:extend",
+      "after:story",
+      "after:meta",
+      "after:preview"
+    ],
+    "selectionValue": 4,
+    "acquired": ["base"],
+    "released": [],
+    "preludeTime": {
+      "date": 1780401600000,
+      "performance": 136.60000002384186,
+      "steps": 0
+    },
+    "graphBoot": {
+      "date": 1780401600018,
+      "locale": "en-GB"
+    },
+    "clock": {
+      "date": 1780401602157,
+      "performance": 2371.3000000715256,
+      "steps": 0
+    },
+    "marker": "extend",
+    "title": "Overview tasks",
+    "text": "Review queuebaseextendSelection 43 tasksPrepare workspaceDoneReview proposed changeReviewShare feedbackOpen",
+    "decorators": ["preview", "meta", "extend", "story"],
+    "metadata": {
+      "fixtureName": "extend",
+      "bar": false
+    },
+    "args": {
+      "title": "Overview tasks"
+    },
+    "globals": {
+      "measureEnabled": false,
+      "backgrounds": {
+        "grid": false
+      },
+      "outline": false,
+      "viewport": {
+        "isRotated": false
+      },
+      "theme": "dark"
+    },
+    "loaded": {
+      "preview": "preview",
+      "meta": "meta",
+      "story": "story",
+      "extend": "extend"
+    },
+    "nativeErrors": []
+  },
+  "firstPortable": {
+    "trace": [
+      "beforeAll",
+      "loader:preview",
+      "loader:meta",
+      "loader:story",
+      "loader:extend",
+      "before:preview",
+      "acquire:base",
+      "before:meta",
+      "before:story",
+      "before:extend",
+      "play:Overview tasks",
+      "play:second",
+      "after:extend",
+      "after:story",
+      "after:meta",
+      "after:preview"
+    ],
+    "selectionValue": 4,
+    "acquired": ["base"],
+    "released": [],
+    "preludeTime": {
+      "date": 1780401600000,
+      "performance": 325.60000002384186,
+      "steps": 0
+    },
+    "graphBoot": {
+      "date": 1780401600209,
+      "locale": "en-GB"
+    },
+    "clock": {
+      "date": 1780401600540,
+      "performance": 1132.8000000715256,
+      "steps": 0
+    },
+    "marker": "extend",
+    "title": "Overview tasks",
+    "text": "Review queuebaseextendSelection 43 tasksPrepare workspaceDoneReview proposed changeReviewShare feedbackOpen",
+    "decorators": ["preview", "meta", "extend", "story"],
+    "metadata": {
+      "fixtureName": "extend",
+      "bar": false
+    },
+    "args": {
+      "title": "Overview tasks"
+    },
+    "globals": {
+      "measureEnabled": false,
+      "backgrounds": {
+        "grid": false
+      },
+      "outline": false,
+      "viewport": {
+        "isRotated": false
+      },
+      "theme": "dark"
+    },
+    "loaded": {
+      "preview": "preview",
+      "meta": "meta",
+      "story": "story",
+      "extend": "extend"
+    },
+    "nativeErrors": []
+  },
+  "nextNative": {
+    "trace": [
+      "beforeAll",
+      "loader:preview",
+      "loader:meta",
+      "loader:story",
+      "loader:extend",
+      "before:preview",
+      "acquire:base",
+      "before:meta",
+      "before:story",
+      "before:extend",
+      "play:Overview tasks",
+      "play:second",
+      "after:extend",
+      "after:story",
+      "after:meta",
+      "after:preview",
+      "cleanup:extend",
+      "cleanup:story",
+      "cleanup:meta",
+      "release-start:base",
+      "release-end:base",
+      "cleanup:preview",
+      "loader:preview",
+      "loader:meta",
+      "loader:story",
+      "before:preview",
+      "acquire:base",
+      "before:meta",
+      "before:story",
+      "after:story",
+      "after:meta",
+      "after:preview"
+    ],
+    "selectionValue": 0,
+    "acquired": ["base", "base"],
+    "released": ["base"],
+    "preludeTime": {
+      "date": 1780401600000,
+      "performance": 136.60000002384186,
+      "steps": 0
+    },
+    "graphBoot": {
+      "date": 1780401600018,
+      "locale": "en-GB"
+    },
+    "clock": {
+      "date": 1780401601283,
+      "performance": 5766.700000047684,
+      "steps": 0
+    },
+    "marker": "meta",
+    "title": "Second story",
+    "text": "Review queuebasemetaSelection 03 tasksPrepare workspaceDoneReview proposed changeReviewShare feedbackOpen",
+    "decorators": ["preview", "meta", "story"],
+    "metadata": {
+      "fixtureName": "base",
+      "bar": [
+        {
+          "type": "Bar",
+          "id": "root",
+          "children": []
+        }
+      ]
+    },
+    "args": {
+      "title": "Second story"
+    },
+    "globals": {
+      "measureEnabled": false,
+      "backgrounds": {
+        "grid": false
+      },
+      "outline": false,
+      "viewport": {
+        "isRotated": false
+      },
+      "theme": "dark"
+    },
+    "loaded": {
+      "preview": "preview",
+      "meta": "meta",
+      "story": "story"
+    },
+    "nativeErrors": []
+  },
+  "nextPortable": {
+    "trace": [
+      "beforeAll",
+      "loader:preview",
+      "loader:meta",
+      "loader:story",
+      "loader:extend",
+      "before:preview",
+      "acquire:base",
+      "before:meta",
+      "before:story",
+      "before:extend",
+      "play:Overview tasks",
+      "play:second",
+      "after:extend",
+      "after:story",
+      "after:meta",
+      "after:preview",
+      "cleanup:extend",
+      "cleanup:story",
+      "cleanup:meta",
+      "release-start:base",
+      "release-end:base",
+      "cleanup:preview",
+      "loader:preview",
+      "loader:meta",
+      "loader:story",
+      "before:preview",
+      "acquire:base",
+      "before:meta",
+      "before:story",
+      "after:story",
+      "after:meta",
+      "after:preview"
+    ],
+    "selectionValue": 0,
+    "acquired": ["base", "base"],
+    "released": ["base"],
+    "preludeTime": {
+      "date": 1780401600000,
+      "performance": 325.60000002384186,
+      "steps": 0
+    },
+    "graphBoot": {
+      "date": 1780401600209,
+      "locale": "en-GB"
+    },
+    "clock": {
+      "date": 1780401600247,
+      "performance": 4527.899999976158,
+      "steps": 0
+    },
+    "marker": "meta",
+    "title": "Second story",
+    "text": "Review queuebasemetaSelection 03 tasksPrepare workspaceDoneReview proposed changeReviewShare feedbackOpen",
+    "decorators": ["preview", "meta", "story"],
+    "metadata": {
+      "fixtureName": "base",
+      "bar": [
+        {
+          "type": "Bar",
+          "id": "root",
+          "children": []
+        }
+      ]
+    },
+    "args": {
+      "title": "Second story"
+    },
+    "globals": {
+      "measureEnabled": false,
+      "backgrounds": {
+        "grid": false
+      },
+      "outline": false,
+      "viewport": {
+        "isRotated": false
+      },
+      "theme": "dark"
+    },
+    "loaded": {
+      "preview": "preview",
+      "meta": "meta",
+      "story": "story"
+    },
+    "nativeErrors": []
+  },
+  "closedPortable": {
+    "trace": [
+      "beforeAll",
+      "loader:preview",
+      "loader:meta",
+      "loader:story",
+      "loader:extend",
+      "before:preview",
+      "acquire:base",
+      "before:meta",
+      "before:story",
+      "before:extend",
+      "play:Overview tasks",
+      "play:second",
+      "after:extend",
+      "after:story",
+      "after:meta",
+      "after:preview",
+      "cleanup:extend",
+      "cleanup:story",
+      "cleanup:meta",
+      "release-start:base",
+      "release-end:base",
+      "cleanup:preview",
+      "loader:preview",
+      "loader:meta",
+      "loader:story",
+      "before:preview",
+      "acquire:base",
+      "before:meta",
+      "before:story",
+      "after:story",
+      "after:meta",
+      "after:preview",
+      "cleanup:story",
+      "cleanup:meta",
+      "release-start:base",
+      "release-end:base",
+      "cleanup:preview",
+      "beforeAll-release-start",
+      "beforeAll-release-end"
+    ],
+    "acquired": ["base", "base"],
+    "released": ["base", "base"],
+    "preludeTime": {
+      "date": 1780401600000,
+      "performance": 325.60000002384186,
+      "steps": 0
+    },
+    "graphBoot": {
+      "date": 1780401600209,
+      "locale": "en-GB"
+    },
+    "clock": {
+      "date": 1796948575819,
+      "performance": 4763.399999976158,
+      "steps": 0
+    },
+    "decorators": [],
+    "nativeErrors": []
+  },
+  "captureNative": {
+    "trace": [
+      "beforeAll",
+      "loader:preview",
+      "loader:meta",
+      "loader:story",
+      "loader:extend",
+      "before:preview",
+      "acquire:base",
+      "before:meta",
+      "before:story",
+      "before:extend",
+      "play:Overview tasks",
+      "play:second",
+      "after:extend",
+      "after:story",
+      "after:meta",
+      "after:preview"
+    ],
+    "selectionValue": 4,
+    "acquired": ["base"],
+    "released": [],
+    "preludeTime": {
+      "date": 1780401600000,
+      "performance": 0,
+      "steps": 0
+    },
+    "graphBoot": {
+      "date": 1780401600000,
+      "locale": "en-GB"
+    },
+    "clock": {
+      "date": 1780401600448,
+      "performance": 448,
+      "steps": 27
+    },
+    "marker": "extend",
+    "title": "Overview tasks",
+    "text": "Review queuebaseextendSelection 43 tasksPrepare workspaceDoneReview proposed changeReviewShare feedbackOpen",
+    "decorators": ["preview", "meta", "extend", "story"],
+    "metadata": {
+      "fixtureName": "extend",
+      "bar": false
+    },
+    "args": {
+      "title": "Overview tasks"
+    },
+    "globals": {
+      "measureEnabled": false,
+      "backgrounds": {
+        "grid": false
+      },
+      "outline": false,
+      "viewport": {
+        "isRotated": false
+      },
+      "theme": "dark"
+    },
+    "loaded": {
+      "preview": "preview",
+      "meta": "meta",
+      "story": "story",
+      "extend": "extend"
+    },
+    "nativeErrors": []
+  },
+  "captureReconfigured": {
+    "trace": [
+      "beforeAll",
+      "loader:preview",
+      "loader:meta",
+      "loader:story",
+      "loader:extend",
+      "before:preview",
+      "acquire:base",
+      "before:meta",
+      "before:story",
+      "before:extend",
+      "play:Overview tasks",
+      "play:second",
+      "after:extend",
+      "after:story",
+      "after:meta",
+      "after:preview",
+      "beforeAll-release-start",
+      "beforeAll-release-end",
+      "beforeAll"
+    ],
+    "selectionValue": 4,
+    "acquired": ["base"],
+    "released": [],
+    "preludeTime": {
+      "date": 1780401600000,
+      "performance": 0,
+      "steps": 0
+    },
+    "graphBoot": {
+      "date": 1780401600000,
+      "locale": "en-GB"
+    },
+    "clock": {
+      "date": 1780401600512,
+      "performance": 512,
+      "steps": 32
+    },
+    "marker": "extend",
+    "title": "Overview tasks",
+    "text": "Review queuebaseextendSelection 43 tasksPrepare workspaceDoneReview proposed changeReviewShare feedbackOpen",
+    "decorators": ["preview", "meta", "extend", "story"],
+    "metadata": {
+      "fixtureName": "extend",
+      "bar": false
+    },
+    "args": {
+      "title": "Overview tasks"
+    },
+    "globals": {
+      "measureEnabled": false,
+      "backgrounds": {
+        "grid": false
+      },
+      "outline": false,
+      "viewport": {
+        "isRotated": false
+      },
+      "theme": "dark"
+    },
+    "loaded": {
+      "preview": "preview",
+      "meta": "meta",
+      "story": "story",
+      "extend": "extend"
+    },
+    "nativeErrors": []
+  }
+}

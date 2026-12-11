@@ -1,6 +1,7 @@
 import { BRIDGE_PROTOCOL, type BridgeEvent, decodeEvent, type MountAssignment } from '@construct/core/bridge';
 import { type DeviceId, frameGeometry, type Orientation, type Shell } from '@construct/device-catalogue';
 import { afterEach, expect, it } from 'vitest';
+import { page } from 'vitest/browser';
 import type {} from '../conformance/frame-entry';
 import type {} from '../conformance/frame-session-entry';
 
@@ -22,10 +23,11 @@ class Client {
     device?: { id: DeviceId; orientation: Orientation; shell: Shell },
   ) {
     this.iframe = document.createElement('iframe');
+    this.iframe.dataset.testid = this.id;
     const viewport = device
       ? frameGeometry(device.id, device.orientation, device.shell).viewport
       : { width: 540, height: 500 };
-    this.iframe.style.cssText = `width:${viewport.width}px;height:${viewport.height}px;border:0`;
+    this.iframe.style.cssText = `width:${viewport.width}px;height:${viewport.height}px;border:0;display:block`;
     this.iframe.src = `/format/conformance/frame.html?mode=${mode}&theme=${theme}${device ? `&device=${device.id}&orientation=${device.orientation}&shell=${device.shell}` : ''}`;
     document.body.append(this.iframe);
     this.channel.port1.onmessage = (event) => {
@@ -383,4 +385,29 @@ it('uses catalogue geometry in the actual renderer document, not an independent 
     c.window.getComputedStyle(c.window.document.documentElement).getPropertyValue('--construct-safe-area-left'),
   ).toBe(`${expected.geometry.safe.left}px`);
   await c.close();
+});
+
+it('strict screenshot: full Scene after normal Script play in capture mode', async () => {
+  const c = await new Client('capture', 'dark').connect(overview());
+  await c.ready();
+  expect(selection(c)).toBe('Selection 4');
+  expect(c.window.document.querySelector('.scene h1')?.textContent).toBe('Overview tasks');
+  expect(await c.send({ type: 'freeze' })).toMatchObject({ type: 'applied' });
+  await expect.element(page.getByTestId(c.id)).toMatchScreenshot('p1-overview', {
+    comparatorName: 'pixelmatch',
+    comparatorOptions: { allowedMismatchedPixels: 0, threshold: 0, includeAA: true },
+  });
+  expect(await c.close()).toMatchObject({ type: 'disposed', scope: 'document' });
+});
+
+it('strict screenshot: async Model/Connector with resolved Fixture in capture mode', async () => {
+  const c = await new Client('capture', 'light').connect({ story: 'Async', playMode: 'auto' });
+  await c.ready();
+  expect(c.window.document.querySelector('[data-testid="task-count"]')?.textContent).toContain('3 tasks');
+  expect(await c.send({ type: 'freeze' })).toMatchObject({ type: 'applied' });
+  await expect.element(page.getByTestId(c.id)).toMatchScreenshot('p1-async', {
+    comparatorName: 'pixelmatch',
+    comparatorOptions: { allowedMismatchedPixels: 0, threshold: 0, includeAA: true },
+  });
+  expect(await c.close()).toMatchObject({ type: 'disposed', scope: 'document' });
 });

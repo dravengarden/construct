@@ -1,0 +1,60 @@
+---
+description: Read before changing Construct's story, Fixture, Canvas, runtime, or renderer format boundaries.
+---
+
+# ADR: Construct format
+
+## Status
+
+Accepted for P1 by `chg-nsbkf8` (approval checkpoint `a57f28d`),
+implementing the approved redesign proposal `chg-r4vyjb`
+and S1 evidence `chg-t5w5eb` ([results](../../spike/s1/RESULTS.md)).
+Use Vasco's change history for the decision lineage after closure.
+This supersedes only the
+format decision in [ADR-5bc001](adr-5bc001-review-boundaries.md); the existing
+publication and operational contracts remain in force through their
+applicable migration phases.
+
+## Decision
+
+- Story, Fixture, Scene, Script, Canvas, Section, Frame, Variant and
+  Snapshot form the authoring vocabulary. Stories and Scenes remain real
+  CSF 4 exports; Construct's typed extensions and static Canvas references
+  replace the publication-only format decision, not Storybook itself.
+- Own one app runtime with explicit Live or Frame seeding. Bind Layers and
+  their provenance at construction; validate the complete selected Fixture
+  graph before acquisition. Named alternatives replace before acquisition.
+  Each Frame has a Registry and acquisition Scope; each evaluation has a
+  separate cancellation lifetime. Missing services never fall back to Live.
+- Share the real CSF 4 annotations and lifecycle in the native and React
+  portable consumers. Give each mount a new generation; distinguish
+  Frame teardown from beforeAll's document release. P1 resets via remount,
+  and a fresh capture document installs its clock before adopter evaluation.
+- Source AST indexing is non-executing. The closed literal Canvas and Bar
+  grammars yield references and metadata, not loaded adopter modules.
+  Only a renderer evaluates stories and the value DSL.
+- Keep the framework-neutral core and authoring graph separate from the
+  React adapter. Gate the locked packages, examples, lifecycle and strict
+  browser references before accepting dependency changes.
+
+## Preserved boundaries and later phases
+
+The legacy review JSONC, external Storybook publications, addon build
+identity and v1 behavior remain intact. The agent chat owns decisions and
+feedback; Construct owns neither worktrees nor publication/build orchestration.
+Host-to-story interaction stays direct, not a service relay, and the
+service never executes adopter code. Existing service registry/socket,
+reserved routing origins and activation ownership remain unchanged.
+
+P2 records the topology supersession and integrates the dev/Canvas/Variant
+and control consumers, after gathering the target-device admission
+evidence. P3 adds the product Snapshot and interaction-test workflows;
+P1 conformance references do not certify that product. P4 covers adoption
+and legacy retirement.
+
+## Consequences
+
+Implement and verify the P1 requirements in the approved change package;
+integrate its formal deltas into the Living Specs at closure. Author using
+the [Construct practice](../../knowledge/practice/README.md) and
+[construct-author skill](../../skills/construct-author/SKILL.md).

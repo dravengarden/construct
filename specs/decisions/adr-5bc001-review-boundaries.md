@@ -8,6 +8,10 @@ description: Read before revisiting the original publication-only architecture, 
 
 Accepted; records the surviving decisions in the original plan §15 and
 their explicit amendments in revisions §18, §20, §22 and §25.
+The publication-only format decision is superseded for new-format
+authoring by [ADR-5bc002](adr-5bc002-construct-format.md) in P1; retain
+the original publication, chat, service and routing boundaries and
+legacy review behavior through their applicable migration phases.
 
 ## Context
 

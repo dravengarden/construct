@@ -1,0 +1,270 @@
+Construct P1 implementation verification receipt
+Recorded UTC: 2026-12-11T00:25:05+00:00
+Change: chg-nsbkf8 (approved; deliberately not closed)
+Approval digest: sha256:174dfac3c0efce4182ebc1f56cba3527d3d653bd329787b87d0e6d415797ac75
+Approval spec Git blob: 3b2a396b64212c2fc3b0181d1de6b9cbec4c0385
+Approval checkpoint: a57f28de713c758106156ba6b575a1a7a93ce203
+Branch: cowboy/sess-wv6tn3xj
+
+Gate receipts from the implementation sequence, in dependency order.
+T5 precedes T4 because the closed Canvas DeviceId grammar uses the catalogue.
+Each gate includes Vasco checks, root typecheck/lint/tests, Host/CLI build,
+format checks present in that checkpoint, Nix package and flake checks.
+T1 establishes the format gate. Test totals are cumulative at each checkpoint.
+Log hashes attest the captured execution, not expected byte-identical rerun logs.
+
+Approval: nix develop -c just verify => exit 0
+  Captured log: /tmp/construct-p1-approval-verify.log
+  Log SHA-256: f2ddd2bf5dfdeaf2d9971529a1c194971b15ef914339313a3f14942751943140
+  check ok
+  75 pass
+  0 fail
+  Ran 75 tests across 9 files. [571.00ms]
+  all checks passed!
+
+T1 commit: b953ff16ee5820410d88e2ea12600a2c774a0a2d
+T1: nix develop -c just verify-format => exit 0
+  Captured log: /tmp/construct-p1-t1-format.log
+  Log SHA-256: 7d306f98bc54a51c594795812ccf305c7c8965e9833bd82b4cb3e47725c8df27
+  Test Files  1 passed (1)
+  Tests  5 passed (5)
+T1: nix develop -c just verify => exit 0
+  Captured log: /tmp/construct-p1-t1-verify.log
+  Log SHA-256: dccc4f99f7d12d5d5b3d173340d3694bcb8f35c41d122c0dfa76ae0d606cc521
+  check ok
+  75 pass
+  0 fail
+  Ran 75 tests across 9 files. [890.00ms]
+  Test Files  1 passed (1)
+  Tests  5 passed (5)
+  all checks passed!
+
+T2 commit: 73c175924ac4da8beaffe8cc9b0e35b58b94525f
+T2: nix develop -c just verify-format => exit 0
+  Captured log: /tmp/construct-p1-t2-format.log
+  Log SHA-256: 0695c4afa8213cd36a32bd69264241b7bfea6827e68991f7c54eddac4e4cfc95
+  Test Files  2 passed (2)
+  Tests  12 passed (12)
+  Chromium 158.0.8127.88
+  Test Files  1 passed (1)
+  Tests  5 passed (5)
+T2: nix develop -c just verify => exit 0
+  Captured log: /tmp/construct-p1-t2-verify.log
+  Log SHA-256: d7193485f0d341226588f66b398af41cb66317e9685e021843ef5bd888020b35
+  check ok
+  75 pass
+  0 fail
+  Ran 75 tests across 9 files. [587.00ms]
+  Test Files  2 passed (2)
+  Tests  12 passed (12)
+  Chromium 158.0.8127.88
+  Test Files  1 passed (1)
+  Tests  5 passed (5)
+  all checks passed!
+
+T3 commit: 17c82030303af1d5536b69f532b7a2c553888de6
+T3: nix develop -c just verify-format => exit 0
+  Captured log: /tmp/construct-p1-t3-format.log
+  Log SHA-256: 27f1809ff0696ed858b13e1bd65915f7b99c11b731f90943903b8bb0a6d02664
+  Test Files  2 passed (2)
+  Tests  12 passed (12)
+  Chromium 158.0.8127.88
+  Test Files  2 passed (2)
+  Tests  14 passed (14)
+  Native Manager / composeStory parity, capture prelude and timer lifecycle, awaited document release: verified.
+T3: nix develop -c just verify => exit 0
+  Captured log: /tmp/construct-p1-t3-verify.log
+  Log SHA-256: 2b64ca1ad116ed38ac9381421bfc8acb1472b8adecf9d81077be3ab8d8a4f6b4
+  check ok
+  75 pass
+  0 fail
+  Ran 75 tests across 9 files. [583.00ms]
+  Test Files  2 passed (2)
+  Tests  12 passed (12)
+  Chromium 158.0.8127.88
+  Test Files  2 passed (2)
+  Tests  14 passed (14)
+  Native Manager / composeStory parity, capture prelude and timer lifecycle, awaited document release: verified.
+  all checks passed!
+
+T5 commit: 2455a8954fa4f2a89647a2328299aa293ad28286
+T5: nix develop -c just verify-format => exit 0
+  Captured log: /tmp/construct-p1-t5-format.log
+  Log SHA-256: 17fe0f08d74d5af9a2b2bc574afde5bc21407f98d41a389241ab71b75e701528
+  Test Files  3 passed (3)
+  Tests  14 passed (14)
+  Chromium 158.0.8127.88
+  Test Files  2 passed (2)
+  Tests  15 passed (15)
+  Native Manager / composeStory parity, capture prelude and timer lifecycle, awaited document release: verified.
+T5: nix develop -c just verify => exit 0
+  Captured log: /tmp/construct-p1-t5-verify.log
+  Log SHA-256: d147b316c85ad1710f9bc50338e12ddd93f8fb622f9cc6f06f050e2faa73e4fe
+  check ok
+  75 pass
+  0 fail
+  Ran 75 tests across 9 files. [590.00ms]
+  Test Files  3 passed (3)
+  Tests  14 passed (14)
+  Chromium 158.0.8127.88
+  Test Files  2 passed (2)
+  Tests  15 passed (15)
+  Native Manager / composeStory parity, capture prelude and timer lifecycle, awaited document release: verified.
+  all checks passed!
+
+T4 commit: 197d1c48c5fcede262ffe1a667a103a87ad069cb
+T4: nix develop -c just verify-format => exit 0
+  Captured log: /tmp/construct-p1-t4-format.log
+  Log SHA-256: eb1f01b357e2a476296fbbb183ed9ab5de786724983b19bee03cf2d31d1d37d4
+  Test Files  4 passed (4)
+  Tests  19 passed (19)
+  Chromium 158.0.8127.88
+  Test Files  2 passed (2)
+  Tests  15 passed (15)
+  Native Manager / composeStory parity, capture prelude and timer lifecycle, awaited document release: verified.
+  Compiled Canvas AST matches Vite values; literal Bar/Fixture name projection matches native and portable consumers (5 cases).
+T4: nix develop -c just verify => exit 0
+  Captured log: /tmp/construct-p1-t4-verify.log
+  Log SHA-256: 9eb392e52b6726c685df92a11ea5832c8d325c52aac333d0b4769749e0737c39
+  check ok
+  75 pass
+  0 fail
+  Ran 75 tests across 9 files. [589.00ms]
+  Test Files  4 passed (4)
+  Tests  19 passed (19)
+  Chromium 158.0.8127.88
+  Test Files  2 passed (2)
+  Tests  15 passed (15)
+  Native Manager / composeStory parity, capture prelude and timer lifecycle, awaited document release: verified.
+  Compiled Canvas AST matches Vite values; literal Bar/Fixture name projection matches native and portable consumers (5 cases).
+  all checks passed!
+
+T6 commit: ec926a1b613804a7d051a63fa353de1e3546a977
+T6: nix develop -c just verify-format => exit 0
+  Captured log: /tmp/construct-p1-t6-format.log
+  Log SHA-256: 276c3d11b6d7f25f005d01f3b747db1758e3f79e8bbee8a80c30746f4e8a36f2
+  Test Files  5 passed (5)
+  Tests  24 passed (24)
+  Construct authoring graph: layered examples, verified Fixtures and Connector-only Scenes pass.
+  Chromium 158.0.8127.88
+  Test Files  2 passed (2)
+  Tests  15 passed (15)
+  Native Manager / composeStory parity, capture prelude and timer lifecycle, awaited document release: verified.
+  Compiled Canvas AST matches Vite values; literal Bar/Fixture name projection matches native and portable consumers (5 cases).
+T6: nix develop -c just verify => exit 0
+  Captured log: /tmp/construct-p1-t6-verify.log
+  Log SHA-256: 426e2bf0951fa64979df7834eaabff80e3b5152b0da6679e232f9626593004d1
+  check ok
+  75 pass
+  0 fail
+  Ran 75 tests across 9 files. [584.00ms]
+  Test Files  5 passed (5)
+  Tests  24 passed (24)
+  Construct authoring graph: layered examples, verified Fixtures and Connector-only Scenes pass.
+  Chromium 158.0.8127.88
+  Test Files  2 passed (2)
+  Tests  15 passed (15)
+  Native Manager / composeStory parity, capture prelude and timer lifecycle, awaited document release: verified.
+  Compiled Canvas AST matches Vite values; literal Bar/Fixture name projection matches native and portable consumers (5 cases).
+  all checks passed!
+
+T7 (implementation, before adding this receipt)
+T7: nix develop -c just verify-format => exit 0
+  Captured log: /tmp/construct-p1-t7-format.log
+  Log SHA-256: aa1d9ee20479b55914341ebb6fd40d157f4d1c6f515db1a192f1763b10849e20
+  Test Files  6 passed (6)
+  Tests  26 passed (26)
+  Construct authoring graph: layered examples, verified Fixtures and Connector-only Scenes pass.
+  Chromium 158.0.8127.88
+  tests/__screenshots__/bridge.browser.case.ts/p1-async-chromium-linux.png: OK
+  tests/__screenshots__/bridge.browser.case.ts/p1-overview-chromium-linux.png: OK
+  Test Files  2 passed (2)
+  Tests  17 passed (17)
+  tests/__screenshots__/bridge.browser.case.ts/p1-async-chromium-linux.png: OK
+  tests/__screenshots__/bridge.browser.case.ts/p1-overview-chromium-linux.png: OK
+  Strict browser reference run 2 of 3
+  Test Files  1 passed | 1 skipped (2)
+  Tests  2 passed | 15 skipped (17)
+  tests/__screenshots__/bridge.browser.case.ts/p1-async-chromium-linux.png: OK
+  tests/__screenshots__/bridge.browser.case.ts/p1-overview-chromium-linux.png: OK
+  Strict browser reference run 3 of 3
+  Test Files  1 passed | 1 skipped (2)
+  Tests  2 passed | 15 skipped (17)
+  tests/__screenshots__/bridge.browser.case.ts/p1-async-chromium-linux.png: OK
+  tests/__screenshots__/bridge.browser.case.ts/p1-overview-chromium-linux.png: OK
+  Native Manager / composeStory parity, capture prelude and timer lifecycle, awaited document release: verified.
+  Compiled Canvas AST matches Vite values; annotations and DOM match both consumers (7 cases, pure/async/full Scene).
+  Knowledge link gate: 50 links verified (local and official HTTP references).
+T7: nix develop -c just verify => exit 0
+  Captured log: /tmp/construct-p1-t7-pre-receipt-verify.log
+  Log SHA-256: c427cbac69695d9ba5ad0b1f3ac2a9efc01410b6891ed7218be4819a04d7de05
+  check ok
+  75 pass
+  0 fail
+  Ran 75 tests across 9 files. [558.00ms]
+  Test Files  6 passed (6)
+  Tests  26 passed (26)
+  Construct authoring graph: layered examples, verified Fixtures and Connector-only Scenes pass.
+  Chromium 158.0.8127.88
+  tests/__screenshots__/bridge.browser.case.ts/p1-async-chromium-linux.png: OK
+  tests/__screenshots__/bridge.browser.case.ts/p1-overview-chromium-linux.png: OK
+  Test Files  2 passed (2)
+  Tests  17 passed (17)
+  tests/__screenshots__/bridge.browser.case.ts/p1-async-chromium-linux.png: OK
+  tests/__screenshots__/bridge.browser.case.ts/p1-overview-chromium-linux.png: OK
+  Strict browser reference run 2 of 3
+  Test Files  1 passed | 1 skipped (2)
+  Tests  2 passed | 15 skipped (17)
+  tests/__screenshots__/bridge.browser.case.ts/p1-async-chromium-linux.png: OK
+  tests/__screenshots__/bridge.browser.case.ts/p1-overview-chromium-linux.png: OK
+  Strict browser reference run 3 of 3
+  Test Files  1 passed | 1 skipped (2)
+  Tests  2 passed | 15 skipped (17)
+  tests/__screenshots__/bridge.browser.case.ts/p1-async-chromium-linux.png: OK
+  tests/__screenshots__/bridge.browser.case.ts/p1-overview-chromium-linux.png: OK
+  Native Manager / composeStory parity, capture prelude and timer lifecycle, awaited document release: verified.
+  Compiled Canvas AST matches Vite values; annotations and DOM match both consumers (7 cases, pure/async/full Scene).
+  Knowledge link gate: 50 links verified (local and official HTTP references).
+  all checks passed!
+
+P1 spec check: nix develop -c vasco spec check --require-specs => exit 0
+  errors 0; warnings 1 (expected parent/child overlapping areas)
+  Log SHA-256: 4a6eb9efcf4d331b47c846fd318e85a6396124d5c6087aa0825bef183a65eb74
+
+Pinned environment
+  Host: Hawk, x86_64-linux; Nix sandbox = true
+  Nixpkgs: 02c2b5b48355961ddce5bb2b7d5dd1a56449ed65
+  Bun: 1.3.13; Node: v24.22.3; Nix: 2.34.8
+  Vasco: 1.0.0, API 3, revision 134d21f
+  Effect and @effect/atom-react: 4.2.1
+  React and React DOM: 19.3.1
+  Storybook and @storybook/react-vite: 11.0.4 (CSF 4)
+  Vite: 8.4.2; Vitest: 5.1.2; Playwright: 1.65.2; TypeScript: 5.9.3
+  Chromium: 158.0.8127.88; DPR 1; en-GB; UTC; bundled Roboto
+  flake.lock SHA-256: 9afb652ab5c549a5276095da8240110def5ec2fccbc057f929ad09c8c57bd172
+  packages/bun.lock SHA-256: 0d4865d21eb959058a8f6bc45ef858e2623a079a77bc28c358565c55b5604cd2
+  Unchanged shared/protocol.ts v1 SHA-256: f4be9ccb50d14f2d8f99af54ddf98ae95348734cf4a2259939adffdcf0ebd731
+
+T5 device provenance: read-only addon commit 48d1887d, 14 devices / 84 geometries
+  Canonical source JSON SHA-256: c4329ac0ce7150947eccb30983fa42991ba30f5c6a22e9bc4c0804238a661c41
+  Verified by tests/device.node.case.ts; Host-facing helper and renderer use the same catalogue.
+
+T7 offline package evidence (ordinary derivation, sandbox enabled)
+  Frozen format dependency outputHash: sha256-qVaH7yJ6aG2TclMSAaipnLflKynnCda2uMgRAg8NIf0=
+  nix develop -c nix build .#default --no-link --print-out-paths => exit 0
+  Built derivation: /nix/store/vcmhyh086xcdqc6id5kplw1cn5s5pm4p-construct-0.1.0.drv
+  Output: /nix/store/vg5nv0nrclr63ipa5224hkw1063sbkx2-construct-0.1.0
+  Sandbox log SHA-256: 90cea0ffb7b1ad7e0b93e401c17b4d2f7dbcaaf75645a7d6c2599fe1d8f0772c
+  Installed compiled indexer execution => exit 0; source references returned
+  nix develop -c nix flake check (via just verify) => exit 0
+  Install/compatibility check: construct and construct-author skills, knowledge, lock, source packages,
+  renderer/Storybook assets, executable indexer and legacy wrapper/state tests passed.
+
+T7 strict references: initial explicit recording created only missing references for inspection.
+  Images were visually inspected. No update flag in verification.
+  Full browser run and two fresh runs matched the references, zero differing pixels.
+  SHA-256 checks before/after runs remained identical (see snapshot-hashes.txt).
+
+Captured native/portable and static AST traces are retained as JSON (whitespace normalized).
+See trace-hashes.txt. The final gate is repeated after staging the receipts,
+before committing T7; the closure itself is out of scope.

@@ -1,11 +1,13 @@
 # Two layers, like Cowboy's Bun + Vite builder: a fixed-output derivation
-# holds only installed dependency bytes (keyed by bun.lock; refresh depsHash
-# when the lockfile changes: set lib.fakeHash, build, copy "got"), and the
-# ordinary derivation compiles the service/CLI and builds the Host offline.
+# holds only installed dependency bytes (keyed by bun.lock; refresh the
+# corresponding outputHash when a lockfile changes: set lib.fakeHash,
+# build, copy "got"). The ordinary derivation builds everything offline.
+# Keep the independent P1 workspace lock separate from legacy review deps.
 {
   lib,
   stdenvNoCC,
   bun,
+  nodejs_24,
   cacert,
   makeWrapper,
   src,
@@ -51,11 +53,48 @@ let
     outputHashAlgo = "sha256";
     outputHash = "sha256-96idViHdTo5YrZmUNZF15wIM0OC3Gsrz9Nplp6K+jTs=";
   };
+  formatDeps = stdenvNoCC.mkDerivation {
+    pname = "${pname}-format-deps";
+    inherit version;
+    src = lib.fileset.toSource {
+      root = ../.;
+      fileset = lib.fileset.unions [
+        ../packages/package.json
+        ../packages/bun.lock
+        ../packages/construct-core/package.json
+        ../packages/construct-react/package.json
+        ../packages/device-catalogue/package.json
+      ];
+    };
+    nativeBuildInputs = [ bun ];
+    dontConfigure = true;
+    buildPhase = ''
+      export HOME=$TMPDIR
+      export BUN_INSTALL_CACHE_DIR=$TMPDIR/bun-cache
+      export SSL_CERT_FILE=${cacert}/etc/ssl/certs/ca-bundle.crt
+      cd packages
+      bun install --frozen-lockfile --ignore-scripts --backend=copyfile --no-progress --registry=https://registry.npmjs.org
+      mkdir -p "$out"
+      cp -R node_modules "$out/node_modules"
+      # Bun's isolated workspace layout links these to the root store.
+      for package in construct-core construct-react device-catalogue; do
+        if [ -d "$package/node_modules" ]; then
+          mkdir -p "$out/$package"
+          cp -R "$package/node_modules" "$out/$package/node_modules"
+        fi
+      done
+    '';
+    dontInstall = true;
+    dontFixup = true;
+    outputHashMode = "recursive";
+    outputHashAlgo = "sha256";
+    outputHash = "sha256-qVaH7yJ6aG2TclMSAaipnLflKynnCda2uMgRAg8NIf0=";
+  };
 in
 stdenvNoCC.mkDerivation {
   inherit pname version;
   src = source;
-  nativeBuildInputs = [ bun makeWrapper ];
+  nativeBuildInputs = [ bun makeWrapper nodejs_24 ];
   dontConfigure = true;
   buildPhase = ''
     export HOME=$TMPDIR
@@ -67,6 +106,28 @@ stdenvNoCC.mkDerivation {
     export PATH=$TMPDIR/bin:$PATH
     bun node_modules/vite/bin/vite.js build --config host/vite.config.ts
     bun build --compile --no-compile-autoload-bunfig --no-compile-autoload-dotenv --no-compile-autoload-tsconfig --no-compile-autoload-package-json --target=bun-linux-x64 cli/main.ts --outfile dist/construct
+
+    (
+      cd packages
+      export PATH=${nodejs_24}/bin:$PATH
+      export CI=1 STORYBOOK_DISABLE_TELEMETRY=1 STORYBOOK_DISABLE_UPDATE_CHECK=1
+      cp -R ${formatDeps}/node_modules node_modules
+      chmod -R u+w node_modules
+      for package in construct-core construct-react device-catalogue; do
+        if [ -d "${formatDeps}/$package/node_modules" ]; then
+          cp -R "${formatDeps}/$package/node_modules" "$package/node_modules"
+          chmod -R u+w "$package/node_modules"
+        fi
+      done
+      # Unlike the legacy direct Bun invocations, the workspace scripts use
+      # npm-style CLI bins. Resolve their env shebangs inside the sandbox.
+      patchShebangs --build node_modules
+      # No installs or downloads in the ordinary sandboxed build.
+      bun run typecheck
+      bun run build:index
+      bun run build:renderer
+      bun run build:storybook
+    )
   '';
   installPhase = ''
     mkdir -p $out/bin $out/share/construct
@@ -77,6 +138,16 @@ stdenvNoCC.mkDerivation {
     cp -R host/dist $out/share/construct/host
     cp schema/review.schema.json $out/share/construct/review.schema.json
     cp -R skills $out/share/construct/skills
+    cp -R knowledge $out/share/construct/knowledge
+
+    format="$out/share/construct/packages"
+    mkdir -p "$format"
+    cp packages/{README.md,package.json,bun.lock,tsconfig.json,biome.authoring.json,vite.config.ts} "$format/"
+    for package in construct-core construct-react device-catalogue; do
+      mkdir -p "$format/$package"
+      cp -R "packages/$package/package.json" "packages/$package/src" "$format/$package/"
+    done
+    cp -R packages/conformance packages/scripts packages/dist "$format/"
   '';
   # The CLI runs inside arbitrary repositories: never autoload their
   # bunfig.toml / .env / tsconfig / package.json (flags above).
@@ -84,7 +155,7 @@ stdenvNoCC.mkDerivation {
   # patching would corrupt it.
   dontStrip = true;
   dontPatchELF = true;
-  passthru = { inherit deps; };
+  passthru = { inherit deps formatDeps; };
   meta = {
     description = "Construct: device review Host, feedback service, and agent CLI";
     homepage = "https://github.com/dravengarden/construct";

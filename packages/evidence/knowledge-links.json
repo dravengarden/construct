@@ -1,0 +1,272 @@
+[
+  {
+    "target": "../../knowledge/csf4/README.md",
+    "sources": ["skills/construct-author/SKILL.md"],
+    "status": "local"
+  },
+  {
+    "target": "../../knowledge/effect/README.md",
+    "sources": ["skills/construct-author/SKILL.md"],
+    "status": "local"
+  },
+  {
+    "target": "../../knowledge/practice/README.md",
+    "sources": ["skills/construct-author/SKILL.md"],
+    "status": "local"
+  },
+  {
+    "target": "../../packages/biome.authoring.json",
+    "sources": ["knowledge/practice/README.md"],
+    "status": "local"
+  },
+  {
+    "target": "../../packages/conformance/.storybook/preview.tsx",
+    "sources": ["knowledge/csf4/README.md"],
+    "status": "local"
+  },
+  {
+    "target": "../../packages/conformance/example/app-runtime.ts",
+    "sources": ["knowledge/practice/README.md"],
+    "status": "local"
+  },
+  {
+    "target": "../../packages/conformance/example/overview.canvas.ts",
+    "sources": ["knowledge/practice/README.md"],
+    "status": "local"
+  },
+  {
+    "target": "../../packages/conformance/example/plain.stories.tsx",
+    "sources": ["knowledge/practice/README.md"],
+    "status": "local"
+  },
+  {
+    "target": "../../packages/conformance/example/task.connector.tsx",
+    "sources": ["knowledge/practice/README.md"],
+    "status": "local"
+  },
+  {
+    "target": "../../packages/conformance/example/task.domain.ts",
+    "sources": ["knowledge/practice/README.md"],
+    "status": "local"
+  },
+  {
+    "target": "../../packages/conformance/example/task.fixtures.ts",
+    "sources": ["knowledge/practice/README.md"],
+    "status": "local"
+  },
+  {
+    "target": "../../packages/conformance/example/task.model.ts",
+    "sources": ["knowledge/practice/README.md"],
+    "status": "local"
+  },
+  {
+    "target": "../../packages/conformance/example/task.service.ts",
+    "sources": ["knowledge/practice/README.md"],
+    "status": "local"
+  },
+  {
+    "target": "../../packages/conformance/example/task.stories.tsx",
+    "sources": ["knowledge/csf4/README.md"],
+    "status": "local"
+  },
+  {
+    "target": "../../packages/conformance/example/task.stories.tsx",
+    "sources": ["knowledge/practice/README.md"],
+    "status": "local"
+  },
+  {
+    "target": "../../packages/conformance/example/task.view.tsx",
+    "sources": ["knowledge/practice/README.md"],
+    "status": "local"
+  },
+  {
+    "target": "../../packages/conformance/native-prelude.ts",
+    "sources": ["knowledge/practice/README.md"],
+    "status": "local"
+  },
+  {
+    "target": "../../packages/construct-core/src/annotations.ts",
+    "sources": ["knowledge/csf4/README.md"],
+    "status": "local"
+  },
+  {
+    "target": "../../packages/construct-core/src/authoring.ts",
+    "sources": ["knowledge/practice/README.md"],
+    "status": "local"
+  },
+  {
+    "target": "../../packages/construct-core/src/fixture.ts",
+    "sources": ["knowledge/effect/README.md"],
+    "status": "local"
+  },
+  {
+    "target": "../../packages/construct-core/src/runtime.ts",
+    "sources": ["knowledge/effect/README.md"],
+    "status": "local"
+  },
+  {
+    "target": "../../packages/construct-core/src/work.ts",
+    "sources": ["knowledge/effect/README.md"],
+    "status": "local"
+  },
+  {
+    "target": "../../packages/construct-react/src/session.ts",
+    "sources": ["knowledge/csf4/README.md"],
+    "status": "local"
+  },
+  {
+    "target": "../../packages/device-catalogue/src/index.ts",
+    "sources": ["knowledge/practice/README.md"],
+    "status": "local"
+  },
+  {
+    "target": "../packages/package.json",
+    "sources": ["knowledge/README.md"],
+    "status": "local"
+  },
+  {
+    "target": "../practice/README.md",
+    "sources": ["knowledge/effect/README.md"],
+    "status": "local"
+  },
+  {
+    "target": "../skills/construct-author/SKILL.md",
+    "sources": ["knowledge/README.md"],
+    "status": "local"
+  },
+  {
+    "target": "csf4/README.md",
+    "sources": ["knowledge/README.md"],
+    "status": "local"
+  },
+  {
+    "target": "effect/README.md",
+    "sources": ["knowledge/README.md"],
+    "status": "local"
+  },
+  {
+    "target": "https://effect.website/docs/v4/api/atom-react/Hooks",
+    "sources": ["knowledge/effect/README.md"],
+    "status": 200,
+    "finalUrl": "https://effect.website/docs/v4/api/atom-react/Hooks"
+  },
+  {
+    "target": "https://effect.website/docs/v4/api/atom-react/RegistryContext",
+    "sources": ["knowledge/effect/README.md"],
+    "status": 200,
+    "finalUrl": "https://effect.website/docs/v4/api/atom-react/RegistryContext"
+  },
+  {
+    "target": "https://effect.website/docs/v4/api/effect/Arbitrary",
+    "sources": ["knowledge/effect/README.md"],
+    "status": 200,
+    "finalUrl": "https://effect.website/docs/v4/api/effect/Arbitrary"
+  },
+  {
+    "target": "https://effect.website/docs/v4/api/effect/Context",
+    "sources": ["knowledge/effect/README.md"],
+    "status": 200,
+    "finalUrl": "https://effect.website/docs/v4/api/effect/Context"
+  },
+  {
+    "target": "https://effect.website/docs/v4/api/effect/Effect",
+    "sources": ["knowledge/effect/README.md"],
+    "status": 200,
+    "finalUrl": "https://effect.website/docs/v4/api/effect/Effect"
+  },
+  {
+    "target": "https://effect.website/docs/v4/api/effect/Layer",
+    "sources": ["knowledge/effect/README.md"],
+    "status": 200,
+    "finalUrl": "https://effect.website/docs/v4/api/effect/Layer"
+  },
+  {
+    "target": "https://effect.website/docs/v4/api/effect/reactivity/Atom",
+    "sources": ["knowledge/effect/README.md"],
+    "status": 200,
+    "finalUrl": "https://effect.website/docs/v4/api/effect/reactivity/Atom"
+  },
+  {
+    "target": "https://effect.website/docs/v4/api/effect/reactivity/AtomRegistry",
+    "sources": ["knowledge/effect/README.md"],
+    "status": 200,
+    "finalUrl": "https://effect.website/docs/v4/api/effect/reactivity/AtomRegistry"
+  },
+  {
+    "target": "https://effect.website/docs/v4/api/effect/Schema",
+    "sources": ["knowledge/effect/README.md"],
+    "status": 200,
+    "finalUrl": "https://effect.website/docs/v4/api/effect/Schema"
+  },
+  {
+    "target": "https://effect.website/docs/v4/api/effect/Scope",
+    "sources": ["knowledge/effect/README.md"],
+    "status": 200,
+    "finalUrl": "https://effect.website/docs/v4/api/effect/Scope"
+  },
+  {
+    "target": "https://effect.website/docs/v4/getting-started",
+    "sources": ["knowledge/effect/README.md"],
+    "status": 200,
+    "finalUrl": "https://effect.website/docs/v4/getting-started"
+  },
+  {
+    "target": "https://github.com/Effect-TS/effect/blob/main/MIGRATION.md",
+    "sources": ["knowledge/effect/README.md"],
+    "status": 200,
+    "finalUrl": "https://github.com/Effect-TS/effect/blob/main/MIGRATION.md"
+  },
+  {
+    "target": "https://storybook.js.org/docs/addons/addon-migration-guide",
+    "sources": ["knowledge/csf4/README.md"],
+    "status": 200,
+    "finalUrl": "https://storybook.js.org/docs/addons/addon-migration-guide"
+  },
+  {
+    "target": "https://storybook.js.org/docs/ai/skills/write-stories",
+    "sources": ["knowledge/csf4/README.md", "skills/construct-author/SKILL.md"],
+    "status": 200,
+    "finalUrl": "https://storybook.js.org/docs/ai/skills/write-stories"
+  },
+  {
+    "target": "https://storybook.js.org/docs/api/portable-stories/portable-stories-vitest",
+    "sources": ["knowledge/csf4/README.md"],
+    "status": 200,
+    "finalUrl": "https://storybook.js.org/docs/api/portable-stories/portable-stories-vitest"
+  },
+  {
+    "target": "https://storybook.js.org/docs/writing-stories/csf/api",
+    "sources": ["knowledge/csf4/README.md"],
+    "status": 200,
+    "finalUrl": "https://storybook.js.org/docs/writing-stories/csf/api"
+  },
+  {
+    "target": "https://storybook.js.org/docs/writing-stories/csf/upgrade",
+    "sources": ["knowledge/csf4/README.md"],
+    "status": 200,
+    "finalUrl": "https://storybook.js.org/docs/writing-stories/csf/upgrade"
+  },
+  {
+    "target": "https://storybook.js.org/docs/writing-tests/integrations/vitest-addon",
+    "sources": ["knowledge/csf4/README.md"],
+    "status": 200,
+    "finalUrl": "https://storybook.js.org/docs/writing-tests/integrations/vitest-addon"
+  },
+  {
+    "target": "https://storybook.js.org/docs/writing-tests/visual-testing",
+    "sources": ["knowledge/csf4/README.md"],
+    "status": 200,
+    "finalUrl": "https://storybook.js.org/docs/writing-tests/visual-testing"
+  },
+  {
+    "target": "https://vitest.dev/guide/browser/visual-regression-testing",
+    "sources": ["knowledge/csf4/README.md"],
+    "status": 200,
+    "finalUrl": "https://vitest.dev/guide/browser/visual-regression-testing"
+  },
+  {
+    "target": "practice/README.md",
+    "sources": ["knowledge/README.md"],
+    "status": "local"
+  }
+]
