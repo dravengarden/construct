@@ -5,6 +5,7 @@ import path from 'node:path';
 import { LIMITS } from '../shared/limits';
 import { BarJobs } from './bars';
 import type { DevFetcher } from './canvas-index';
+import { CanvasPreviewCache } from './canvas-previews';
 import { CanvasRegistry } from './canvas-registry';
 import type { RouteReader } from './canvas-routes';
 import { CanvasVerifier, type JobRunner, runCdpVerification } from './canvas-verifier';
@@ -79,6 +80,11 @@ export function serve(opts: ServeOptions): { stop(): void } {
     opts.hostOrigin,
     opts.hostDir,
     opts.canvasRunner ?? (opts.cdpUrl ? (job) => runCdpVerification(opts.cdpUrl!, job) : null),
+  );
+  const canvasPreviews = new CanvasPreviewCache(
+    path.join(opts.stateDir, 'canvas-previews.sqlite'),
+    canvases,
+    canvasVerifier,
   );
   let canvasBusy = false;
   const canvasPoll = setInterval(async () => {
@@ -261,6 +267,7 @@ export function serve(opts: ServeOptions): { stop(): void } {
       registry,
       canvases,
       canvasJobs: canvasVerifier.jobs,
+      canvasPreviews,
       snapshots,
       hostDir: opts.hostDir,
       hostOrigin: opts.hostOrigin,
@@ -291,7 +298,7 @@ export function serve(opts: ServeOptions): { stop(): void } {
       clearInterval(poll);
       clearInterval(sbPoll);
       clearInterval(canvasPoll);
-      void canvases.close();
+      void canvasPreviews.close().finally(() => canvases.close());
       server.stop(true);
       sock.close();
       store.close();

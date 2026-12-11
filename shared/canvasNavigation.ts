@@ -1,4 +1,11 @@
 import { z } from 'zod';
+import {
+  httpsOriginSchema,
+  localTestOriginSchema,
+  type PublicCanvas,
+  publicCanvasSchema,
+} from '../packages/construct-core/src/registry-contract';
+import { wireGeneration, wireKey } from '../packages/construct-core/src/wire';
 import { type DeviceId, isDeviceId, SHELLS } from '../packages/device-catalogue/src/index';
 
 export const canvasIdSchema = z.string().regex(/^canvas:[a-f0-9]{64}$/);
@@ -11,6 +18,39 @@ export const canvasNavigateSchema = z.strictObject({
   shell: z.enum(SHELLS).optional(),
 });
 export type CanvasNavigateTarget = z.infer<typeof canvasNavigateSchema>;
+export const canvasDocumentPolicySchema = z
+  .strictObject({
+    canvasId: canvasIdSchema,
+    sessionId: wireKey.nullable(),
+    origin: z.union([httpsOriginSchema, localTestOriginSchema]).nullable(),
+  })
+  .refine((v) => (v.origin === null) === (v.sessionId === null));
+export type CanvasDocumentPolicy = z.infer<typeof canvasDocumentPolicySchema>;
+export function canvasDocumentPolicy(canvas: PublicCanvas, hostOrigin: string): CanvasDocumentPolicy {
+  const live = canvas.status === 'live' && canvas.origin && canvas.origin !== hostOrigin && canvas.sessionId;
+  return canvasDocumentPolicySchema.parse({
+    canvasId: canvas.id,
+    origin: live ? canvas.origin : null,
+    sessionId: live ? canvas.sessionId : null,
+  });
+}
+export const canvasSummarySchema = publicCanvasSchema
+  .pick({
+    id: true,
+    path: true,
+    title: true,
+    worktreeId: true,
+    status: true,
+    sessionId: true,
+    indexRevision: true,
+    writeReady: true,
+  })
+  .extend({
+    id: canvasIdSchema,
+    indexRevision: wireGeneration,
+    memberCount: z.number().int().nonnegative(),
+  });
+export type CanvasSummary = z.infer<typeof canvasSummarySchema>;
 const list = z.strictObject({ op: z.literal('canvas-list') });
 const show = z.strictObject({ op: z.literal('canvas-show'), id: canvasIdSchema });
 const open = canvasNavigateSchema

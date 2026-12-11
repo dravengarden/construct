@@ -1,3 +1,12 @@
+import { z } from 'zod';
+import { type PreviewRequest, previewResultSchema } from '../../packages/construct-core/src/preview-contract';
+import {
+  httpsOriginSchema,
+  localTestOriginSchema,
+  publicCanvasSchema,
+} from '../../packages/construct-core/src/registry-contract';
+import { wireGeneration, wireKey } from '../../packages/construct-core/src/wire';
+import { canvasIdSchema, canvasSummarySchema } from '../../shared/canvasNavigation';
 import type { ReviewDetail, ReviewSummary, ServerEvent } from '../../shared/types';
 import { record } from './telemetry';
 
@@ -10,6 +19,7 @@ const routeOf = (path: string) =>
   path
     .split('?')[0]!
     .replace(/^\/api\/reviews\/[^/]+/, '/api/reviews/:id')
+    .replace(/^\/api\/canvases\/[^/]+/, '/api/canvases/:id')
     .replace(/^\/api\/bars\/.+/, '/api/bars/*');
 
 async function call<T>(path: string, init: RequestInit = {}): Promise<T> {
@@ -41,6 +51,32 @@ async function call<T>(path: string, init: RequestInit = {}): Promise<T> {
 }
 
 export const api = {
+  canvases: () =>
+    call<{ canvases: unknown }>('/api/canvases').then((r) => z.array(canvasSummarySchema).parse(r.canvases)),
+  canvas: (id: string) =>
+    call<{ canvas: unknown }>(`/api/canvases/${encodeURIComponent(id)}`).then((r) =>
+      publicCanvasSchema.parse(r.canvas),
+    ),
+  layoutCapability: (id: string, signal?: AbortSignal) =>
+    call<unknown>(`/api/canvases/${encodeURIComponent(id)}/layout-capability`, { method: 'POST', signal }).then(
+      (result) =>
+        z
+          .strictObject({
+            canvasId: canvasIdSchema,
+            sessionId: wireKey,
+            writeFence: wireGeneration,
+            origin: z.union([httpsOriginSchema, localTestOriginSchema]),
+            capability: z.string().max(4096),
+            expiresInMs: z.number().int().positive().max(5000),
+          })
+          .parse(result),
+    ),
+  preview: (id: string, request: PreviewRequest, signal: AbortSignal) =>
+    call<unknown>(`/api/canvases/${encodeURIComponent(id)}/preview`, {
+      method: 'POST',
+      body: JSON.stringify(request),
+      signal,
+    }).then((result) => previewResultSchema.parse(result)),
   bar: (review: string, build: string, story: string, signal: AbortSignal) =>
     call<{ state: string; bar?: unknown }>(`/api/bars/${[review, build, story].map(encodeURIComponent).join('/')}`, {
       signal,

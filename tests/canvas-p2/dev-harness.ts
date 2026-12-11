@@ -8,6 +8,7 @@ import { WorktreeMutationLock } from '../../cli/canvas/lock';
 import { Worktree } from '../../cli/canvas/worktree';
 import { agentRequest } from '../../cli/main';
 import type { DevLease, RouteClaim, RouteRetire } from '../../packages/construct-core/src/registry-contract';
+import { CanvasPreviewCache } from '../../service/canvas-previews';
 import { CanvasRegistry } from '../../service/canvas-registry';
 import { ConditionalRouteFake } from '../../service/canvas-routes';
 import { CanvasVerifier, type JobRunner } from '../../service/canvas-verifier';
@@ -125,7 +126,7 @@ export async function devHarness(options?: { browserHost?: boolean; runner?: Job
   });
   let hostFetch: ReturnType<typeof createFetchHandler>;
   const hostServer = options?.browserHost
-    ? Bun.serve({ hostname: '127.0.0.1', port: 0, fetch: (req) => hostFetch(req) })
+    ? Bun.serve({ hostname: '127.0.0.1', port: 0, idleTimeout: 0, fetch: (req) => hostFetch(req) })
     : undefined;
   const effectiveHostOrigin = hostServer ? `http://127.0.0.1:${hostServer.port}` : hostOrigin;
   const hostDir = hostServer ? path.resolve(import.meta.dir, '../../host/dist') : null;
@@ -136,6 +137,7 @@ export async function devHarness(options?: { browserHost?: boolean; runner?: Job
     emit: (e) => events.emit(e),
   });
   const verifier = new CanvasVerifier(registry, effectiveHostOrigin, hostDir, options?.runner ?? null);
+  const previews = new CanvasPreviewCache(path.join(scratch, 'previews.sqlite'), registry, verifier);
   const legacyStore = new ReviewStore(path.join(scratch, 'legacy.sqlite')),
     legacy = new ReviewRegistry(legacyStore, () => undefined);
   const sockPath = path.join(scratch, 'agent.sock');
@@ -153,6 +155,7 @@ export async function devHarness(options?: { browserHost?: boolean; runner?: Job
     canvases: registry,
     hostDir,
     canvasJobs: verifier.jobs,
+    canvasPreviews: previews,
     events,
     hostOrigin: effectiveHostOrigin,
     csrfToken: 'test-csrf',
@@ -250,6 +253,7 @@ export async function devHarness(options?: { browserHost?: boolean; runner?: Job
     hostFetch,
     hostOrigin: effectiveHostOrigin,
     verifier,
+    previews,
     tree(name = 'repo') {
       const t = realTree(scratch, name);
       trees.push(t);
@@ -284,6 +288,7 @@ export async function devHarness(options?: { browserHost?: boolean; runner?: Job
     async dispose() {
       for (const p of processes) await p.stop();
       await new Promise<void>((resolve) => socket.close(() => resolve()));
+      await previews.close();
       await registry.close();
       legacyStore.close();
       routeServer.stop(true);

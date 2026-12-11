@@ -2,7 +2,7 @@
 # Local P2 conformance only: no external route activation or device receipts.
 set -euo pipefail
 cd "$(dirname "$0")/.."
-node_modules/.bin/biome check --error-on-warnings --max-diagnostics=none packages tests/canvas-p2 cli/canvas shared/canvasPaths.ts shared/canvasSource.ts shared/canvasNavigation.ts shared/canvasCapabilities.ts service/canvas-routes.ts service/canvas-index.ts service/canvas-registry.ts service/canvas-verifier.ts host/src/canvas
+node_modules/.bin/biome check --error-on-warnings --max-diagnostics=none packages tests/canvas-p2 cli/canvas shared/canvasPaths.ts shared/canvasSource.ts shared/canvasNavigation.ts shared/canvasCapabilities.ts service/canvas-routes.ts service/canvas-index.ts service/canvas-registry.ts service/canvas-verifier.ts service/canvas-previews.ts host/src/canvas
 (
   cd packages
   bun install --frozen-lockfile --registry=https://registry.npmjs.org
@@ -22,3 +22,4 @@ just build-host
 bun tests/canvas-p2/run-verifier.ts
 bun tests/canvas-p2/run-variants.ts
 bun tests/canvas-p2/run-promotion.ts
+bun tests/canvas-p2/run-canvas.ts

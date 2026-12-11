@@ -3,14 +3,13 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
-import { runCli } from '../../cli/main';
 import { verifiedReceiptIdentity } from '../../packages/construct-core/src/canvas-bridge';
 import { verificationResultSchema } from '../../packages/construct-core/src/verification-job';
 import { chromium } from '../../packages/node_modules/playwright';
 import { chromiumArgs, chromiumPath } from '../../packages/scripts/chromium';
 import { admissionFor, type IssuedJob, type JobRunner, runCdpVerification } from '../../service/canvas-verifier';
 import { hashBytes } from '../../shared/canvasPaths';
-import { devHarness, realCanvas, untilFile } from './dev-harness';
+import { devHarness, ownerCli, realCanvas, untilFile } from './dev-harness';
 
 const browser = await chromium.launch({ executablePath: chromiumPath(), args: chromiumArgs, headless: true });
 let lastTrace: string[] = [];
@@ -209,27 +208,26 @@ try {
     await chrome.exited;
   }
 
-  const previousSocket = process.env.CONSTRUCT_SOCKET;
-  process.env.CONSTRUCT_SOCKET = f.sockPath;
-  try {
-    const lines: string[] = [];
-    const io = { cwd: tree.root, out: (text: string) => lines.push(text) };
-    assert.equal(await runCli(['check', 'example/single.canvas.ts', '--offline', '--json'], io), 0);
-    const offline = JSON.parse(lines.pop()!);
+  {
+    const offlineResult = await ownerCli(tree.root, f.sockPath, [
+      'check',
+      'example/single.canvas.ts',
+      '--offline',
+      '--json',
+    ]);
+    assert.equal(offlineResult.exit, 0, offlineResult.stdout + offlineResult.stderr);
+    const offline = JSON.parse(offlineResult.stdout);
     assert.equal(offline.runtime, 'not_run');
     assert.equal(offline.fullyValid, false);
     // Current scoped static checks and actual runtime receipt are both required.
-    const onlineExit = await runCli(['check', 'example/single.canvas.ts', '--json'], io);
-    const online = JSON.parse(lines.pop()!);
-    assert.equal(online.runtime, 'pass');
+    const onlineResult = await ownerCli(tree.root, f.sockPath, ['check', 'example/single.canvas.ts', '--json']);
+    const online = JSON.parse(onlineResult.stdout);
+    assert.equal(online.runtime, 'pass', JSON.stringify(online));
     assert.equal(online.fullyValid, true);
-    assert.equal(onlineExit, 0);
+    assert.equal(onlineResult.exit, 0);
     assert.equal(online.static.types, 'pass');
     assert.equal(online.static.authoring, 'pass');
     assert(online.members[0].check.receipt.completed === 'document-disposed');
-  } finally {
-    if (previousSocket === undefined) delete process.env.CONSTRUCT_SOCKET;
-    else process.env.CONSTRUCT_SOCKET = previousSocket;
   }
   console.log(
     'T3b verifier conformance: real parent/CSF, exact identities, one-use job, stale/wrong parent/invalid Fixture/nonsettling negatives, actual CDP and selective CLI receipts passed.',

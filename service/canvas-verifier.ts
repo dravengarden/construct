@@ -1,16 +1,19 @@
 import fs from 'node:fs';
+import { admissionFor, defaultBoot } from '../packages/construct-core/src/admission';
+
+export { admissionFor, defaultBoot } from '../packages/construct-core/src/admission';
+
 import path from 'node:path';
 import { type MemberCheck, verifiedReceiptIdentity } from '../packages/construct-core/src/canvas-bridge';
 import { type FrameAdmission, matchesAssignment, sameIdentity } from '../packages/construct-core/src/canvas-client';
-import { decodeFrameUrl, frameUrl } from '../packages/construct-core/src/frame-request';
-import { type BootEnvironment, canonicalJson, normalizeBoot } from '../packages/construct-core/src/identity';
-import type { IndexedMember, PublicCanvas } from '../packages/construct-core/src/registry-contract';
+import { type BootEnvironment, canonicalJson } from '../packages/construct-core/src/identity';
+import type { PreviewImage, PreviewRequest } from '../packages/construct-core/src/preview-contract';
 import {
+  previewVerificationResultSchema,
   type VerificationJob,
   verificationJobSchema,
   verificationResultSchema,
 } from '../packages/construct-core/src/verification-job';
-import { frameGeometry } from '../packages/device-catalogue/src/index';
 import type { CanvasRegistry } from './canvas-registry';
 import { Cdp } from './snapshots';
 
@@ -27,7 +30,8 @@ export class InternalCanvasJobs {
     readonly hostOrigin: string,
     readonly hostDir: string | null,
   ) {}
-  issue(admission: FrameAdmission, deadlineMs = 15000): IssuedJob {
+  issue(admission: FrameAdmission, deadlineMs = 15000, mode: VerificationJob['mode'] = 'check'): IssuedJob {
+    if (admission.origin === this.hostOrigin) throw new Error('Renderer must have a distinct admitted origin');
     for (const [id, job] of this.jobs) if (job.expiresAt <= performance.now()) this.jobs.delete(id);
     if (this.jobs.size >= 4) throw new Error('Internal renderer job limit reached');
     const jobId = crypto.randomUUID();
@@ -36,10 +40,14 @@ export class InternalCanvasJobs {
       jobId,
       documentId: crypto.randomUUID(),
       deadlineMs,
-      mode: 'check',
+      mode,
     });
     if (Buffer.byteLength(canonicalJson(config)) > 65536) throw new Error('Internal job exceeds bound');
-    this.jobs.set(jobId, { config, expiresAt: performance.now() + deadlineMs * 2 + 5000, consumed: false });
+    this.jobs.set(jobId, {
+      config,
+      expiresAt: performance.now() + deadlineMs * (mode === 'preview' ? 3 : 2) + 5000,
+      consumed: false,
+    });
     return { url: new URL(`${JOB_PATH}${jobId}`, this.hostOrigin).toString(), config };
   }
   consumed(jobId: string) {
@@ -83,7 +91,7 @@ export class InternalCanvasJobs {
   }
 }
 export async function runCdpVerification(cdpUrl: string, job: IssuedJob) {
-  const signal = AbortSignal.timeout(job.config.deadlineMs * 2 + 5000);
+  const signal = AbortSignal.timeout(job.config.deadlineMs * (job.config.mode === 'preview' ? 3 : 2) + 5000);
   const cdp = await Cdp.connect(cdpUrl, signal);
   let context: string | undefined;
   try {
@@ -108,14 +116,59 @@ export async function runCdpVerification(cdpUrl: string, job: IssuedJob) {
     await cdp.send('Emulation.setLocaleOverride', { locale: boot.locale }, session);
     // Fixed internal Host parent, never the renderer URL.
     await cdp.send('Page.navigate', { url: job.url }, session);
+    let image: PreviewImage | undefined;
     for (;;) {
       signal.throwIfAborted();
+      if (job.config.mode === 'preview' && !image) {
+        const frozen = (await cdp.send(
+          'Runtime.evaluate',
+          { expression: 'window.__constructJobFrozen ?? null', returnByValue: true },
+          session,
+        )) as { result?: { value?: { jobId: string; documentId: string; generation: number } } };
+        if (
+          frozen.result?.value?.jobId === job.config.jobId &&
+          frozen.result.value.documentId === job.config.documentId
+        ) {
+          try {
+            const shot = (await cdp.send(
+              'Page.captureScreenshot',
+              {
+                format: 'png',
+                captureBeyondViewport: false,
+                clip: {
+                  x: 0,
+                  y: 0,
+                  width: boot.viewport.width,
+                  height: boot.viewport.height,
+                  scale: Math.min(1, 512 / (Math.max(boot.viewport.width, boot.viewport.height) * boot.viewport.dpr)),
+                },
+              },
+              session,
+            )) as { data: string };
+            image = { mime: 'image/png', base64: shot.data };
+          } finally {
+            await cdp.send(
+              'Runtime.evaluate',
+              { expression: `window.__constructJobContinue = ${JSON.stringify(job.config.jobId)}` },
+              session,
+            );
+          }
+        }
+      }
       const result = (await cdp.send(
         'Runtime.evaluate',
         { expression: 'window.__constructJobResult ?? null', returnByValue: true },
         session,
       )) as { result?: { value?: unknown } };
-      if (result.result?.value) return result.result.value;
+      if (result.result?.value) {
+        const value = result.result.value;
+        return job.config.mode === 'preview' &&
+          image &&
+          typeof value === 'object' &&
+          Reflect.get(value, 'status') === 'pass'
+          ? { ...value, image }
+          : value;
+      }
       await Bun.sleep(50);
     }
   } finally {
@@ -126,51 +179,6 @@ export async function runCdpVerification(cdpUrl: string, job: IssuedJob) {
       ]);
     cdp.close();
   }
-}
-export function defaultBoot(member: IndexedMember): BootEnvironment {
-  return normalizeBoot({
-    device: member.device,
-    orientation: 'portrait',
-    shell: 'browser',
-    viewport: frameGeometry(member.device, 'portrait', 'browser', 1).viewport,
-    locale: 'en-GB',
-    timeZone: 'UTC',
-    theme: member.theme ?? 'light',
-    mode: 'capture',
-  });
-}
-export async function admissionFor(
-  canvas: Pick<PublicCanvas, 'status' | 'origin' | 'sessionId' | 'id'>,
-  member: IndexedMember,
-  boot = defaultBoot(member),
-  assignment = member.assignment,
-): Promise<FrameAdmission> {
-  if (canvas.status !== 'live' || !canvas.origin || !canvas.sessionId || member.status !== 'static-only')
-    throw new Error('Member has no live verified source');
-  const url = await frameUrl(
-    canvas.origin,
-    {
-      sessionId: canvas.sessionId,
-      canvasId: canvas.id,
-      memberId: member.id,
-      sourceRevision: member.sourceRevision,
-      graphId: member.graphId,
-      graphRevision: member.graphRevision,
-    },
-    boot,
-    assignment,
-  );
-  const decoded = await decodeFrameUrl(new URL(url));
-  if (!decoded) throw new Error('Invalid normalized frame admission');
-  return {
-    url,
-    origin: canvas.origin,
-    identity: decoded.identity,
-    boot: decoded.boot,
-    assignment,
-    story: member.story,
-    variant: member.variant,
-  };
 }
 function notPass(
   memberId: string,
@@ -192,26 +200,58 @@ export class CanvasVerifier {
     this.jobs = new InternalCanvasJobs(hostOrigin, hostDir);
   }
   async verify(id: string, memberId: string, boot?: BootEnvironment): Promise<MemberCheck> {
-    if (!this.runner) return notPass(memberId, 'unavailable', 'Headless renderer verifier unavailable');
-    if (this.running >= 3) return notPass(memberId, 'unavailable', 'Verifier capacity busy');
+    return (await this.execute(id, memberId, boot)).check;
+  }
+  capture(id: string, request: PreviewRequest) {
+    return this.execute(id, request.memberId, request.boot, request);
+  }
+  private async execute(
+    id: string,
+    memberId: string,
+    boot?: BootEnvironment,
+    preview?: PreviewRequest,
+  ): Promise<{ check: MemberCheck; image?: PreviewImage }> {
+    const failure = (
+      runtime: 'not_run' | 'unavailable' | 'fail',
+      message: string,
+      staticState: 'pass' | 'fail' = 'pass',
+    ) => ({ check: notPass(memberId, runtime, message, staticState) });
+    if (!this.runner) return failure('unavailable', 'Headless renderer verifier unavailable');
+    if (this.running >= 3) return failure('unavailable', 'Verifier capacity busy');
     this.running++;
     let job: IssuedJob | undefined;
     try {
       await this.registry.poll();
       const canvas = this.registry.detail(id),
         member = canvas?.members.find((m) => m.id === memberId);
-      if (!canvas || !member) return notPass(memberId, 'not_run', 'Unknown Canvas/member', 'fail');
+      if (!canvas || !member) return failure('not_run', 'Unknown Canvas/member', 'fail');
       if (member.status === 'invalid' || member.status === 'missing')
-        return notPass(memberId, 'not_run', 'Invalid static member', 'fail');
+        return failure('not_run', 'Invalid static member', 'fail');
       if (canvas.status !== 'live' || member.status !== 'static-only')
-        return notPass(memberId, 'unavailable', 'Current renderer unavailable');
-      const admission = await admissionFor(canvas, member, boot ?? defaultBoot(member));
-      job = this.jobs.issue(admission);
-      const result = verificationResultSchema.safeParse(await this.runner(job));
+        return failure('unavailable', 'Current renderer unavailable');
+      if (
+        preview &&
+        (preview.sessionId !== canvas.sessionId ||
+          preview.sourceRevision !== member.sourceRevision ||
+          preview.graphId !== member.graphId ||
+          preview.graphRevision !== member.graphRevision ||
+          preview.assignment.story !== member.assignment.story ||
+          preview.boot.mode !== 'capture')
+      )
+        return failure('unavailable', 'Requested preview identity is retired or invalid');
+      const admission = await admissionFor(
+        canvas,
+        member,
+        boot ?? defaultBoot(member),
+        preview?.assignment ?? member.assignment,
+      );
+      job = this.jobs.issue(admission, 15000, preview ? 'preview' : 'check');
+      const raw = await this.runner(job);
+      const result = preview ? previewVerificationResultSchema.safeParse(raw) : verificationResultSchema.safeParse(raw);
       if (!result.success || result.data.jobId !== job.config.jobId || !this.jobs.consumed(job.config.jobId))
-        return notPass(memberId, 'unavailable', 'Missing or unrelated job result');
+        return failure('unavailable', 'Missing or unrelated job result');
       if (result.data.status !== 'pass')
-        return notPass(memberId, result.data.status, `${result.data.error.tag}: ${result.data.error.message}`);
+        return failure(result.data.status, `${result.data.error.tag}: ${result.data.error.message}`);
       const receipt = await verifiedReceiptIdentity(result.data.receipt);
       if (
         !receipt ||
@@ -223,7 +263,7 @@ export class CanvasVerifier {
         receipt.assignment.playMode !== admission.assignment.playMode ||
         !matchesAssignment({ ...receipt.assignment, story: admission.assignment.story }, admission.assignment)
       )
-        return notPass(memberId, 'unavailable', 'Receipt identity or actual applied inputs mismatch');
+        return failure('unavailable', 'Receipt identity or actual applied inputs mismatch');
       await this.registry.poll();
       const current = this.registry.detail(id),
         fresh = current?.members.find((m) => m.id === memberId);
@@ -236,10 +276,12 @@ export class CanvasVerifier {
         fresh.graphRevision !== admission.identity.graphRevision ||
         fresh.status !== 'static-only'
       )
-        return notPass(memberId, 'unavailable', 'Source retired before verification result');
-      return { memberId, static: 'pass', runtime: 'pass', receipt };
+        return failure('unavailable', 'Source retired before verification result');
+      const image = 'image' in result.data ? (result.data.image as PreviewImage) : undefined;
+      if (preview && !image) return failure('unavailable', 'Frozen thumbnail missing');
+      return { check: { memberId, static: 'pass', runtime: 'pass', receipt }, ...(image ? { image } : {}) };
     } catch (error) {
-      return notPass(memberId, 'unavailable', error instanceof Error ? error.message : String(error));
+      return failure('unavailable', error instanceof Error ? error.message : String(error));
     } finally {
       if (job) this.jobs.release(job.config.jobId);
       this.running--;

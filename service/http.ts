@@ -7,10 +7,12 @@
 import { timingSafeEqual } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
-import { type CanvasNavigateTarget, canvasIdSchema } from '../shared/canvasNavigation';
+import { previewRequestSchema } from '../packages/construct-core/src/preview-contract';
+import { type CanvasNavigateTarget, canvasDocumentPolicy, canvasIdSchema } from '../shared/canvasNavigation';
 import { LIMITS } from '../shared/limits';
 import type { ServerEvent } from '../shared/types';
 import { storyBarResult } from './bars';
+import type { CanvasPreviewCache } from './canvas-previews';
 import { type CanvasRegistry, CanvasRegistryError } from './canvas-registry';
 import type { InternalCanvasJobs } from './canvas-verifier';
 import type { ReviewRegistry } from './reviews';
@@ -21,6 +23,7 @@ export interface AppDeps {
   registry: ReviewRegistry;
   canvases?: CanvasRegistry;
   canvasJobs?: InternalCanvasJobs;
+  canvasPreviews?: CanvasPreviewCache;
   snapshots?: SnapshotService;
   hostDir: string | null;
   hostOrigin: string;
@@ -78,15 +81,19 @@ const MIME: Record<string, string> = {
   '.webmanifest': 'application/manifest+json',
 };
 
-function hostCsp(): string {
+function hostCsp(canvasOrigin?: string | null): string {
   return [
     "default-src 'self'",
     "script-src 'self'",
     "style-src 'self' 'unsafe-inline'",
     "img-src 'self' data:",
     "font-src 'self' data:",
-    "connect-src 'self'",
-    'frame-src https://*.columbus.stormbird.xyz',
+    canvasOrigin ? `connect-src 'self' ${canvasOrigin}` : "connect-src 'self'",
+    canvasOrigin === undefined
+      ? 'frame-src https://*.columbus.stormbird.xyz'
+      : canvasOrigin
+        ? `frame-src ${canvasOrigin}`
+        : "frame-src 'none'",
     "frame-ancestors 'none'",
     "base-uri 'none'",
     "form-action 'none'",
@@ -161,6 +168,35 @@ export function createFetchHandler(deps: AppDeps): (req: Request) => Promise<Res
     }
     headers['Cache-Control'] = rel.startsWith('assets/') ? 'public, max-age=31536000, immutable' : 'no-cache';
     return new Response(Bun.file(file), { headers });
+  };
+  const serveCanvas = async (url: URL): Promise<Response> => {
+    if (!deps.hostDir || !deps.canvases || url.host !== new URL(deps.hostOrigin).host)
+      return err(404, 'not_found', 'Canvas Host unavailable');
+    const id = url.searchParams.get('canvas');
+    if (url.searchParams.getAll('canvas').length !== 1 || !canvasIdSchema.safeParse(id).success)
+      return err(400, 'invalid', 'Invalid Canvas id');
+    await deps.canvases.poll();
+    const canvas = deps.canvases.detail(id!);
+    if (!canvas) return err(404, 'not_found', 'Canvas not registered');
+    const policy = canvasDocumentPolicy(canvas, deps.hostOrigin);
+    const template = fs.readFileSync(path.join(deps.hostDir, 'canvas.html'), 'utf8');
+    const marker = '<script type="application/json" id="construct-canvas-policy"></script>';
+    if (!template.includes(marker)) throw new Error('Canvas Host document template missing');
+    const html = template
+      .replace(
+        marker,
+        `<script type="application/json" id="construct-canvas-policy">${JSON.stringify(policy).replaceAll('<', '\\u003c')}</script>`,
+      )
+      .replace('<meta name="sbr-csrf" content="">', `<meta name="sbr-csrf" content="${deps.csrfToken}">`);
+    return new Response(html, {
+      headers: {
+        'Content-Type': 'text/html; charset=utf-8',
+        'Cache-Control': 'no-store',
+        'Content-Security-Policy': hostCsp(policy.origin),
+        'X-Content-Type-Options': 'nosniff',
+        'Referrer-Policy': 'no-referrer',
+      },
+    });
   };
 
   const sse = (): Response => {
@@ -274,6 +310,21 @@ export function createFetchHandler(deps: AppDeps): (req: Request) => Promise<Res
         ? json({ canvases: deps.canvases.list() })
         : err(404, 'not_found', 'Canvas registry unavailable');
     }
+    const previewMatch = /^\/api\/canvases\/([^/]+)\/preview$/.exec(p);
+    if (req.method === 'POST' && previewMatch) {
+      let id: string;
+      try {
+        id = decodeURIComponent(previewMatch[1]!);
+      } catch {
+        return err(400, 'invalid', 'Invalid Canvas id');
+      }
+      if (!canvasIdSchema.safeParse(id).success) return err(400, 'invalid', 'Invalid Canvas id');
+      if (!deps.canvasPreviews) return err(503, 'unavailable', 'Canvas thumbnail cache unavailable');
+      const body = await readJsonBody(req);
+      if (body instanceof Response) return body;
+      if (!previewRequestSchema.safeParse(body).success) return err(400, 'invalid', 'Invalid thumbnail request');
+      return json(await deps.canvasPreviews.get(id, body));
+    }
     const capabilityMatch = /^\/api\/canvases\/([^/]+)\/layout-capability$/.exec(p);
     if (req.method === 'POST' && capabilityMatch) {
       let id: string;
@@ -349,9 +400,11 @@ export function createFetchHandler(deps: AppDeps): (req: Request) => Promise<Res
         if (req.method !== 'GET' || !deps.canvasJobs) return new Response('Not found', { status: 404 });
         return deps.canvasJobs.serve(url);
       }
-      if (url.pathname === '/canvas-job.html') return new Response('Not found', { status: 404 });
+      if (url.pathname === '/canvas-job.html' || url.pathname === '/canvas.html')
+        return new Response('Not found', { status: 404 });
       if (url.pathname.startsWith('/api/')) return await api(req, url);
       if (req.method !== 'GET' && req.method !== 'HEAD') return new Response('method not allowed', { status: 405 });
+      if (url.pathname === '/' && url.searchParams.has('canvas')) return await serveCanvas(url);
       return serveHost(url.pathname);
     } catch (e) {
       console.error('request failed', e);

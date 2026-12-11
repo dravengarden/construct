@@ -27,6 +27,7 @@ import {
 } from '@mui/material';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { canvasShell, snapshotName, storyDevices } from '../../shared/canvas';
+import { type CanvasSummary, canvasNavigateSchema, canvasUrl } from '../../shared/canvasNavigation';
 import type { Json, RuntimeSchema, StoryToHost } from '../../shared/protocol';
 import { type Bar, validateBar } from '../../shared/storyBar';
 import type { Board, KeyboardLayout, ManifestDevice, ReviewDetail, ReviewSummary, Shell } from '../../shared/types';
@@ -88,6 +89,7 @@ export function App() {
   // The reviewed app follows the Host's appearance (emulated prefers-color-scheme).
   const { scheme: hostScheme } = useThemeControls();
   const [reviews, setReviews] = useState<ReviewSummary[]>([]);
+  const [canvasSources, setCanvasSources] = useState<CanvasSummary[]>([]);
   const [rv, setRv] = useState<ReviewDetail | null>(null);
   const [frameNonce, setFrameNonce] = useState(0);
   const [picker, setPickerState] = useState<Picker>(null);
@@ -253,6 +255,9 @@ export function App() {
   const refreshReviews = useCallback(() => {
     api.reviews().then(setReviews, (e: Error) => notify(`Reviews: ${e.message}`, 'error'));
   }, [notify]);
+  const refreshCanvasSources = useCallback(() => {
+    void api.canvases().then(setCanvasSources, () => undefined);
+  }, []);
 
   const loadReview = useCallback(
     async (id: string) => {
@@ -276,6 +281,7 @@ export function App() {
   );
 
   useEffect(refreshReviews, [refreshReviews]);
+  useEffect(refreshCanvasSources, [refreshCanvasSources]);
 
   useEffect(() => {
     if (!view.review) {
@@ -327,6 +333,16 @@ export function App() {
           refreshReviews();
           const id = viewRef.current.review;
           if (id && e.ids.includes(id)) refreshCurrent(id);
+        } else if (e.type === 'canvas-changed') {
+          refreshCanvasSources();
+        } else if (e.type === 'canvas-navigate') {
+          const target = canvasNavigateSchema.safeParse(e.target);
+          const id = `${e.seq}@${e.at}`;
+          if (!target.success || sessionStorage.getItem('sbr-nav-seen') === id) return;
+          sessionStorage.setItem('sbr-nav-seen', id);
+          // The legacy CSP cannot be widened by an event. A Canvas gets
+          // its own response policy, never an in-place v2 admission.
+          location.assign(canvasUrl(location.origin, target.data));
         } else if (e.type === 'snapshot-ready') {
           if (viewRef.current.review === e.review) {
             const k = `${e.storyId}|${e.device}|${e.scheme}`;
@@ -358,11 +374,12 @@ export function App() {
         // (Re)connected: resync anything an outage may have hidden.
         const id = viewRef.current.review;
         refreshReviews();
+        refreshCanvasSources();
         if (!id || rvRef.current?.id !== id) return;
         refreshCurrent(id);
       },
     );
-  }, [refreshReviews, loadReview, notify, recovery]);
+  }, [refreshReviews, refreshCanvasSources, loadReview, notify, recovery]);
 
   // ---- Bridge -------------------------------------------------------------
   const sendKeyboard = useCallback(
@@ -740,8 +757,8 @@ export function App() {
 
   // ---- Picker items -------------------------------------------------------
   const reviewItems = useMemo(
-    () =>
-      reviews.map((r) => ({
+    () => [
+      ...reviews.map((r) => ({
         id: r.id,
         label: r.title,
         detail: `${r.state === 'ok' ? '' : `${STATE_LABEL[r.state]} · `}${r.boardCount} boards${r.bridge || r.state !== 'ok' ? '' : ' · no bridge'} · ${r.path}`,
@@ -759,7 +776,14 @@ export function App() {
           </Box>
         ),
       })),
-    [reviews],
+      ...canvasSources.map((c) => ({
+        id: c.id,
+        label: c.title,
+        detail: `${c.status} · ${c.memberCount} frames · ${c.path}`,
+        group: 'Canvases',
+      })),
+    ],
+    [reviews, canvasSources],
   );
   const deviceItems = useMemo(
     () => [
@@ -1333,6 +1357,10 @@ export function App() {
         onClose={() => setPicker(null)}
         onChoose={(id) => {
           setPicker(null);
+          if (id.startsWith('canvas:')) {
+            location.assign(canvasUrl(location.origin, { canvas: id }));
+            return;
+          }
           if (id !== view.review) patchView({ review: id, board: null, story: null });
         }}
       />

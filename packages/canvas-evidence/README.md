@@ -252,3 +252,65 @@ The writer regressions (17 tests, 184 assertions locally) still pass
 including the revised deterministic pre-grant preparation barrier, actual
 3500 ms delayed rename with 2000 ms admission grant, and successor fencing.
 No real Hawk route or external repo was modified.
+
+## T6 — dedicated Canvas document and frozen thumbnail cache
+
+The built `host/canvas.html` is served only for a same-Host root request
+with a registered opaque Canvas id. Its immutable CSP and injected
+document policy contain the exact current independently verified dev
+origin/session, or frame-src 'none' and connect-src 'self' when offline.
+The legacy review/home response retains its original wildcard frame-src
+and self-only connect-src; its source picker/navigate event enters a fresh
+Canvas document, never a v2 frame under the old CSP.
+
+[CanvasDocument](../../host/src/canvas/CanvasDocument.tsx) uses the existing
+Host chrome/device stage, semantic Section/Frame/comparison keys, shared
+logical layout defaults and a settled camera. The actual browser sends
+one direct serving-dev HTTP layout mutation at explicit drag end with a
+fresh matching Canvas/session capability and original semantic/layout
+revision. Camera gestures, invalid/offline sidecars and stale revisions do
+not write. Successful receipts update persisted layout; a conflicting writer
+wins without blind retry. Focus/page routes preserve opaque selections and
+read-only previews; T7 adds live iframe admission and teardown.
+
+[CanvasPreviewCache](../../service/canvas-previews.ts) is bounded
+service-owned SQLite derived material (64 images / 32 MiB, bounded request
+mappings and jobs). Full request mapping is established only after actual
+effective assignment+boot receipt verification, keyed by session/member
+source/graph revisions, complete normalized digest and preview-policy
+version. The actual internal Host-origin parent awaits ready/idle/freeze,
+holds the virtual clock, lets the private browser runner capture only the
+iframe rectangle, then awaits asynchronous document cleanup before any
+publication. Failed/no ACK or stale source cannot publish current pixels.
+Prior images remain explicitly stale; no public Snapshot/capture URL or
+external control API.
+
+Reproduce with `nix develop -c just verify-canvas` (run-canvas.ts).
+Actual locked Chromium receipts for one identical Story/graph with distinct
+applied global and locale/timezone assignments:
+- en-GB / UTC, density comfortable:
+  `sha256:66ac14b928c1499a609fc4913167d2c90e85e602a5d5ed83e45a9b16e764c498`
+- en-GB / UTC, density compact:
+  `sha256:3bb358d37a447e5e3f8b056a372eedebdee85eb8c6d2270ce5c9ef863110dded`
+- fr-FR / Europe/Paris, density compact:
+  `sha256:464d3d181378dc9ea6356e4474a3af0a80e78c3d0bdf7e2d9cdb5fb4638d1685`
+- Actual separate CDP Chromium thumbnail (de-DE / Europe/Berlin):
+  receipt `sha256:4b6c21ac5cb1740ce9eb0c6fd9e986f1e148c25f439b33018d0d833e0c6fc48a`,
+  image `sha256:bfae7560e701cca387c0524e10f4aab5f66961f6c8aa16c91ee8e03bc5057e0c`.
+
+The browser measured unchanged Date/performance clocks after freeze ACK,
+actual Intl locale/timezone and applied globals; distinct effective keys
+despite potentially identical pixels, no extra job on exact cache hit.
+A layout-only commit retained the same verified preview document receipt.
+An actual uncooperative story cleanup after freeze produced no thumbnail,
+and a source change during receipt made prior pixels explicitly stale.
+Reopened SQLite retained stale material offline.
+
+Real Host at zoom 0.45 wrote exactly once on drag end; persisted bytes
+`sha256:a757c38de9d8ce2553675d06d54776c1fc9b590a265292e32c86656373a0b91b`.
+A competing direct writer's bytes
+`sha256:6456a714b61f92b70a48afeb7f544bd9b2ba7e8c1265b6325382b213056ddea1`
+survived the stale Host drag. Reload, focus/page URL and device stage,
+camera-only pan, invalid sidecar, offline drag, exact CSP and legacy
+unchanged response were exercised in the real browser. No live pool
+or physical-device acceptance claim in T6.

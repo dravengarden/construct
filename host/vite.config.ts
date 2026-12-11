@@ -14,6 +14,7 @@ export default defineConfig({
     rollupOptions: {
       input: {
         host: resolve(import.meta.dirname, 'index.html'),
+        canvas: resolve(import.meta.dirname, 'canvas.html'),
         canvasJob: resolve(import.meta.dirname, 'canvas-job.html'),
       },
     },

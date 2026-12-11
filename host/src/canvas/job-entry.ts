@@ -12,6 +12,13 @@ import { type VerificationResult, verificationJobSchema } from '../../../package
 declare global {
   interface Window {
     __constructJobResult?: VerificationResult;
+    __constructJobFrozen?: {
+      jobId: string;
+      documentId: string;
+      generation: number;
+      clock: { date: number; performance: number; steps: number };
+    };
+    __constructJobContinue?: string;
   }
 }
 async function run() {
@@ -41,6 +48,25 @@ async function run() {
     document.body.append(iframe);
     await connection.ready;
     await connection.awaitIdle();
+    if (config.mode === 'preview') {
+      if (config.boot.mode !== 'capture')
+        throw new CanvasConnectionError('CaptureMode', 'Preview requires deterministic capture mode', 'invalid');
+      const state = await connection.freeze();
+      window.__constructJobFrozen = {
+        jobId: config.jobId,
+        documentId: config.documentId,
+        generation: connection.generation,
+        clock: state.clock,
+      };
+      // The private browser runner takes pixels from the frozen iframe,
+      // then releases the parent to await the real document cleanup.
+      const deadline = performance.now() + config.deadlineMs;
+      while (window.__constructJobContinue !== config.jobId) {
+        if (performance.now() >= deadline)
+          throw new CanvasConnectionError('CaptureTimeout', 'Internal thumbnail capture deadline');
+        await new Promise((resolve) => setTimeout(resolve, 20));
+      }
+    }
     await connection.disposeDocument();
     window.__constructJobResult = { jobId: config.jobId, status: 'pass', receipt: await connection.receipt() };
   } catch (error) {

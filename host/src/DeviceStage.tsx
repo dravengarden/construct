@@ -184,6 +184,7 @@ export function DeviceStage({
   inert,
   caption,
   glow,
+  frameContent,
 }: {
   frameUrl: string | null;
   frameKey: string;
@@ -203,6 +204,8 @@ export function DeviceStage({
   caption?: React.ReactNode;
   /** Ambient light around the frame (any CSS colour). */
   glow?: string;
+  /** Construct v2 uses an already-admitted pool element or a read-only thumbnail. */
+  frameContent?: React.ReactNode;
 }) {
   const hostRef = useRef<HTMLDivElement>(null);
   /** The frame key whose document finished loading (skeleton until then). */
@@ -347,7 +350,21 @@ export function DeviceStage({
             )}
             <StatusBar height={statusHeight} dark={dark} device={device} />
             <Island device={device} landscape={landscape} />
-            {frameUrl ? (
+            {frameContent !== undefined ? (
+              <Box
+                inert={inert}
+                sx={{
+                  position: 'absolute',
+                  top: geometry.offset.top,
+                  left: geometry.offset.left,
+                  width: geometry.viewport.width,
+                  height: frameHeight,
+                  overflow: 'hidden',
+                }}
+              >
+                {frameContent}
+              </Box>
+            ) : frameUrl ? (
               <iframe
                 key={frameKey}
                 ref={iframeRef}

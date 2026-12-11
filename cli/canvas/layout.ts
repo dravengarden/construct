@@ -3,7 +3,6 @@ import {
   canonicalLayout,
   decodeLayoutMutation,
   type LayoutDocument,
-  type LayoutKey,
   type LayoutRead,
   layoutSchema,
 } from '../../packages/construct-core/src/layout-contract';
@@ -13,7 +12,9 @@ import {
   commitGrantSchema,
   type DevLease,
 } from '../../packages/construct-core/src/registry-contract';
-import { deviceFor } from '../../packages/device-catalogue/src/index';
+
+export { layoutPositions } from '../../packages/construct-core/src/layout-view';
+
 import { CanvasInputError, canvasId, layoutPath } from '../../shared/canvasPaths';
 import { semanticKeys } from '../../shared/canvasSource';
 import type { FenceIdentity, WorktreeMutationLock } from './lock';
@@ -56,25 +57,6 @@ export class LayoutConflict extends CanvasInputError {
 }
 function conflict(relative: string, message: string, current: LayoutRead, semanticRevision?: string): never {
   throw new LayoutConflict(relative, message, current, semanticRevision);
-}
-export function layoutPositions(canvas: CanvasSource, document: LayoutDocument) {
-  const stored = new Map(document.positions.map((p) => [canonicalJson(p.key), p]));
-  const result: LayoutDocument['positions'] = [];
-  let sectionY = 0;
-  for (const section of canvas.sections) {
-    const key: LayoutKey = ['section', section.title];
-    result.push(stored.get(canonicalJson(key)) ?? { key, x: 0, y: sectionY });
-    let x = 0,
-      maxHeight = 0;
-    for (const member of canvas.members.filter((m) => m.key[1] === section.title)) {
-      result.push(stored.get(canonicalJson(member.key)) ?? { key: member.key, x, y: 0 });
-      const device = deviceFor(member.device);
-      x += device.width + 64;
-      maxHeight = Math.max(maxHeight, device.height);
-    }
-    sectionY += maxHeight + 144;
-  }
-  return result;
 }
 function mutationDocument(
   current: LayoutRead,

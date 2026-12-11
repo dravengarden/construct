@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+    <meta name="apple-mobile-web-app-title" content="Construct" />
+    <meta name="sbr-csrf" content="">
+    <meta name="color-scheme" content="dark light" />
+    <title>Construct</title>
+    <link rel="icon" href="/favicon.ico" sizes="16x16 32x32 48x48" />
+    <link rel="icon" type="image/png" href="/icon-192.png" sizes="192x192" />
+    <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
+    <link rel="manifest" href="/manifest.webmanifest" />
+    <style>
+      /* The Host is an app surface: no page rubber-band, no double-tap zoom. */
+      html, body { overscroll-behavior: none; touch-action: manipulation; -webkit-text-size-adjust: 100%; }
+      /* Floating chrome keeps clear of the notch / Dynamic Island / home indicator (PWA, landscape). */
+      :root { --sat: env(safe-area-inset-top, 0px); --sar: env(safe-area-inset-right, 0px); --sab: env(safe-area-inset-bottom, 0px); --sal: env(safe-area-inset-left, 0px); }
+    </style>
+  </head>
+  <body>
+    <div id="root"></div>
+    <script type="application/json" id="construct-canvas-policy"></script>
+    <script type="module" src="/src/canvas/entry.tsx"></script>
+  </body>
+</html>
