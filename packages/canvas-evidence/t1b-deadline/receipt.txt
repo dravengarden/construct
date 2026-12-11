@@ -1,0 +1,21 @@
+=== environment ===
+Linux 6.18.56
+strace -- version 7.1
+gcc (GCC) 15.3.0
+=== ordinary valid grant ===
+deadline_ns=601385927480798 checked_ns=601385427481099 returned_ns=601385427508830 admitted=1 rename_rc=0
+reader_requested_ns=601385428287921 reader_acquired_ns=601385428289694 persisted={"version":1,"positions":[{"key":["section","Main"],"x":1,"y":2}]}
+
+=== already expired at final validation ===
+deadline_ns=601385434688500 checked_ns=601385434688561 returned_ns=601385434688587 admitted=0 rename_rc=-1
+reader_requested_ns=601385435159105 reader_acquired_ns=601385435160013 persisted={"version":1,"positions":[]}
+
+=== valid final check; actual syscall entry delayed ===
+1796960738.880800 renameat2(3, ".replacement", 3, "design.canvas.layout.json", 0) = 0 (DELAYED) <1.200088>
+1796960740.081919 +++ exited with 0 +++
+deadline_ns=601385943259997 checked_ns=601385443260043 returned_ns=601386643483046 admitted=1 rename_rc=0
+reader_requested_ns=601385447911681 reader_acquired_ns=601386644248721 persisted={"version":1,"positions":[{"key":["section","Main"],"x":1,"y":2}]}
+
+observed_ns_after_deadline=700223049
+COUNTEREXAMPLE: the final check was valid, but actual atomic rename entered after expiry.
+The successor lock ordering remains intact. This is not T1b conformance.
