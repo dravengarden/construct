@@ -41,7 +41,7 @@ type Session = {
   indexRevision: number;
   indexHash: string;
   index: DevIndex;
-  graphRevisions: Map<string, number>;
+  graphRevisions: Map<string, { revision: number; digest: string }>;
 };
 type RegistryOptions = {
   routes?: RouteReader;
@@ -250,17 +250,23 @@ export class CanvasRegistry {
     )
       return refusal('stale', 'Index revision replay or content changed without revision');
     const nextGraphs = new Map(session.graphRevisions);
-    const reportedGraphs = new Map<string, number>();
+    const reportedGraphs = new Map<string, { revision: number; digest: string }>();
     for (const canvas of index.canvases)
       for (const member of canvas.members) {
         if (member.status !== 'static-only' && member.status !== 'building') continue;
         const sameIndex = reportedGraphs.get(member.graphId);
-        if (sameIndex !== undefined && sameIndex !== member.graphRevision)
-          return refusal('invalid', 'Graph revision disagrees within index');
-        reportedGraphs.set(member.graphId, member.graphRevision);
-        const previous = nextGraphs.get(member.graphId) ?? 0;
-        if (member.graphRevision < previous) return refusal('stale', 'Graph revision regressed');
-        nextGraphs.set(member.graphId, member.graphRevision);
+        if (sameIndex && (sameIndex.revision !== member.graphRevision || sameIndex.digest !== member.graphDigest))
+          return refusal('invalid', 'Graph revision/digest disagrees within index');
+        const next = { revision: member.graphRevision, digest: member.graphDigest };
+        reportedGraphs.set(member.graphId, next);
+        const previous = nextGraphs.get(member.graphId);
+        if (
+          previous &&
+          (member.graphRevision < previous.revision ||
+            (member.graphRevision === previous.revision && member.graphDigest !== previous.digest))
+        )
+          return refusal('stale', 'Graph revision regressed or digest changed without revision');
+        nextGraphs.set(member.graphId, next);
       }
     const old = new Map(this.records(session.treeId).map((c) => [c.id, c]));
     const changed: string[] = [];

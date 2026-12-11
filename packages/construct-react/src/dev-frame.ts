@@ -15,11 +15,13 @@ export interface DevFrameConfig {
   story: StoryReference;
   assignmentId: string;
   hostOrigin: string;
+  variantKeys?: string[];
 }
 export async function startDevFrame(
   config: DevFrameConfig,
   loadPreview: () => Promise<{ default: unknown }>,
   loadStory: () => Promise<Record<string, unknown>>,
+  loadGlobs?: () => Promise<{ keys: string[] }>,
 ) {
   if (window.parent === window) throw new Error('Construct renderer requires its admitted Host parent');
   let pending: MessageEvent | undefined;
@@ -56,6 +58,11 @@ export async function startDevFrame(
   const geometry = frameGeometry(boot.device, boot.orientation, boot.shell, boot.viewport.dpr);
   for (const [side, value] of Object.entries(geometry.geometry.safe))
     document.documentElement.style.setProperty(`--construct-safe-area-${side}`, `${value}px`);
+  if (loadGlobs) {
+    const actual = (await loadGlobs()).keys;
+    if (JSON.stringify(actual) !== JSON.stringify(config.variantKeys ?? []))
+      throw new Error('Generated literal glob disagrees with safe Variant index');
+  }
   const [preview, storyModule] = await Promise.all([loadPreview(), loadStory()]);
   const story = storyModule[config.story.exported] as StoryFactory | undefined;
   if (!story?.input || !story.meta?.input) throw new Error('Indexed named export is not a CSF Story');

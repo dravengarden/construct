@@ -13,12 +13,17 @@ import { diagnostic } from '../../shared/canvasSource';
 import { findControl, layoutError, submitControl } from './control';
 import { layoutPositions } from './layout';
 import { WorktreeMutationLock } from './lock';
+import { ScopedGraphCompiler, staticGraphChecks } from './scoped-graph';
 import { readLayout, resolveCanvas } from './static';
 import { Worktree } from './worktree';
 
 type Io = { out: (text: string) => void; cwd: string };
 type AgentRequest = (request: unknown) => Promise<unknown>;
-export async function runtimeChecks(canvas: CanvasSource, agent: AgentRequest): Promise<MemberCheck[]> {
+export async function runtimeChecks(
+  canvas: CanvasSource,
+  agent: AgentRequest,
+  graphDigests: ReadonlyMap<string, string>,
+): Promise<MemberCheck[]> {
   const unavailable = (message: string): MemberCheck[] =>
     canvas.members.map((m) => ({ memberId: m.id, static: 'pass', runtime: 'unavailable', diagnostics: [message] }));
   try {
@@ -28,12 +33,12 @@ export async function runtimeChecks(canvas: CanvasSource, agent: AgentRequest): 
     const checks: MemberCheck[] = [];
     for (const member of canvas.members) {
       const live = current.members.find((m) => m.id === member.id);
-      if (!live || live.sourceRevision !== member.sourceRevision) {
+      if (!live || live.sourceRevision !== member.sourceRevision || graphDigests.get(member.id) !== live.graphDigest) {
         checks.push({
           memberId: member.id,
           static: 'pass',
           runtime: 'unavailable',
-          diagnostics: ['Registered member source revision differs'],
+          diagnostics: ['Registered member source/effective graph differs'],
         });
         continue;
       }
@@ -69,6 +74,7 @@ export async function runtimeChecks(canvas: CanvasSource, agent: AgentRequest): 
           fresh.sourceRevision !== m.sourceRevision ||
           fresh.graphId !== m.graphId ||
           fresh.graphRevision !== m.graphRevision ||
+          fresh.graphDigest !== m.graphDigest ||
           fresh.status !== m.status
         );
       })
@@ -85,16 +91,26 @@ export async function checkCanvas(file: string, offline: boolean, json: boolean,
     tree = Worktree.select(io.cwd);
     const relative = tree.explicit(file, '.canvas.ts');
     const canvas = resolveCanvas(tree, relative);
-    const invalid =
+    const astInvalid =
       canvas.status !== 'static-only' ||
       canvas.members.some((m) => m.status === 'invalid' || m.status === 'missing') ||
       canvas.layout.state === 'invalid';
+    const staticResult = astInvalid
+      ? { authoring: [], types: [], digests: new Map<string, string>() }
+      : staticGraphChecks(tree, canvas);
+    const invalid = astInvalid || staticResult.authoring.length > 0 || staticResult.types.length > 0;
     let checks: MemberCheck[] = [];
     if (!offline && !invalid && agent) {
-      checks = await runtimeChecks(canvas, agent);
+      checks = await runtimeChecks(canvas, agent, staticResult.digests);
       const after = resolveCanvas(tree, relative);
+      const compiler = new ScopedGraphCompiler(tree);
+      const currentGraphs = new Map(
+        after.members.filter((m) => m.status === 'static-only').map((m) => [m.id, compiler.build(after, m).digest]),
+      );
+
       if (
         after.semanticRevision !== canvas.semanticRevision ||
+        [...staticResult.digests].some(([id, digest]) => currentGraphs.get(id) !== digest) ||
         canonicalJson(after.members.map((m) => [m.id, m.sourceRevision])) !==
           canonicalJson(canvas.members.map((m) => [m.id, m.sourceRevision]))
       )
@@ -115,23 +131,25 @@ export async function checkCanvas(file: string, offline: boolean, json: boolean,
               checks.every((c) => c.runtime === 'pass')
             ? 'pass'
             : 'unavailable';
+    const fullyValid = !offline && !invalid && runtime === 'pass';
     const result = {
       kind: 'canvas',
       id: canvas.id,
       path: relative,
-      status:
-        invalid || runtime === 'fail'
-          ? 'invalid'
-          : runtime === 'pass'
-            ? 'runtime-verified-static-incomplete'
-            : 'static-only',
-      fullyValid: false,
-      static: { astPaths: invalid ? 'fail' : 'pass', types: 'not_run', authoring: 'not_run' },
+      status: invalid || runtime === 'fail' ? 'invalid' : runtime === 'pass' ? 'runtime-verified' : 'static-only',
+      fullyValid,
+      static: {
+        astPaths: astInvalid ? 'fail' : 'pass',
+        types: astInvalid ? 'not_run' : staticResult.types.length ? 'fail' : 'pass',
+        authoring: astInvalid ? 'not_run' : staticResult.authoring.length ? 'fail' : 'pass',
+      },
       runtime,
       semanticRevision: canvas.semanticRevision,
       layout: canvas.layout,
       diagnostics: [
         ...canvas.diagnostics,
+        ...staticResult.authoring,
+        ...staticResult.types,
         ...canvas.members.flatMap((m) => m.diagnostics),
         ...(canvas.layout.state === 'invalid' ? canvas.layout.diagnostics : []),
       ],
@@ -150,9 +168,7 @@ export async function checkCanvas(file: string, offline: boolean, json: boolean,
         ? JSON.stringify(result, null, 2)
         : `${result.status}: ${relative}\nRenderer validity: ${result.runtime}\n${result.diagnostics.map((d) => `${d.path}: ${d.message}`).join('\n')}`,
     );
-    // T4 completes scoped type/authoring checks. Runtime evidence alone
-    // cannot yet make the online command fully valid.
-    return invalid || runtime === 'fail' ? 2 : offline ? 0 : 1;
+    return invalid || runtime === 'fail' ? 2 : offline || fullyValid ? 0 : 1;
   } catch (error) {
     const result = {
       kind: 'canvas',

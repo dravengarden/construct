@@ -170,6 +170,7 @@ export const memberSchema = z.strictObject({
   sourceRevision: digestSchema,
   graphId: wireKey,
   graphRevision: wireGeneration,
+  graphDigest: digestSchema,
   status: memberStatusSchema,
   bar: z.union([barSchema.refine((v) => utf8Bytes(JSON.stringify(v)) <= 16384), z.literal(false)]).optional(),
   diagnostics: z.array(diagnosticSchema).max(64),

@@ -41,18 +41,23 @@ try {
       {
         current: () => window,
         async authorize(request) {
-          signal('authorizing');
+          issuedAt = performance.now();
+          signal('authorized');
+          return grant(request, 2000);
+        },
+      },
+      {
+        async prepared() {
+          // Release the preparation barrier BEFORE requesting a grant.
+          // The conservative grant clock starts before authorize(), not
+          // when the fake registry returns it.
+          signal('prepared');
           const deadline = performance.now() + 10000;
           while (!fs.existsSync(path.join(signals, 'release-authorize'))) {
             if (performance.now() > deadline) throw new Error('Grant preparation barrier timeout');
             await Bun.sleep(10);
           }
-          issuedAt = performance.now();
-          signal('authorized');
-          return grant(request, 500);
         },
-      },
-      {
         renamed() {
           signal('actual-rename', String(performance.now() - issuedAt));
           signal('actual-rename-clock', String(monotonicMs()));

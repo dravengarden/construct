@@ -1,20 +1,32 @@
 import { posix as path } from 'node:path';
+import type { AuthoringDiagnostic } from '../../packages/construct-core/src/authoring';
 import { canonicalJson } from '../../packages/construct-core/src/identity';
 import { INDEX_BYTES, utf8Bytes } from '../../packages/construct-core/src/layout-contract';
 import { type CanvasSource, type DevIndex, devIndexSchema } from '../../packages/construct-core/src/registry-contract';
 import { CanvasInputError, canvasId, hashData } from '../../shared/canvasPaths';
 import { diagnostic } from '../../shared/canvasSource';
+import { graphScope, type ScopedGraph, ScopedGraphCompiler } from './scoped-graph';
 import { resolveCanvas } from './static';
 import type { Worktree } from './worktree';
 
 export class DevIndexStore {
   private revision = 0;
   private fingerprint = '';
-  private graphs = new Map<string, { digest: string; revision: number }>();
+  private history = new Map<string, { digest: string; revision: number }>();
+  private current = new Map<string, ScopedGraph>();
+  private typeCache = new Map<string, AuthoringDiagnostic[]>();
+  private dirty = true;
   constructor(
     readonly tree: Worktree,
     readonly incarnation: string,
   ) {}
+  changed() {
+    this.dirty = true;
+  }
+  graph(scope: string) {
+    if (this.dirty) this.scan();
+    return this.current.get(scope);
+  }
   scan(): DevIndex {
     const canvases: CanvasSource[] = this.tree.discover().map((relative) => {
       try {
@@ -38,22 +50,39 @@ export class DevIndexStore {
         };
       }
     });
-    // Until T4 extends this with the full scoped import graph, the pinned
-    // base Story/preview bytes are the graph revision inputs.
-    const next = new Map<string, { digest: string; revision: number }>();
+    const compiler = new ScopedGraphCompiler(this.tree, this.typeCache);
+    const built = new Map<string, ScopedGraph>();
+    const next = new Map<string, ScopedGraph>();
     for (const canvas of canvases)
       for (const member of canvas.members) {
-        const story = canvas.stories.find((s) => s.path === member.story.module);
-        const preview = canvas.previews.find((s) => s.path === member.preview);
-        const descriptor = canvas.variants.find((s) => s.path === member.variant);
-        const digest = hashData([story?.sha256 ?? null, preview?.sha256 ?? null, descriptor?.sha256 ?? null]);
-        const prior = this.graphs.get(member.graphId);
-        const current = {
-          digest,
-          revision: prior ? (prior.digest === digest ? prior.revision : prior.revision + 1) : 1,
-        };
-        next.set(member.graphId, current);
-        member.graphRevision = current.revision;
+        if (member.status !== 'static-only') continue;
+        let graph = built.get(member.graphId);
+        if (!graph) {
+          graph = compiler.build(canvas, member);
+          built.set(member.graphId, graph);
+        }
+        const typeDiagnostics = member.variant ? compiler.checkTypes(canvas, member, graph) : [];
+        if (graph.diagnostics.length || typeDiagnostics.length) {
+          member.status = 'invalid';
+          member.diagnostics = [...graph.diagnostics, ...typeDiagnostics].slice(0, 64).map((d) => ({
+            path: d.path.startsWith('/') ? canvas.path : d.path,
+            message: d.message.slice(0, 4096),
+            line: d.line,
+            column: d.column,
+          }));
+          continue;
+        }
+        const prior = this.history.get(member.graphId);
+        const revision = prior
+          ? prior.digest === graph.digest && this.current.has(graphScope(member.graphId, prior.revision))
+            ? prior.revision
+            : prior.revision + 1
+          : 1;
+        const scope = graphScope(member.graphId, revision);
+        graph = { ...graph, revision, scope };
+        next.set(scope, graph);
+        member.graphRevision = revision;
+        member.graphDigest = graph.digest;
       }
     const fingerprint = hashData(canvases);
     const revision = this.revision + (fingerprint === this.fingerprint ? 0 : 1);
@@ -62,8 +91,10 @@ export class DevIndexStore {
       throw new CanvasInputError('OverLimit', this.tree.root, 'Invalid or oversized bounded worktree index');
     this.fingerprint = fingerprint;
     this.revision = revision;
-    // Remember prior graph counters for remove/re-add within this incarnation.
-    for (const [id, graph] of next) this.graphs.set(id, graph);
+    this.current = next;
+    this.dirty = false;
+    for (const graph of next.values())
+      this.history.set(graph.graphId, { digest: graph.digest, revision: graph.revision });
     return result;
   }
 }

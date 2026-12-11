@@ -1,0 +1,164 @@
+import { describe, expect, test } from 'bun:test';
+import fs from 'node:fs';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
+import { DevIndexStore } from '../../cli/canvas/dev-index';
+import { ScopedGraphCompiler } from '../../cli/canvas/scoped-graph';
+import { resolveCanvas } from '../../cli/canvas/static';
+import { Worktree } from '../../cli/canvas/worktree';
+import { realCanvas, realTree } from './dev-harness';
+import { installVariants } from './variant-fixture';
+
+function fixture() {
+  const scratch = fs.mkdtempSync(path.join(tmpdir(), 'construct-scope-'));
+  const real = realTree(scratch, 'repo');
+  const files = installVariants(real.root);
+  const tree = Worktree.select(real.root);
+  return {
+    scratch,
+    real,
+    tree,
+    files,
+    close() {
+      tree.close();
+      real.cleanLock();
+      fs.rmSync(scratch, { recursive: true, force: true });
+    },
+  };
+}
+describe('T4 verified effective scoped graphs', () => {
+  test('aliases, reexports, nested replacements, literal lazy imports and styles/assets have verified inherited roles and native types', () => {
+    const f = fixture();
+    try {
+      const canvas = resolveCanvas(f.tree, realCanvas, 'inc');
+      const compiler = new ScopedGraphCompiler(f.tree);
+      const base = canvas.members.find((m) => m.key[0] === 'comparison' && m.variant === null)!;
+      const a = canvas.members.find((m) => m.title === 'a')!,
+        b = canvas.members.find((m) => m.title === 'b')!;
+      expect(a.status).toBe('static-only');
+      expect(b.status).toBe('static-only');
+      const baseGraph = compiler.build(canvas, base);
+      expect(baseGraph.diagnostics).toEqual([]);
+      expect(compiler.checkTypes(canvas, base, baseGraph)).toEqual([]);
+      for (const member of [a, b]) {
+        const graph = compiler.build(canvas, member);
+        expect(graph.diagnostics).toEqual([]);
+        const dir = member.variant!.replace(/\.variant\.tsx$/, '');
+        expect(graph.nodes.get(`${dir}/outer.tsx`)?.role).toBe('view');
+        expect(graph.nodes.get(`${dir}/leaf.tsx`)?.logicalPath).toBe('example/leaf.view.tsx');
+        expect(graph.nodes.has('example/task.view.tsx')).toBe(false);
+        expect(graph.nodes.has('example/leaf.view.tsx')).toBe(false);
+        expect(graph.nodes.get('example/leaf-barrel.ts')?.edges[0]?.target).toBe(`${dir}/leaf.tsx`);
+        expect(graph.nodes.has(`${dir}/nested.css`)).toBe(true);
+        expect(graph.nodes.has(`${dir}/leaf.svg`)).toBe(true);
+        expect(graph.nodes.has(`${dir}/lazy.view.tsx`)).toBe(true);
+        expect(compiler.checkTypes(canvas, member, graph)).toEqual([]);
+      }
+      expect(baseGraph.digest).not.toBe(compiler.build(canvas, a).digest);
+      expect(compiler.build(canvas, a).digest).not.toBe(compiler.build(canvas, b).digest);
+      expect(compiler.defaultIncludesDrafts).toBe(false);
+    } finally {
+      f.close();
+    }
+  }, 60000);
+  test('type-compatible replacements cannot evade inherited View/Model rules; wrong native args and missing logical roles fail', () => {
+    const f = fixture();
+    try {
+      const { put, read, descriptor } = f.files;
+      put(
+        'example/drafts/example/bad-view/outer.tsx',
+        `import {selection} from '@/task.model';void selection;\n${f.files.outerOriginal}`,
+      );
+      put(
+        'example/drafts/example/bad-view.variant.tsx',
+        descriptor({ modules: [{ from: '../../task.view.tsx', to: './bad-view/outer.tsx' }] }),
+      );
+      const model = read('example/task.model.ts')
+        .replaceAll("'./app-runtime'", "'@/app-runtime'")
+        .replaceAll("'./task.service'", "'@/task.service'");
+      put('example/drafts/example/bad-model/model.ts', `import {useState} from 'react';void useState;\n${model}`);
+      put(
+        'example/drafts/example/bad-model.variant.tsx',
+        descriptor({ modules: [{ from: '../../task.model.ts', to: './bad-model/model.ts' }] }),
+      );
+      put('example/drafts/example/bad-args.variant.tsx', descriptor({ args: { title: 123 } }));
+      put('example/drafts/example/bad-types/leaf.tsx', 'export const Leaf=42;export const lazyMarker=0;');
+      put(
+        'example/drafts/example/bad-types.variant.tsx',
+        descriptor({ modules: [{ from: '../../leaf.view.tsx', to: './bad-types/leaf.tsx' }] }),
+      );
+      put('example/drafts/example/bad-helper/outer.tsx', `import './unclassified';\n${f.files.outerOriginal}`);
+      put('example/drafts/example/bad-helper/unclassified.ts', 'export const x=1;');
+      put(
+        'example/drafts/example/bad-helper.variant.tsx',
+        descriptor({ modules: [{ from: '../../task.view.tsx', to: './bad-helper/outer.tsx' }] }),
+      );
+      const canvas = resolveCanvas(f.tree, realCanvas, 'inc'),
+        compiler = new ScopedGraphCompiler(f.tree);
+      for (const [title, pattern] of [
+        ['bad-view', 'view cannot import model'],
+        ['bad-model', 'model cannot import UI framework'],
+      ] as const) {
+        const member = canvas.members.find((m) => m.title === title)!;
+        const graph = compiler.build(canvas, member);
+        expect(graph.complete).toBe(true);
+        expect(graph.diagnostics.map((d) => d.message).join(' ')).toContain(pattern);
+        // The replacement really is assignable; the authoring graph, not
+        // an incidental TS mismatch, is what rejects the role violation.
+        expect(compiler.checkTypes(canvas, member, graph)).toEqual([]);
+      }
+      const args = canvas.members.find((m) => m.title === 'bad-args')!;
+      expect(compiler.checkTypes(canvas, args, compiler.build(canvas, args)).length).toBeGreaterThan(0);
+      const types = canvas.members.find((m) => m.title === 'bad-types')!;
+      const incompatible = compiler.build(canvas, types);
+      expect(incompatible.complete).toBe(true);
+      expect(compiler.checkTypes(canvas, types, incompatible).length).toBeGreaterThan(0);
+      const helper = canvas.members.find((m) => m.title === 'bad-helper')!;
+      expect(
+        compiler
+          .build(canvas, helper)
+          .diagnostics.map((d) => d.message)
+          .join(' '),
+      ).toContain('explicit logical layer');
+    } finally {
+      f.close();
+    }
+  }, 60000);
+  test('effective revision counters isolate replacement edits, glob add/rename/remove and actual shared consumers', () => {
+    const f = fixture();
+    try {
+      const store = new DevIndexStore(f.tree, 'test-inc');
+      const members = () => store.scan().canvases.find((c) => c.path === realCanvas)!.members;
+      const byTitle = (values: ReturnType<typeof members>, title: string) => values.find((m) => m.title === title)!;
+      const before = members();
+      expect(before.every((m) => m.status === 'static-only')).toBe(true);
+      const aPath = 'example/drafts/example/a/leaf.tsx';
+      f.files.put(aPath, f.files.read(aPath).replace('A_LEAF', 'A_EDIT'));
+      const edited = members();
+      expect(byTitle(edited, 'a').graphRevision).toBeGreaterThan(byTitle(before, 'a').graphRevision);
+      expect(byTitle(edited, 'b').graphRevision).toBe(byTitle(before, 'b').graphRevision);
+      expect(byTitle(edited, 'Base').graphRevision).toBe(byTitle(before, 'Base').graphRevision);
+      expect(store.graph(`${byTitle(before, 'a').graphId}@${byTitle(before, 'a').graphRevision}`)).toBeUndefined();
+      f.files.put('example/drafts/example/c.variant.tsx', f.files.descriptor({ fixture: 'base' }));
+      const added = members();
+      expect(byTitle(added, 'c')).toBeDefined();
+      expect(byTitle(added, 'a').graphRevision).toBe(byTitle(edited, 'a').graphRevision);
+      fs.renameSync(
+        path.join(f.real.root, 'example/drafts/example/c.variant.tsx'),
+        path.join(f.real.root, 'example/drafts/example/d.variant.tsx'),
+      );
+      const renamed = members();
+      expect(byTitle(renamed, 'd').id).not.toBe(byTitle(added, 'c').id);
+      expect(renamed.some((m) => m.title === 'c')).toBe(false);
+      fs.unlinkSync(path.join(f.real.root, 'example/drafts/example/d.variant.tsx'));
+      const removed = members();
+      expect(removed.some((m) => m.title === 'd')).toBe(false);
+      f.files.put('example/leaf-barrel.ts', `${f.files.read('example/leaf-barrel.ts')}\n// shared edge revision\n`);
+      const shared = members();
+      for (const title of ['Base', 'a', 'b'])
+        expect(byTitle(shared, title).graphRevision).toBeGreaterThan(byTitle(removed, title).graphRevision);
+    } finally {
+      f.close();
+    }
+  }, 90000);
+});

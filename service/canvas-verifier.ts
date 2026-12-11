@@ -193,7 +193,7 @@ export class CanvasVerifier {
   }
   async verify(id: string, memberId: string, boot?: BootEnvironment): Promise<MemberCheck> {
     if (!this.runner) return notPass(memberId, 'unavailable', 'Headless renderer verifier unavailable');
-    if (this.running >= 2) return notPass(memberId, 'unavailable', 'Verifier capacity busy');
+    if (this.running >= 3) return notPass(memberId, 'unavailable', 'Verifier capacity busy');
     this.running++;
     let job: IssuedJob | undefined;
     try {

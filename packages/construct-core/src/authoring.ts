@@ -2,7 +2,7 @@ import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { dirname, relative, resolve, sep } from 'node:path';
 import ts from 'typescript';
 
-type Role =
+export type AuthoringRole =
   | 'domain'
   | 'service'
   | 'model'
@@ -17,6 +17,7 @@ type Role =
   | 'test'
   | 'draft'
   | 'other';
+type Role = AuthoringRole;
 export interface AuthoringDiagnostic {
   path: string;
   line: number;
@@ -27,6 +28,14 @@ export interface AuthoringOptions {
   root: string;
   entries?: readonly string[];
   tsconfig?: string;
+  // P2 supplies the verified effective graph: no raw filesystem resolution
+  // or draft-role exemption in this mode.
+  verified?: ReadonlyMap<string, VerifiedAuthoringFile>;
+}
+export interface VerifiedAuthoringFile {
+  text: string;
+  role: AuthoringRole;
+  imports: ReadonlyMap<string, string | null>;
 }
 const codeFile = /\.(?:[cm]?[jt]sx?|vue|svelte)$/;
 const framework =
@@ -45,9 +54,9 @@ const allowed: Partial<Record<Role, readonly Role[]>> = {
   live: ['domain', 'service'],
   runtime: ['domain', 'service'],
 };
-function roleOf(file: string): Role {
+export function roleOf(file: string, logicalDraft = false): Role {
   const name = file.split(sep).join('/');
-  if (name.includes('/drafts/')) return 'draft';
+  if (!logicalDraft && name.includes('/drafts/')) return 'draft';
   if (/\.(?:test|spec|case)\.[cm]?[jt]sx?$/.test(name) || name.includes('/tests/')) return 'test';
   if (/\.stories\.[cm]?[jt]sx?$/.test(name) || name.includes('/.storybook/preview.')) return 'story';
   if (/\.canvas\.ts$/.test(name)) return 'canvas';
@@ -127,6 +136,7 @@ export function checkAuthoring(options: AuthoringOptions): AuthoringDiagnostic[]
   const diagnostics: AuthoringDiagnostic[] = [];
   const dedup = new Set<string>();
   const graph = new Map<string, FileNode>();
+  const roleFor = (file: string) => options.verified?.get(file)?.role ?? roleOf(file);
   const compiler: ts.CompilerOptions = {
     moduleResolution: ts.ModuleResolutionKind.Bundler,
     module: ts.ModuleKind.ESNext,
@@ -154,6 +164,14 @@ export function checkAuthoring(options: AuthoringOptions): AuthoringDiagnostic[]
     }
   }
   function localTarget(module: string, from: FileNode, node: ts.Node): string | undefined {
+    if (options.verified) {
+      const verified = options.verified.get(from.path);
+      if (!verified?.imports.has(module)) {
+        report(from, node, `Unverified effective graph edge: ${module}`);
+        return;
+      }
+      return verified.imports.get(module) ?? undefined;
+    }
     if (/\.(css|svg|png|jpg|woff2?)$/.test(module)) return;
     const relativeImport = module.startsWith('.');
     const exact = relativeImport ? resolve(dirname(from.path), module) : undefined;
@@ -201,7 +219,9 @@ export function checkAuthoring(options: AuthoringOptions): AuthoringDiagnostic[]
   function read(path: string): FileNode {
     const old = graph.get(path);
     if (old) return old;
-    const text = componentScript(readFileSync(path, 'utf8'), path);
+    const checked = options.verified?.get(path);
+    if (options.verified && !checked) throw new Error(`Unverified effective source: ${path}`);
+    const text = componentScript(checked?.text ?? readFileSync(path, 'utf8'), path);
     const source = ts.createSourceFile(
       path,
       text,
@@ -209,7 +229,7 @@ export function checkAuthoring(options: AuthoringOptions): AuthoringDiagnostic[]
       true,
       /(tsx|jsx)$/.test(path) ? ts.ScriptKind.TSX : ts.ScriptKind.TS,
     );
-    const file: FileNode = { path, role: roleOf(path), source, edges: [], bindings: new Map() };
+    const file: FileNode = { path, role: roleFor(path), source, edges: [], bindings: new Map() };
     graph.set(path, file);
     const parse = (source as ts.SourceFile & { parseDiagnostics?: readonly ts.DiagnosticWithLocation[] })
       .parseDiagnostics;
@@ -303,7 +323,8 @@ export function checkAuthoring(options: AuthoringOptions): AuthoringDiagnostic[]
         }
       }
     });
-    for (const edge of file.edges) if (edge.target && roleOf(edge.target) !== 'draft') read(edge.target);
+    for (const edge of file.edges)
+      if (edge.target && (options.verified || roleOf(edge.target) !== 'draft')) read(edge.target);
     return file;
   }
   for (const entry of options.entries ?? authoringFiles(root)) read(resolve(entry));
@@ -452,7 +473,7 @@ export function checkAuthoring(options: AuthoringOptions): AuthoringDiagnostic[]
       externalRule(origin.role, file, edge);
       if (!edge.target) continue;
       const target = graph.get(edge.target),
-        role = target?.role ?? roleOf(edge.target);
+        role = target?.role ?? roleFor(edge.target);
       const only = typeOnly || edge.typeOnly;
       if (role === 'other' && target) {
         checkCollapsed(origin, target, only, seen);
@@ -486,7 +507,7 @@ export function checkAuthoring(options: AuthoringOptions): AuthoringDiagnostic[]
       if (seen.has(path)) return;
       seen.add(path);
       const target = graph.get(path),
-        role = target?.role ?? roleOf(path);
+        role = target?.role ?? roleFor(path);
       if (role !== 'other') {
         roles.add(role);
         return;
@@ -567,7 +588,7 @@ export function checkAuthoring(options: AuthoringOptions): AuthoringDiagnostic[]
     if (file.role === 'model') models++;
     for (const edge of file.edges) {
       if (!edge.target) continue;
-      const target = roleOf(edge.target);
+      const target = roleFor(edge.target);
       if (target === 'draft' && !['draft', 'story', 'canvas', 'test'].includes(file.role))
         report(file, edge.node, 'Production imports from drafts/ are forbidden');
       if (target === 'live' && file.role !== 'entry')

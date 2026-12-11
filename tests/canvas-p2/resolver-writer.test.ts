@@ -191,32 +191,42 @@ describe('T1b owner worktree and static projection', () => {
   });
   test('offline CLI reports static-only, runtime unavailable online, and refuses offline edit/repair', async () => {
     const f = makeWorktree();
+    const previousSocket = process.env.CONSTRUCT_SOCKET;
+    process.env.CONSTRUCT_SOCKET = path.join(f.scratch, 'no-agent.sock');
     try {
       const out: string[] = [];
       const io = { cwd: path.join(f.root, 'ui'), out: (x: string) => out.push(x) };
       expect(await runCli(['check', 'design.canvas.ts', '--offline', '--json'], io)).toBe(0);
-      expect(JSON.parse(out.pop()!)).toMatchObject({
-        status: 'static-only',
-        fullyValid: false,
-        static: { astPaths: 'pass' },
-        runtime: 'not_run',
-      });
+      expect(JSON.parse(out.pop()!)).toMatchObject(
+        {
+          status: 'static-only',
+          fullyValid: false,
+          static: { astPaths: 'pass' },
+          runtime: 'not_run',
+        },
+        20000,
+      );
       expect(await runCli(['check', 'design.canvas.ts', '--json'], io)).toBe(1);
       expect(JSON.parse(out.pop()!)).toMatchObject({ fullyValid: false, runtime: 'unavailable' });
       expect(await runCli(['layout', 'design.canvas.ts', '--json'], io)).toBe(0);
-      expect(JSON.parse(out.pop()!)).toMatchObject({
-        writable: false,
-        layout: { state: 'missing', revision: 'missing' },
-      });
+      expect(JSON.parse(out.pop()!)).toMatchObject(
+        {
+          writable: false,
+          layout: { state: 'missing', revision: 'missing' },
+        },
+        20000,
+      );
       expect(await runCli(['layout', 'design.canvas.ts', '--edit', '--json'], io)).toBe(1);
       expect(JSON.parse(out.pop()!).error.code).toBe('Offline');
       expect(await runCli(['layout', 'design.canvas.ts', '--repair', '--json'], io)).toBe(2);
       expect(await runCli(['layout', 'design.canvas.ts', '--repair', '--confirm', '--json'], io)).toBe(1);
       expect(fs.existsSync(path.join(f.root, sidecar))).toBe(false);
     } finally {
+      if (previousSocket === undefined) delete process.env.CONSTRUCT_SOCKET;
+      else process.env.CONSTRUCT_SOCKET = previousSocket;
       f.dispose();
     }
-  });
+  }, 20000);
 });
 describe('T1b layout CAS, repair and one-use admission', () => {
   test('canonical CAS, no-op, stale entries, exact raw-byte repair and no offline writes', async () => {
@@ -420,7 +430,7 @@ describe('T1b cross-process lock and amended expiry semantics', () => {
             '-e',
             'trace=renameat',
             '-e',
-            'inject=renameat:delay_enter=1200ms:when=1',
+            'inject=renameat:delay_enter=3500ms:when=1',
             '-o',
             trace,
             process.execPath,
@@ -433,7 +443,7 @@ describe('T1b cross-process lock and amended expiry semantics', () => {
           { stdout: 'pipe', stderr: 'pipe' },
         );
         children.push(owner);
-        await until(path.join(f.scratch, 'authorizing'));
+        await until(path.join(f.scratch, 'prepared'));
         const successor = Bun.spawn([process.execPath, worker, 'successor', f.root, f.stateRoot, f.scratch], {
           stdout: 'pipe',
           stderr: 'pipe',
@@ -451,7 +461,7 @@ describe('T1b cross-process lock and amended expiry semantics', () => {
         const traceText = fs.readFileSync(trace, 'utf8');
         expect(traceText).toContain('design.canvas.layout.json');
         expect(traceText).toContain('(DELAYED)');
-        expect(Number(fs.readFileSync(path.join(f.scratch, 'actual-rename'), 'utf8'))).toBeGreaterThan(500);
+        expect(Number(fs.readFileSync(path.join(f.scratch, 'actual-rename'), 'utf8'))).toBeGreaterThan(2000);
         const expected =
           mode === 'write'
             ? canonicalLayout({ version: 1, positions: [{ key: ['section', 'Main'], x: 4, y: 5 }] })
@@ -461,7 +471,7 @@ describe('T1b cross-process lock and amended expiry semantics', () => {
         await s.lock.withLock((held) => expect(held.fence()?.writeFence).toBe(2));
         await expect(s.writer.write(canvasPath, edit(f.tree, 9))).rejects.toThrow('fence');
         console.log(
-          `T1b delayed ${mode}: grant=500ms actualRename=${fs.readFileSync(path.join(f.scratch, 'actual-rename'), 'utf8')}ms successor read SHA-256=${hashBytes(expected)}`,
+          `T1b delayed ${mode}: grant=2000ms actualRename=${fs.readFileSync(path.join(f.scratch, 'actual-rename'), 'utf8')}ms successor read SHA-256=${hashBytes(expected)}`,
         );
       } finally {
         for (const child of children) {
@@ -470,5 +480,5 @@ describe('T1b cross-process lock and amended expiry semantics', () => {
         }
         f.dispose();
       }
-    }, 15000);
+    }, 30000);
 });

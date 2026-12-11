@@ -7,12 +7,15 @@ import path from 'node:path';
 import { INDEX_BYTES, MUTATION_BYTES } from '@construct/core/layout-contract';
 import react from '@vitejs/plugin-react';
 import { createServer, type Plugin, type ViteDevServer } from 'vite';
+import type { GraphNode, ScopedGraph } from '../construct-core/src/scoped-graph-types';
 import type { DevFrameConfig } from '../construct-react/src/dev-frame';
 
 export interface DevFrameModule {
   config: DevFrameConfig;
   previewPath: string;
   storyPath: string;
+  scope: string;
+  glob: { canvasPath: string; patterns: string[]; keys: string[] };
 }
 export interface DevViteOptions {
   root: string;
@@ -23,8 +26,67 @@ export interface DevViteOptions {
   index(): unknown;
   frame(url: URL): Promise<DevFrameModule | undefined>;
   layout(request: Request): Promise<Response>;
+  graph(scope: string): ScopedGraph | undefined;
+  changed(): void;
 }
 const PREFIX = 'virtual:construct-frame/';
+const SCOPE = 'constructScope';
+function splitScope(id: string) {
+  const i = id.indexOf('?');
+  if (i < 0) return { file: id, scope: undefined, query: '' };
+  const pieces = id.slice(i + 1).split('&');
+  const scoped = pieces.find((p) => p.startsWith(`${SCOPE}=`));
+  return {
+    file: id.slice(0, i),
+    scope: scoped ? decodeURIComponent(scoped.slice(SCOPE.length + 1)) : undefined,
+    query: pieces.filter((p) => !p.startsWith(`${SCOPE}=`)).join('&'),
+  };
+}
+function scopedId(file: string, scope: string, query = '') {
+  return `${file}?${SCOPE}=${encodeURIComponent(scope)}${query ? `&${query}` : ''}`;
+}
+function assetUri(node: GraphNode) {
+  if (node.kind !== 'asset') throw new Error('Unsupported scoped asset edge');
+  const extension = path.extname(node.path).slice(1).toLowerCase();
+  const mime = (
+    {
+      svg: 'image/svg+xml',
+      png: 'image/png',
+      jpg: 'image/jpeg',
+      jpeg: 'image/jpeg',
+      gif: 'image/gif',
+      webp: 'image/webp',
+      avif: 'image/avif',
+      ico: 'image/x-icon',
+      woff: 'font/woff',
+      woff2: 'font/woff2',
+      ttf: 'font/ttf',
+    } as Record<string, string>
+  )[extension];
+  if (!mime) throw new Error('Unsupported scoped asset MIME');
+  return `data:${mime};base64,${Buffer.from(node.bytes).toString('base64')}`;
+}
+function scopedText(node: GraphNode, graph: ScopedGraph, seen = new Set<string>()): string {
+  if (seen.has(node.path)) throw new Error('Scoped CSS import cycle');
+  seen.add(node.path);
+  let text = node.text ?? '';
+  const edits = node.edges
+    .filter((e) => e.target !== null && e.start !== undefined && e.end !== undefined)
+    .sort((a, b) => b.start! - a.start!);
+  for (const edge of edits) {
+    const target = graph.nodes.get(edge.target!)!;
+    let replacement: string;
+    if (edge.kind === 'css-import') {
+      if (target.kind !== 'css') throw new Error('Expected scoped CSS import');
+      replacement = scopedText(target, graph, seen);
+    } else if (edge.kind === 'css-url') replacement = `url("${assetUri(target)}")`;
+    else replacement = JSON.stringify(assetUri(target));
+    text = text.slice(0, edge.start!) + replacement + text.slice(edge.end!);
+  }
+  seen.delete(node.path);
+  return text;
+}
+
 const pinned = [
   '@construct/core',
   '@construct/react',
@@ -90,11 +152,21 @@ async function layoutRequest(req: IncomingMessage, res: ServerResponse, options:
 }
 function constructPlugin(options: DevViteOptions): Plugin {
   const entries = new Map<string, { code: string; created: number }>();
+  const globs = new Map<string, { code: string; canvasDir: string; patterns: string[] }>();
   let server: ViteDevServer | undefined;
   function addEntry(frame: DevFrameModule) {
-    const { config, previewPath, storyPath } = frame;
+    const { config, previewPath, storyPath, scope, glob } = frame;
+    let globImport = 'undefined';
+    if (glob.patterns.length) {
+      const fingerprint = createHash('sha256').update(JSON.stringify(glob)).digest('hex');
+      const id = path.join(options.root, path.dirname(glob.canvasPath), `.construct-glob-${fingerprint}.ts`);
+      const code = `const lazy=Object.assign({},${glob.patterns.map((pattern) => `import.meta.glob(${JSON.stringify(pattern)})`).join(',')});export const keys=Object.keys(lazy).sort();`;
+      globs.set(id, { code, canvasDir: path.dirname(glob.canvasPath), patterns: glob.patterns });
+      while (globs.size > 256) globs.delete(globs.keys().next().value!);
+      globImport = `()=>import(${JSON.stringify(id)})`;
+    }
     const code = `import {startDevFrame} from '@construct/react/dev-frame';
-startDevFrame(${JSON.stringify(config)},()=>import(${JSON.stringify(path.join(options.root, previewPath))}),()=>import(${JSON.stringify(path.join(options.root, storyPath))}))
+startDevFrame(${JSON.stringify({ ...config, variantKeys: glob.keys })},()=>import(${JSON.stringify(scopedId(path.join(options.root, previewPath), scope))}),()=>import(${JSON.stringify(scopedId(path.join(options.root, storyPath), scope))}),${globImport})
 .catch(error=>{document.getElementById('root').textContent=String(error);});`;
     const key = createHash('sha256').update(code).digest('hex');
     entries.delete(key);
@@ -111,10 +183,43 @@ startDevFrame(${JSON.stringify(config)},()=>import(${JSON.stringify(path.join(op
     name: 'construct-p2-renderer',
     apply: 'serve',
     enforce: 'pre',
-    async resolveId(source) {
+    async resolveId(source, importer, settings) {
       if (source.startsWith(PREFIX)) return `\0${source}`;
-      if (pinned.some((name) => source === name || source.startsWith(`${name}/`)))
-        return this.resolve(source, path.join(options.formatRoot, 'scripts/dev-vite.ts'), { skipSelf: true });
+      if (globs.has(source)) return source;
+      const request = splitScope(source),
+        parent = importer ? splitScope(importer) : undefined;
+      if (pinned.some((name) => request.file === name || request.file.startsWith(`${name}/`)))
+        return this.resolve(request.file, path.join(options.formatRoot, 'scripts/dev-vite.ts'), {
+          ...settings,
+          skipSelf: true,
+        });
+      const scope = request.scope ?? parent?.scope;
+      if (!scope) return;
+      const graph = options.graph(scope);
+      if (!graph) throw new Error('Retired scoped graph revision');
+      if (request.scope) {
+        const file = request.file.startsWith('/@fs/') ? request.file.slice(4) : request.file;
+        const relative = path.relative(options.root, file);
+        if (!graph.nodes.has(relative)) throw new Error('Unverified scoped entry');
+        return scopedId(path.join(options.root, relative), scope, request.query);
+      }
+      const importerPath = parent ? path.relative(options.root, parent.file) : '';
+      const node = graph.nodes.get(importerPath);
+      const edge = node?.edges.find((e) => e.kind === 'import' && e.module === source);
+      if (edge?.target) return scopedId(path.join(options.root, edge.target), scope, edge.query);
+      if (edge && edge.target === null) {
+        const resolved = await this.resolve(source, parent?.file, { ...settings, skipSelf: true });
+        if (resolved && !resolved.external) {
+          const local = splitScope(resolved.id).file;
+          if (local.startsWith(`${options.root}/`) && !local.includes('/node_modules/'))
+            throw new Error('Package edge unexpectedly resolves to unverified local source');
+        }
+        return resolved;
+      }
+      // JSX and Vite's own generated client imports are not adopter edges.
+      if (source === '/@vite/client' || source.startsWith('vite/'))
+        return this.resolve(source, parent?.file, { ...settings, skipSelf: true });
+      throw new Error(`Unverified effective import: ${source} from ${importerPath}`);
     },
     load(id) {
       if (id.startsWith(`\0${PREFIX}`)) {
@@ -122,9 +227,38 @@ startDevFrame(${JSON.stringify(config)},()=>import(${JSON.stringify(path.join(op
         if (!entry) throw new Error('Retired renderer document entry');
         return entry.code;
       }
+      const glob = globs.get(id);
+      if (glob) return glob.code;
+      const parsed = splitScope(id);
+      if (!parsed.scope) return;
+      const graph = options.graph(parsed.scope);
+      const node = graph?.nodes.get(path.relative(options.root, parsed.file));
+      if (!graph || !node) throw new Error('Retired or unverified scoped module');
+      if (node.kind === 'asset') {
+        if (parsed.query.split('&').includes('raw'))
+          return `export default ${JSON.stringify(new TextDecoder('utf-8', { fatal: true }).decode(node.bytes))}`;
+        return `export default ${JSON.stringify(assetUri(node))}`;
+      }
+      return scopedText(node, graph);
     },
     configureServer(vite) {
       server = vite;
+      vite.watcher.on('all', (event, file) => {
+        if (file.startsWith(`${options.root}/`) && !file.includes('/node_modules/') && !file.includes('/.git/')) {
+          options.changed();
+          for (const [id, glob] of globs) {
+            const relative = `./${path.relative(path.join(options.root, glob.canvasDir), file)}`;
+            if (
+              !['add', 'unlink'].includes(event) ||
+              !relative.endsWith('.variant.tsx') ||
+              !glob.patterns.some((pattern) => path.dirname(pattern) === path.dirname(relative))
+            )
+              continue;
+            const module = vite.environments.client.moduleGraph.getModuleById(id);
+            if (module) vite.environments.client.moduleGraph.invalidateModule(module);
+          }
+        }
+      });
       vite.middlewares.use((req, res, next) => {
         void (async () => {
           const url = new URL(req.url ?? '/', 'http://127.0.0.1');

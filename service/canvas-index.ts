@@ -17,7 +17,7 @@ export const boundedDevFetch: DevFetcher = async (origin, endpoint) => {
   // this fixed read-only transport. No arbitrary paths or redirects.
   const response = await fetch(new URL(endpoint, origin), {
     redirect: 'error',
-    signal: AbortSignal.timeout(2500),
+    signal: AbortSignal.timeout(endpoint.endsWith('/index') ? 10000 : 2500),
     headers: { accept: 'application/json' },
   });
   if (!response.ok || !response.body) throw new Error('Dev read endpoint unavailable');
@@ -112,7 +112,12 @@ function supplied(tree: WorktreeIdentity, incarnation: string, declared: CanvasS
         canonicalJson(claimed.bar ?? null) !== canonicalJson(member.bar ?? null)
       )
         return invalid(declared.path, 'Member source revision, assignment or annotation mismatch');
-      return { ...member, graphRevision: claimed.graphRevision, status: claimed.status };
+      return {
+        ...member,
+        graphRevision: claimed.graphRevision,
+        graphDigest: claimed.graphDigest,
+        status: claimed.status,
+      };
     }
     return { ...member, status: claimed.status, diagnostics: claimed.diagnostics };
   });

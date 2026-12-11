@@ -156,3 +156,37 @@ local agent socket reports offline static-only / not_run and online
 renderer-verified receipts, but cannot claim full validity until T4's
 scoped type/authoring checks. This is not physical-device, product Snapshot
 or live-pool evidence.
+
+## T4 — effective scoped Variant graphs
+
+`nix develop -c bun test tests/canvas-p2/scoped-graph.test.ts` exercises
+native TypeScript checks and the full effective authoring graph. Replacements
+inherit the original logical role; private companion code has an explicit
+role and cannot import another Variant. Type-compatible View→Model and
+Model→React violations are rejected by the graph checker (not by an incidental
+type mismatch). Invalid native args and incompatible module types fail.
+
+`nix develop -c just verify-canvas` runs
+[run-variants.ts](../../tests/canvas-p2/run-variants.ts) against real distinct
+owner Vite and Host browser processes. Base plus two nested multi-module
+Variants were admitted concurrently (three overlapping jobs). Actual portable
+story afterEach traces show distinct outer/leaf render markers, computed
+CSS, literal lazy import results and SVG contents, with async document
+release before receipt. The generated literal lazy glob module was loaded
+but descriptor modules were not evaluated. The effective input/boot receipt
+digests were:
+
+- Base: `sha256:fd9f9333bc48ff6d7568473edd26e33beb232f2143d70e5045854751dfe9f74d`
+- A: `sha256:039ca7957c3330ab1540e93f342ada7e50f0bd40b54fbaca6c788dcf503333cd`
+- B: `sha256:29edb7681a8e65d2410a0fdbef48946c0c19de05fc175c05b1f8b0e3d2769a3f`
+
+Alias/reexport and local style/asset edges propagate the graph scope; a
+private leaf edit increases only A's graph revision, rejects the retired URL
+and renders the edited leaf. Literal descriptor add/rename/remove regenerates
+the affected glob keys. Shared-edge edit increments the actual consumers.
+Local role errors do not prevent unrelated sibling receipts. The actual
+separate CLI process reports offline AST/type/authoring pass without runtime
+validity; a literal nonexistent Fixture passes static checks but fails actual
+renderer verification and online exit 2. Online fully valid requires all
+current local graph digests and actual ready/idle/document-disposed receipts.
+Real Host pool revision replacement remains T7.

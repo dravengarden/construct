@@ -30,6 +30,7 @@ import {
 import { DevIndexStore } from './dev-index';
 import { LayoutWriter, type LayoutWriterHooks, type LeaseWindow } from './layout';
 import { WorktreeMutationLock } from './lock';
+import { graphScope } from './scoped-graph';
 import { Worktree } from './worktree';
 
 export interface OwnerDevAdapters {
@@ -252,15 +253,19 @@ export async function startOwnerDev(cwd: string, adapters: OwnerDevAdapters): Pr
     if (
       canvas?.status !== 'static-only' ||
       member?.status !== 'static-only' ||
-      member.variant !== null ||
       member.graphId !== request.address.graphId ||
       member.graphRevision !== request.address.graphRevision ||
       member.sourceRevision !== request.address.sourceRevision
     )
       return;
-    // T4 admits scoped Variant module graphs. Base graphs already use the
-    // actual P1 Story/preview; unavailable Variant graphs are not rendered
-    // as an incorrect base fallback.
+    const scope = graphScope(member.graphId, member.graphRevision);
+    const graph = indexes.graph(scope);
+    if (!graph) return;
+    const patterns = [...new Set(canvas.members.flatMap((m) => (m.key[0] === 'comparison' ? [m.key[4]] : [])))].sort();
+    const directory = path.posix.dirname(canvas.path);
+    const keys = [
+      ...new Set(canvas.members.flatMap((m) => (m.variant ? [`./${path.posix.relative(directory, m.variant)}`] : []))),
+    ].sort();
     return {
       config: {
         boot: request.boot,
@@ -271,8 +276,10 @@ export async function startOwnerDev(cwd: string, adapters: OwnerDevAdapters): Pr
         assignmentId: request.address.assignmentId,
         hostOrigin: adapters.hostOrigin,
       },
-      previewPath: member.preview,
-      storyPath: member.story.module,
+      previewPath: graph.previewPath,
+      storyPath: graph.storyPath,
+      scope,
+      glob: { canvasPath: canvas.path, patterns, keys },
     };
   }
   function stop() {
@@ -345,6 +352,8 @@ export async function startOwnerDev(cwd: string, adapters: OwnerDevAdapters): Pr
       index: () => indexes.scan(),
       frame,
       layout,
+      graph: (scope) => indexes.graph(scope),
+      changed: () => indexes.changed(),
     });
     const endpoint = vite.endpoint;
     const claim: RouteClaim = {

@@ -421,6 +421,7 @@ describe('P2 bounded data identities', () => {
       sourceRevision: hash('c'),
       graphId: 'g',
       graphRevision: 1,
+      graphDigest: hash('d'),
       status: 'static-only',
       diagnostics: [],
     };

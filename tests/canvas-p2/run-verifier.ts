@@ -218,13 +218,14 @@ try {
     const offline = JSON.parse(lines.pop()!);
     assert.equal(offline.runtime, 'not_run');
     assert.equal(offline.fullyValid, false);
-    // T4 still needs static scoped type/authoring checks. Actual runtime
-    // pass at this boundary must not claim full validity.
+    // Current scoped static checks and actual runtime receipt are both required.
     const onlineExit = await runCli(['check', 'example/single.canvas.ts', '--json'], io);
     const online = JSON.parse(lines.pop()!);
     assert.equal(online.runtime, 'pass');
-    assert.equal(online.fullyValid, false);
-    assert.equal(onlineExit, 1);
+    assert.equal(online.fullyValid, true);
+    assert.equal(onlineExit, 0);
+    assert.equal(online.static.types, 'pass');
+    assert.equal(online.static.authoring, 'pass');
     assert(online.members[0].check.receipt.completed === 'document-disposed');
   } finally {
     if (previousSocket === undefined) delete process.env.CONSTRUCT_SOCKET;

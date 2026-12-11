@@ -45,6 +45,22 @@ export async function untilValue<T>(fn: () => T | undefined, timeout = 15000): P
     await Bun.sleep(20);
   }
 }
+// Compile/typecheck in a distinct CLI process, as in the product. A
+// synchronous native compiler must not block the service's lease clock.
+export async function ownerCli(cwd: string, socket: string, args: string[]) {
+  const child = Bun.spawn([process.execPath, path.resolve(import.meta.dir, '../../cli/main.ts'), ...args], {
+    cwd,
+    env: { ...process.env, CONSTRUCT_SOCKET: socket },
+    stdout: 'pipe',
+    stderr: 'pipe',
+  });
+  const [exit, stdout, stderr] = await Promise.all([
+    child.exited,
+    new Response(child.stdout).text(),
+    new Response(child.stderr).text(),
+  ]);
+  return { exit, stdout, stderr };
+}
 export function realTree(parent: string, name: string) {
   const root = path.join(parent, name);
   fs.cpSync(path.join(formatRoot, 'conformance'), root, { recursive: true });
@@ -55,7 +71,10 @@ export function realTree(parent: string, name: string) {
   );
   fs.writeFileSync(
     path.join(root, 'tsconfig.json'),
-    JSON.stringify({ compilerOptions: { jsx: 'react-jsx', moduleResolution: 'Bundler', target: 'ES2022' } }),
+    JSON.stringify({
+      compilerOptions: { jsx: 'react-jsx', moduleResolution: 'Bundler', target: 'ES2022' },
+      exclude: ['**/drafts/**', 'node_modules', 'dist'],
+    }),
   );
   execFileSync('git', ['init', '-q', root], { stdio: 'ignore' });
   const tree = Worktree.select(root),
