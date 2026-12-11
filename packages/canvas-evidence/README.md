@@ -715,18 +715,86 @@ checkpoint, preflight, exact source/package metadata and gate receipts
 are in the acceptance store's `construct/construct-p2-t12a.Fe54TI/`
 directory.
 
-T12a stopped at the Host prerequisite, before starting an owner dev,
+The initial T12a preflight stopped at the Host prerequisite, before starting an owner dev,
 claiming a route, building a measurement harness or contacting devices.
 No latency/memory/device measurements, envelope proposals or acceptance
 verdicts exist for this checkpoint.
 
+## T12a resumed — deployed Host and Hawk desktop evidence
+
+The live Hawk activation receipt reports Columbus revision
+`69109b2dd8f70cd70dc8acfc345c9f71e7f3aa81` and outcome `succeeded`.
+The pinned Construct revision is `c9c233d60c94635309c8334fe377e66049cf3949`.
+The deployment pin and both GitHub main refs were checked independently.
+The running service exposes the P2 Canvas assets, has the explicit
+G-route environment and answers HTTPS health checks at the fixed Host.
+Read-only route verification also ran inside the deployed service
+during real successful registrations.
+
+The first real registration reached the actual loopback Vite listener
+through Hawk but received HTTP 403 from Vite's hostname check.
+Vite snapshots its allowed hosts when it installs middleware. The owner
+process now binds loopback and determines its exact routed hostname first.
+The forwarded hostname regression checks the admitted hostname and rejects
+an unrelated name. The Host and service used the same deployed closure
+throughout this batch. The desktop harness uses the worktree's locked
+format dependencies at the owner's optimizer lookup location.
+
+The real lifecycle receipts contain the matching claim tuple and
+receipt digest, HTTPS identity 200, heartbeat extension of the same claim,
+exit 3 `route_not_owned` for the prior real receipt against a current
+incarnation, and exit 4 `route_absent` after the owner shuts down. Release
+retry returns the same outcome. A retired incarnation refuses renewal
+and a retired claim retry was refused. The registry view becomes offline
+with its write fence disabled. Raw route credentials stay in the
+temporary owner process and its private scratch. Durable receipts retain
+receipt hashes.
+
+The [measurement harness and device procedure](../../tools/canvas-measure/README.md)
+exercise the actual deployed Host and registered owner process. The desktop
+baseline uses three independent Chromium 158 sessions on Hawk, each with a
+fresh browser profile and Vite cache, 1920×993 CSS px and DPR 1.
+
+| Observation | Preliminary samples |
+| --- | --- |
+| Cold navigation to all six initial Frames ready | n=3, p50 10.353 s, p95 and max 10.669 s |
+| Warm post-gesture ready after eviction | n=9, p50 5.459 s, p95 and max 6.032 s |
+| Sustained-pan rAF intervals | n=2,017, p50 16.7 ms, p95 33.3 ms, max 83.4 ms, seven over 50 ms |
+| Reassignment | 12 observed cycles, 43 replaced document identities |
+| Observed Fixture balance at empty-pool checkpoints | 69 acquisitions and 69 releases across the three current documents |
+| Chrome aggregate PSS, blank / initial live / empty pool after evictions | 304–315 / 768–782 / 867–1,031 MiB. The observed peak was 1,064 MiB |
+| Injected bad-pan step-down | Two full → balanced runs and one balanced → lite run |
+| Fixture and device swaps | Both scoped View alternatives rendered. The captured-pointer samples recorded zero new Frame navigations during the queued control changes |
+| Actual layout writer | HTTPS POST 200, persisted A1 logical position (80, 40), owner CLI restore |
+| Failure and input | The intentional nonsettling loader surfaced a Host error. The real Frame accepted input in all three runs |
+
+The first HMR settle in each baseline run traversed a Host document
+replacement. The supplemental capture observed `unreachable` followed by
+`live` with the same service session and an advanced index revision. Raw
+samples are retained. The derived warm series excludes the three
+cross-document timing intervals. The recorder now compares time origins
+before calculating a settle duration. Frame-side WebSocket closure messages
+and the earlier failed prebundle, CDP attachment and upload attempts are also
+retained in the raw receipts. The empty-pool observations retain browser
+process memory beyond the blank baseline.
+
+The receipt index is in the acceptance store under
+`construct/construct-p2-t12a-live.RvJnPX/`, with the three-run baseline in
+`construct/construct-p2-t12a-desktop-final.RvJnPX/`.
+The supplemental clock check and Chromium rehearsal of the owner device
+bootstrap use their own receipt directories. The bootstrap ships the
+actual browser's observations to the existing same-origin Host telemetry
+intake, and the Hawk collector reconstructs complete samples. The
+physical MacBook, iPad, iPhone Safari and iOS WKWebView runs remain pending.
+Their Canvas URLs, setup and upload procedure are in the operator handoff.
+
 ## Intentional remaining checkpoints
 
 T1a–T11 are local correctness tasks. X1 delivery and isolated adapter
-conformance are recorded above. G-route authorization is recorded; the
-separately authorized canonical Host deployment, T12 real route and
-physical measurements, G-admission envelope approval and T13 final
-acceptance remain pending. T14's independent topology and skill/knowledge
+conformance are recorded above. G-route authorization, canonical Host
+deployment and the first real route and Hawk desktop measurements are
+recorded. Physical measurements, G-admission envelope approval and T13
+final acceptance remain pending. T14's independent topology and skill/knowledge
 work is recorded; reproducible delivery and final integration/closure
 remain pending. No P3 capture API, deployment, activation, external
 repository edit or spec closure is implied.

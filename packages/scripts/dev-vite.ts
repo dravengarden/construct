@@ -22,6 +22,7 @@ export interface DevViteOptions {
   formatRoot: string;
   cacheDir: string;
   hostOrigin: string;
+  origin?(endpoint: { host: '127.0.0.1'; port: number }): string | Promise<string>;
   identity(): unknown;
   index(): unknown | Promise<unknown>;
   frame(url: URL): Promise<DevFrameModule | undefined>;
@@ -315,20 +316,23 @@ startDevFrame(${JSON.stringify({ ...config, variantKeys: glob.keys })},()=>impor
     },
   };
 }
-export async function startDevVite(options: DevViteOptions) {
-  const server = await createServer({
+function createDevServer(options: DevViteOptions, hostname: string) {
+  return createServer({
     root: options.root,
     configFile: false,
     appType: 'custom',
     envFile: false,
     publicDir: false,
     cacheDir: options.cacheDir,
+    // Vite's info channel writes to stdout, which the owner CLI reserves for responses.
+    logLevel: 'warn',
     plugins: [constructPlugin(options), react()],
     server: {
       middlewareMode: true,
       host: '127.0.0.1',
       port: 0,
       strictPort: true,
+      allowedHosts: [hostname],
       hmr: false,
       cors: false,
       fs: {
@@ -372,14 +376,23 @@ export async function startDevVite(options: DevViteOptions) {
       ],
     },
   });
+}
+
+export async function startDevVite(options: DevViteOptions) {
   // Middleware mode keeps process signals and shutdown in the owning CLI,
   // rather than Vite's standalone SIGTERM handler exiting before unregister.
-  const listener = httpServer((req, res) =>
+  let server: ViteDevServer | undefined;
+  const listener = httpServer((req, res) => {
+    if (!server) {
+      res.statusCode = 503;
+      res.end('Renderer starting');
+      return;
+    }
     server.middlewares(req, res, () => {
       res.statusCode = 404;
       res.end('Not found');
-    }),
-  );
+    });
+  });
   const closeListener = async () => {
     listener.closeAllConnections();
     if (listener.listening) await new Promise<void>((resolve) => listener.close(() => resolve()));
@@ -394,24 +407,31 @@ export async function startDevVite(options: DevViteOptions) {
     });
     const address = listener.address() as AddressInfo | undefined;
     if (address?.address !== '127.0.0.1') throw new Error('Expected loopback Vite listener');
+    const endpoint = { host: '127.0.0.1' as const, port: address.port };
+    const origin = (await options.origin?.(endpoint)) ?? `http://127.0.0.1:${endpoint.port}`;
+    const url = new URL(origin);
+    if (url.origin !== origin || url.hostname.startsWith('.')) throw new Error('Expected an exact renderer origin');
+    // Vite snapshots its allowed hosts when it installs middleware. Resolve
+    // the single renderer origin before that, while still bound to loopback.
+    const vite = await createDevServer(options, url.hostname);
+    server = vite;
     return {
-      endpoint: { host: '127.0.0.1' as const, port: address.port },
-      allowOrigin(origin: string) {
-        const hosts = server.config.server.allowedHosts;
-        const hostname = new URL(origin).hostname;
-        if (Array.isArray(hosts) && !hosts.includes(hostname)) hosts.push(hostname);
-      },
+      endpoint,
+      origin,
       async close() {
         try {
-          await server.close();
+          await vite.close();
         } finally {
           await closeListener();
         }
       },
     };
   } catch (error) {
-    await server.close();
-    await closeListener();
+    try {
+      await server?.close();
+    } finally {
+      await closeListener();
+    }
     throw error;
   }
 }

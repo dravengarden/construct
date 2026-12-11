@@ -52,6 +52,7 @@ export function tasksFixture(name: string, options: { latency?: number; count?: 
   );
 }
 export const Base = tasksFixture('base');
+export const MeasurementQueue = tasksFixture('measurement-queue', { count: 96, latency: 150 });
 export const alternatives = {
   empty: { layer: tasksFixture('empty', { count: 0 }) },
   huge: {

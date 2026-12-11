@@ -1,17 +1,53 @@
 import { describe, expect, test } from 'bun:test';
 import fs from 'node:fs';
+import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { submitControl } from '../../cli/canvas/control';
 import { frameUrl } from '../../packages/construct-core/src/frame-request';
 import { canonicalLayout } from '../../packages/construct-core/src/layout-contract';
 import type { PublicCanvas, RouteClaim } from '../../packages/construct-core/src/registry-contract';
 import { frameGeometry } from '../../packages/device-catalogue/src/index';
+import { startDevVite } from '../../packages/scripts/dev-vite';
 import { newRouteIncarnation, routeOperationId } from '../../service/canvas-routes';
 import { monotonicMs } from '../../shared/canvasCapabilities';
 import { hashBytes } from '../../shared/canvasPaths';
 import { devHarness, hostOrigin, realCanvas, realSidecar, uid, untilFile, untilValue } from './dev-harness';
 
 const empty = canonicalLayout({ version: 1, positions: [] });
+
+test('owner Vite accepts its exact forwarded route host from the first request', async () => {
+  const cacheDir = fs.mkdtempSync(path.join(tmpdir(), 'construct-vite-host-'));
+  const formatRoot = path.resolve(import.meta.dir, '../../packages');
+  const origin = 'https://construct-dev-exact.columbus.stormbird.xyz';
+  let vite: Awaited<ReturnType<typeof startDevVite>> | undefined;
+  try {
+    vite = await startDevVite({
+      root: path.join(formatRoot, 'conformance'),
+      formatRoot,
+      cacheDir,
+      hostOrigin,
+      origin: () => origin,
+      identity: () => ({ protocol: 2 }),
+      index: () => ({}),
+      frame: async () => undefined,
+      layout: async () => new Response(null, { status: 403 }),
+      graph: () => undefined,
+      changed: () => undefined,
+    });
+    expect(vite.origin).toBe(origin);
+    const url = `http://127.0.0.1:${vite.endpoint.port}/__construct/v2/identity`;
+    const exact = await fetch(url, { headers: { host: new URL(origin).hostname } });
+    expect(exact.status).toBe(200);
+    expect(await exact.json()).toEqual({ protocol: 2 });
+    const other = await fetch(url, { headers: { host: 'different.columbus.stormbird.xyz' } });
+    expect(other.status).toBe(403);
+    await other.body?.cancel();
+  } finally {
+    await vite?.close();
+    fs.rmSync(cacheDir, { recursive: true, force: true });
+  }
+});
+
 function edit(canvas: PublicCanvas, x = 10) {
   return {
     type: 'edit',

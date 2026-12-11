@@ -354,6 +354,7 @@ export async function startOwnerDev(cwd: string, adapters: OwnerDevAdapters): Pr
       formatRoot,
       cacheDir,
       hostOrigin: adapters.hostOrigin,
+      origin: (endpoint) => adapters.origin(endpoint, incarnation),
       identity: () => ({ protocol: 2, ownerUid: tree.ownerUid, incarnation, endpoint: vite?.endpoint }),
       index: refreshIndex,
       frame,
@@ -366,7 +367,7 @@ export async function startOwnerDev(cwd: string, adapters: OwnerDevAdapters): Pr
       ownerUid: tree.ownerUid,
       incarnation,
       endpoint,
-      origin: await adapters.origin(endpoint, incarnation),
+      origin: vite.origin,
       operationId: routeOperationId(incarnation),
     };
     route = await adapters.routes.create(claim);
@@ -375,7 +376,6 @@ export async function startOwnerDev(cwd: string, adapters: OwnerDevAdapters): Pr
       !sameRoute(route, { ...claim, routeId: route.routeId })
     )
       throw new CanvasInputError('Route', '.', 'Conditional route read-back mismatch', true);
-    vite.allowOrigin(route.origin);
     const started = performance.now();
     const initial = acceptLease(
       await adapters.agent({ op: 'dev-register', worktree: tree.root, incarnation, route }),

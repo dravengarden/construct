@@ -234,12 +234,14 @@ try {
   assert.equal((await measured()).height, nativePlan.viewport.height);
   assert.equal((await measured()).visual, nativePlan.viewport.height);
   assert.equal(await iframe.evaluate((el) => el.clientHeight), nativePlan.viewport.height);
-  // Pinned mode and menu close outside the iframe, not a synthetic key.
+  // Pinned mode and menu close from a trusted click on the active backdrop.
   await host.getByRole('button', { name: 'Software keyboard' }).click();
   await picker.getByRole('menuitem', { name: 'Always show' }).click();
+  await picker.waitFor({ state: 'hidden' });
   await host.getByRole('button', { name: 'Device', exact: true }).click();
-  await picker.waitFor();
-  await host.mouse.click(20, 900);
+  const deviceMenu = picker.filter({ has: host.getByRole('menuitem', { name: 'Landscape', exact: true }) });
+  const backdrop = host.locator('.MuiPopover-root').filter({ has: deviceMenu }).locator('.MuiBackdrop-root');
+  await backdrop.click({ position: { x: 4, y: 4 } });
   await picker.waitFor({ state: 'hidden' });
   await host.waitForFunction(
     () => document.querySelector<HTMLIFrameElement>('iframe[data-pool-phase="ready"]')?.inert === false,

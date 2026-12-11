@@ -182,9 +182,11 @@ export async function verifyCandidate(
         };
       },
     });
-    const origin = `http://127.0.0.1:${vite.endpoint.port}`;
-    vite.allowOrigin(origin);
-    const admission = await admissionFor({ id: canvas.id, status: 'live', origin, sessionId }, member, boot);
+    const admission = await admissionFor(
+      { id: canvas.id, status: 'live', origin: vite.origin, sessionId },
+      member,
+      boot,
+    );
     admittedUrl = admission.url;
     const job = jobs.issue(admission);
     const profile = path.join(scratch, 'browser');

@@ -1,0 +1,116 @@
+{
+  "version": 1,
+  "positions": [
+    {
+      "key": [
+        "comparison",
+        "Scoped alternatives",
+        "packages/conformance/example/measurement/queue.stories.tsx",
+        "Queue",
+        "./drafts/tone/*.variant.tsx",
+        "base"
+      ],
+      "x": 0,
+      "y": 0
+    },
+    {
+      "key": [
+        "comparison",
+        "Scoped alternatives",
+        "packages/conformance/example/measurement/queue.stories.tsx",
+        "Queue",
+        "./drafts/tone/*.variant.tsx",
+        "packages/conformance/example/measurement/drafts/tone/compact.variant.tsx"
+      ],
+      "x": 1560,
+      "y": 0
+    },
+    {
+      "key": [
+        "comparison",
+        "Scoped alternatives",
+        "packages/conformance/example/measurement/queue.stories.tsx",
+        "Queue",
+        "./drafts/tone/*.variant.tsx",
+        "packages/conformance/example/measurement/drafts/tone/spacious.variant.tsx"
+      ],
+      "x": 3120,
+      "y": 0
+    },
+    {
+      "key": ["frame", "Queue A", "A1 Large queue"],
+      "x": 0,
+      "y": 0
+    },
+    {
+      "key": ["frame", "Queue A", "A2 Large queue"],
+      "x": 880,
+      "y": 0
+    },
+    {
+      "key": ["frame", "Queue A", "A3 Huge fixture"],
+      "x": 1760,
+      "y": 0
+    },
+    {
+      "key": ["frame", "Queue A", "A4 Large queue"],
+      "x": 0,
+      "y": 1210
+    },
+    {
+      "key": ["frame", "Queue A", "A5 Large queue"],
+      "x": 880,
+      "y": 1210
+    },
+    {
+      "key": ["frame", "Queue A", "A6 Empty fixture"],
+      "x": 1760,
+      "y": 1210
+    },
+    {
+      "key": ["frame", "Queue B", "B1 Large queue"],
+      "x": 0,
+      "y": 0
+    },
+    {
+      "key": ["frame", "Queue B", "B2 Large queue"],
+      "x": 880,
+      "y": 0
+    },
+    {
+      "key": ["frame", "Queue B", "B3 Huge fixture"],
+      "x": 1760,
+      "y": 0
+    },
+    {
+      "key": ["frame", "Queue B", "B4 Large queue"],
+      "x": 0,
+      "y": 1210
+    },
+    {
+      "key": ["frame", "Queue B", "B5 Large queue"],
+      "x": 880,
+      "y": 1210
+    },
+    {
+      "key": ["frame", "Queue B", "B6 Empty fixture"],
+      "x": 1760,
+      "y": 1210
+    },
+    {
+      "key": ["section", "Queue A"],
+      "x": 0,
+      "y": 0
+    },
+    {
+      "key": ["section", "Queue B"],
+      "x": 0,
+      "y": 2860
+    },
+    {
+      "key": ["section", "Scoped alternatives"],
+      "x": 0,
+      "y": 5720
+    }
+  ]
+}

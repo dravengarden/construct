@@ -69,7 +69,13 @@ export async function ownerCli(cwd: string, socket: string, args: string[]) {
 }
 export function realTree(parent: string, name: string) {
   const root = path.join(parent, name);
-  fs.cpSync(path.join(formatRoot, 'conformance'), root, { recursive: true });
+  const conformance = path.join(formatRoot, 'conformance');
+  const liveMeasurement = path.join(conformance, 'example/measurement');
+  fs.cpSync(conformance, root, {
+    recursive: true,
+    // These tests own their Canvas registrations and expected source count.
+    filter: (source) => source !== liveMeasurement,
+  });
   fs.symlinkSync(path.join(formatRoot, 'node_modules'), path.join(root, 'node_modules'));
   fs.writeFileSync(
     path.join(root, 'package.json'),

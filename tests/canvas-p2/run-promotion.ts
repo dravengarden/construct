@@ -118,10 +118,16 @@ try {
   const canvas = () => f.registry.detail(f.registry.list().find((c) => c.path === realCanvas)!.id)!;
   const selected = async (brief: string, extra: string[] = []) =>
     ownerCli(tree.root, f.sockPath, ['promote', draft(brief), '--canvas', realCanvas, ...extra]);
+  const response = (brief: string, result: Awaited<ReturnType<typeof selected>>) => {
+    try {
+      return JSON.parse(result.stdout);
+    } catch (cause) {
+      throw new Error(JSON.stringify({ brief, ...result }), { cause });
+    }
+  };
   const plan = async (brief: string) => {
     const result = await selected(brief);
-    assert(result.stdout.trim(), JSON.stringify({ brief, exit: result.exit, stderr: result.stderr }));
-    const data = JSON.parse(result.stdout);
+    const data = response(brief, result);
     assert.equal(result.exit, 0, JSON.stringify({ data, stderr: result.stderr }));
     assert.equal(data.status, 'planned');
     console.log(
@@ -140,8 +146,7 @@ try {
   const reject = async (brief: string, code: string, extra: string[] = []) => {
     const result = await selected(brief, extra);
     assert.notEqual(result.exit, 0, result.stdout);
-    assert(result.stdout.trim(), JSON.stringify({ brief, exit: result.exit, stderr: result.stderr }));
-    const data = JSON.parse(result.stdout);
+    const data = response(brief, result);
     assert.equal(data.error.code, code, JSON.stringify(data));
     return data;
   };
