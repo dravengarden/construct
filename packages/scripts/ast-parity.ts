@@ -121,10 +121,10 @@ try {
     await portable.close();
   }
   mkdirSync('artifacts', { recursive: true });
-  writeFileSync('artifacts/canvas-index.json', JSON.stringify(indexed, null, 2) + '\n');
+  writeFileSync('artifacts/canvas-index.json', `${JSON.stringify(indexed, null, 2)}\n`);
   writeFileSync(
     'artifacts/ast-parity.json',
-    JSON.stringify({ metadata: receipts, canvas: projection }, null, 2) + '\n',
+    `${JSON.stringify({ metadata: receipts, canvas: projection }, null, 2)}\n`,
   );
   console.log(
     'Compiled Canvas AST matches Vite values; annotations and DOM match both consumers (7 cases, pure/async/full Scene).',

@@ -27,7 +27,7 @@ export default meta;
 const play = scriptPlay<StoryContext<{ title: string }>>(
   step('first task selection', async (context) => {
     await pause(24);
-    recordTrace('play:' + context.args.title);
+    recordTrace(`play:${context.args.title}`);
     await context.userEvent.click(context.canvas.getByTestId('increment'));
   }),
   step('second task selection', async (context) => {

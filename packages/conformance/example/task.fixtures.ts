@@ -21,14 +21,14 @@ export function tasksFixture(name: string, options: { latency?: number; count?: 
       yield* Effect.acquireRelease(
         Effect.sync(() => {
           acquisitionAudit.acquired.push(name);
-          recordTrace('acquire:' + name);
+          recordTrace(`acquire:${name}`);
         }),
         () =>
           Effect.gen(function* () {
-            recordTrace('release-start:' + name);
+            recordTrace(`release-start:${name}`);
             yield* Effect.sleep(25);
             acquisitionAudit.released.push(name);
-            recordTrace('release-end:' + name);
+            recordTrace(`release-end:${name}`);
           }),
       );
       const data =

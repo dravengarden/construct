@@ -17,7 +17,7 @@ export interface PickerItem {
  * including inside the story frame, closes it.
  */
 export function dropdownPlacement(anchor: HTMLElement | null): Partial<PopoverProps> {
-  if (!anchor || !anchor.isConnected) {
+  if (!anchor?.isConnected) {
     return {
       anchorReference: 'anchorPosition',
       anchorPosition: { top: 72, left: window.innerWidth / 2 },

@@ -3,11 +3,18 @@
 set -euo pipefail
 cd "$(dirname "$0")"
 bun install --frozen-lockfile --registry=https://registry.npmjs.org
+# Keep the warning-as-error policy within the P1 workspace; the root
+# lint recipe continues to cover legacy files with its existing policy.
+(
+  cd ..
+  node_modules/.bin/biome check --error-on-warnings --max-diagnostics=none packages
+)
 bun run typecheck
 bun run build:index
 bun run test:unit
 bun scripts/check-authoring.ts
-../node_modules/.bin/biome lint --config-path biome.authoring.json conformance/example
+../node_modules/.bin/biome lint --config-path biome.authoring.json \
+  --error-on-warnings --max-diagnostics=none conformance/example
 
 repo="$(git rev-parse --show-toplevel)"
 chromium="$(nix build --no-link --print-out-paths --impure --expr \

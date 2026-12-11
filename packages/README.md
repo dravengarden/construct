@@ -21,12 +21,14 @@ nix develop -c just verify-format
 nix develop -c just verify
 ```
 
-The format gate installs the frozen Bun lock, typechecks (including
-compile-only negative tests), compiles the indexer, runs Node tests,
-checks the authoring graph and Biome overrides, then runs browser tests
-and two additional fresh strict-reference runs. It builds the renderer
-and real Storybook, exercises native Manager/portable lifecycle parity
-and seven static metadata/render cases, and checks the knowledge links.
+The format gate installs the frozen Bun lock, checks Biome with warnings
+as errors within the P1 workspace, typechecks (including compile-only
+negative tests), compiles the indexer, runs Node tests, checks the
+authoring graph and Biome overrides (also warnings as errors), then runs
+browser tests and two additional fresh strict-reference runs. It builds
+the renderer and real Storybook, exercises native Manager/portable
+lifecycle parity and seven static metadata/render cases, and checks the
+knowledge links.
 Generated traces are in `artifacts/`; reviewed receipts and reference
 hashes are in `evidence/`.
 

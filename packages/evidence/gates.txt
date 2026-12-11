@@ -268,3 +268,54 @@ T7 strict references: initial explicit recording created only missing references
 Captured native/portable and static AST traces are retained as JSON (whitespace normalized).
 See trace-hashes.txt. The final gate is repeated after staging the receipts,
 before committing T7; the closure itself is out of scope.
+
+P1 owner-approved pre-closure Biome cleanup (base 1ca2ddbace7573d2e8195e1c54ef5cb572a8d793)
+  Recorded UTC: 2026-12-11T00:56:06+00:00
+  Biome 2.6.10: --max-diagnostics=none is the unlimited option (all is rejected).
+
+  Before: root check . => 7 warnings, 19 counted infos; authoring lint => 0 warnings, 1 config deprecation.
+  All warning locations before cleanup:
+    host/src/ListPicker.tsx:20 (useOptionalChain; pre-P1, f15756ac)
+    packages/construct-core/src/authoring.ts:2 (noUnusedImports)
+    packages/construct-core/src/authoring.ts:329 (useOptionalChain)
+    packages/construct-core/src/indexer.ts:271,314,341 (useOptionalChain)
+    packages/construct-react/src/lifecycle.tsx:19 (noUnusedImports)
+  Also cleared all 18 useTemplate informational diagnostics and both deprecated config fields.
+  Root recommended:true pre-dates P1 (e3dfb95); Biome migrate preview replaces it with preset:recommended.
+  Authoring recommended:false becomes preset:none, retaining the existing restricted-global/import overrides.
+  No new rule suppression or severity change; the legacy Host guard is equivalent for null, detached and connected anchors.
+
+  Full root diagnostics (nix develop -c node_modules/.bin/biome check . --max-diagnostics=none --colors=off):
+    Before log SHA-256: 28fc5b3f16bde472ef76b99c99657d7a288b33695866b9360a9ae06be842bcc9
+    After: 208 files, 0 errors, 0 warnings, 0 infos.
+    After log SHA-256: 887a166b1985f65871532a43c8a430de2c1de1c7b6ec76915e7976084fd037fb
+  Authoring diagnostics (cd packages; ../node_modules/.bin/biome lint --config-path biome.authoring.json
+    conformance/example --max-diagnostics=none --colors=off, inside nix develop):
+    Before log SHA-256: 9d4a7613e73ad03b40daf2b80ebf7e861e5b2cee9610a012b7b552aad7b889b6
+    After (also --error-on-warnings): 11 files, 0 errors, 0 warnings, 0 infos.
+    After log SHA-256: e5bdbf9ea59128d93ccaa673fd5d768343bd26f386e9802d3e51410f7e247c48
+  P1-only strict check: node_modules/.bin/biome check --error-on-warnings --max-diagnostics=none packages
+    => 70 files clean; log SHA-256: 5c06ab17629e86ef16398809fd9f14a0fe2b5ee4f708422970cda2e70ea5bebb
+  The root lint recipe retains its original policy. Both Biome commands in verify-format fail on warnings.
+  Negative probe: a temporary P1 file with one unused import gives ordinary check exit 0,
+    strict check exit 1, and actual just verify-format exit 1 at the strict Biome check.
+    The probe file was removed. Gate log SHA-256: 4713fa2eb2b47d912b42622b6e40c6d3e33e726fe6d270cd4ba18efd8bd19d89
+
+  Required gates after cleanup (before this receipt):
+    nix develop -c vasco spec check --require-specs => exit 0
+      Log: /tmp/construct-p1-biome-cleanup-spec.log
+      SHA-256: 4a6eb9efcf4d331b47c846fd318e85a6396124d5c6087aa0825bef183a65eb74
+    nix develop -c just verify-format => exit 0
+      Log: /tmp/construct-p1-biome-cleanup-format.log
+      SHA-256: da771f7f0347c851b7af2c17911c46c3a8c12f3839b19eb1a01c3c0267a0c17c
+    nix develop -c just verify => exit 0
+      Log: /tmp/construct-p1-biome-cleanup-verify.log
+      SHA-256: 4668888b54b1e707350de9ef80b373667281ea79ff193246297b588aa27f7b89
+    Spec check: 0 errors; only the expected parent/child overlap warning.
+    Biome: root and both P1 checks clean.
+    Legacy 75 tests passed; P1 26 Node and 17 browser cases passed.
+    Three fresh strict browser reference runs passed; both reference hashes unchanged.
+    Native/portable lifecycle and seven annotation/DOM cases passed, 50 knowledge links verified.
+    Host/CLI builds, locked format builds, Nix package and flake checks all passed.
+  Repeat complete verify after staging this receipt before the single cleanup commit.
+  Approved spec digest, v1 protocol, trace receipts and screenshot references are unchanged; no closure.

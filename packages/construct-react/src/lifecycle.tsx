@@ -16,7 +16,7 @@ import {
 } from '@construct/core';
 import { RegistryContext, scheduleTask, useAtomValue } from '@effect/atom-react';
 import type { Decorator, StoryContext } from '@storybook/react';
-import { Cause, Context, Option } from 'effect';
+import { Cause, Option } from 'effect';
 import type { Atom } from 'effect/reactivity';
 import { AsyncResult } from 'effect/reactivity';
 import { Component, type ReactNode } from 'react';
@@ -195,7 +195,7 @@ export function reactLifecycle<R, E>(
     };
     const onUnchanged = (storyId: string) => {
       for (const [id, finish] of phases)
-        if (id.startsWith(storyId + ':')) {
+        if (id.startsWith(`${storyId}:`)) {
           finish();
           phases.delete(id);
         }

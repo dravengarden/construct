@@ -1,5 +1,5 @@
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
-import { dirname, extname, relative, resolve, sep } from 'node:path';
+import { dirname, relative, resolve, sep } from 'node:path';
 import ts from 'typescript';
 
 type Role =
@@ -326,7 +326,7 @@ export function checkAuthoring(options: AuthoringOptions): AuthoringDiagnostic[]
         report(file, node, `View side-effect global: ${node.argumentExpression.text}`);
       if (!ts.isCallExpression(node)) return;
       const hook = importedName(file, node.expression);
-      if (!hook || hook.module !== 'react' || !hook.name.startsWith('use')) return;
+      if (hook?.module !== 'react' || !hook.name.startsWith('use')) return;
       if (hook.name === 'useState') {
         const declaration = node.parent;
         const first =

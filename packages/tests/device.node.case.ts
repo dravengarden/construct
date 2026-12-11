@@ -37,7 +37,7 @@ it('ports all 84 current addon geometries; renderer and Host-facing calculations
   // Canonical JSON generated from the read-only addon, commit 48d1887d;
   // compare its hash, not a second runtime device table.
   const hash = createHash('sha256')
-    .update(JSON.stringify(receipt) + '\n')
+    .update(`${JSON.stringify(receipt)}\n`)
     .digest('hex');
   expect(hash).toBe('c4329ac0ce7150947eccb30983fa42991ba30f5c6a22e9bc4c0804238a661c41');
   for (const d of DEVICES)

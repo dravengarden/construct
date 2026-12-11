@@ -55,7 +55,7 @@ it('rejects malformed, computed, spread, duplicate, dynamic, unknown and nonlite
     valid.replace('C({title:', 'other({title:'),
     valid.replace('variants(Review,', "frame('One',Review,{device:'desktop-1512'}),variants(Review,"),
     valid.replace('])]});', "]) ,section('States',[])]});"),
-    valid + "\nconsole.log('side effect');",
+    `${valid}\nconsole.log('side effect');`,
     valid.slice(0, -2),
   ];
   for (const [i, source] of bad.entries()) {
@@ -118,7 +118,7 @@ export const Inherited=meta.story({...s({fixtureName:'other',fixtures:OpaqueLaye
     Restored: { fixtureName: 'extend', bar: [{ id: 'root', type: 'Bar', children: [] }] },
     Inherited: { fixtureName: 'other', bar: [{ id: 'root', type: 'Bar', children: [] }] },
   });
-  expect(indexStoryAnnotations('state.stories.ts', metaSource + `export const Absent=meta.story({});`, {})).toEqual({
+  expect(indexStoryAnnotations('state.stories.ts', `${metaSource}export const Absent=meta.story({});`, {})).toEqual({
     Absent: { fixtureName: 'meta' },
   });
 });
@@ -137,6 +137,6 @@ it('rejects ambiguous/overwriting parameters, nonliteral metadata and invalid st
   ];
   for (const source of bad)
     expect(() =>
-      indexStoryAnnotations('bad.stories.ts', metaSource + `export const Bad=meta.story({${source}});`, {}),
+      indexStoryAnnotations('bad.stories.ts', `${metaSource}export const Bad=meta.story({${source}});`, {}),
     ).toThrow(/bad\.stories\.ts:\d+:\d+:/);
 });

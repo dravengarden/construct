@@ -142,7 +142,7 @@ try {
     captureReconfigured,
   };
   mkdirSync('artifacts', { recursive: true });
-  writeFileSync('artifacts/lifecycle.json', JSON.stringify(report, null, 2) + '\n');
+  writeFileSync('artifacts/lifecycle.json', `${JSON.stringify(report, null, 2)}\n`);
   assert.deepEqual(comparable(firstPortable), comparable(firstNative));
   assert.deepEqual(comparable(nextPortable), comparable(nextNative));
   assert.equal(nextPortable?.trace.filter((e) => e === 'beforeAll').length, 1);

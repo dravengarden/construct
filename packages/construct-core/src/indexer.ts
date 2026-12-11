@@ -268,7 +268,7 @@ function annotation(r: Reader, node: ts.Expression, imports: Map<string, ImportR
       )
         return r.fail(p, 'Ambiguous annotation spread');
       const ref = imports.get(expression.expression.text);
-      if (!ref || ref.module !== '@construct/core' || !['scene', 'fixtureAnnotation'].includes(ref.exported))
+      if (ref?.module !== '@construct/core' || !['scene', 'fixtureAnnotation'].includes(ref.exported))
         return r.fail(p, 'Only recognized Fixture/Scene helper spreads are supported');
       if (helper || direct) r.fail(p, 'Overwriting or duplicate parameters at this annotation level');
       const fields = new Map<string, ts.Expression>();
@@ -311,7 +311,7 @@ export function indexPreviewAnnotations(path: string, source: string): Effective
   if (!ts.isCallExpression(expr) || !ts.isIdentifier(expr.expression) || expr.arguments.length !== 1)
     return r.fail(expr, 'Expected literal definePreview()');
   const ref = imports.get(expr.expression.text);
-  if (!ref || ref.exported !== 'definePreview' || !['@storybook/react-vite', '@storybook/react'].includes(ref.module))
+  if (ref?.exported !== 'definePreview' || !['@storybook/react-vite', '@storybook/react'].includes(ref.module))
     r.fail(expr, 'Expected imported definePreview');
   return annotation(r, expr.arguments[0]!, imports);
 }
@@ -338,7 +338,7 @@ export function indexStoryAnnotations(path: string, source: string, preview: Eff
       }
       if (method === 'meta') {
         const ref = imports.get(receiver.text);
-        if (!ref || ref.exported !== 'default' || !/^\.\.?\/(?:.*\/)?preview(?:\.[cm]?[jt]sx?)?$/.test(ref.module))
+        if (ref?.exported !== 'default' || !/^\.\.?\/(?:.*\/)?preview(?:\.[cm]?[jt]sx?)?$/.test(ref.module))
           r.fail(expression, 'Expected imported preview.meta');
         if (meta || expression.arguments.length !== 1) r.fail(expression, 'Expected one literal meta');
         meta = {

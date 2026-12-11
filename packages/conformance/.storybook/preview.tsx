@@ -24,20 +24,20 @@ if (location.pathname.endsWith('/iframe.html'))
 
 export const loader = (level: string) => async () => {
   await pause(16);
-  recordTrace('loader:' + level);
-  return { [level]: level, [level + 'Time']: Date.now() };
+  recordTrace(`loader:${level}`);
+  return { [level]: level, [`${level}Time`]: Date.now() };
 };
 export const before = (level: string) => async () => {
   await pause(8);
-  recordTrace('before:' + level);
+  recordTrace(`before:${level}`);
   return async () => {
     await pause(16);
-    recordTrace('cleanup:' + level);
+    recordTrace(`cleanup:${level}`);
   };
 };
 export const after = (level: string) => async () => {
   await pause(8);
-  recordTrace('after:' + level);
+  recordTrace(`after:${level}`);
 };
 export const decorate =
   (level: string): Decorator =>
