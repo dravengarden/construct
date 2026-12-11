@@ -7,6 +7,7 @@ import { BarJobs } from './bars';
 import type { DevFetcher } from './canvas-index';
 import { CanvasRegistry } from './canvas-registry';
 import type { RouteReader } from './canvas-routes';
+import { CanvasVerifier, type JobRunner, runCdpVerification } from './canvas-verifier';
 import { createFetchHandler, EventHub } from './http';
 import { ReviewRegistry } from './reviews';
 import { SnapshotService } from './snapshots';
@@ -33,6 +34,7 @@ export interface ServeOptions {
   canvasRoutes?: RouteReader;
   canvasFetcher?: DevFetcher;
   canvasLocalTest?: boolean;
+  canvasRunner?: JobRunner;
 }
 
 /** Stable CSRF token derived from a persisted secret (survives restarts). */
@@ -72,6 +74,12 @@ export function serve(opts: ServeOptions): { stop(): void } {
     localTest: opts.canvasLocalTest,
     emit: (e) => events.emit(e),
   });
+  const canvasVerifier = new CanvasVerifier(
+    canvases,
+    opts.hostOrigin,
+    opts.hostDir,
+    opts.canvasRunner ?? (opts.cdpUrl ? (job) => runCdpVerification(opts.cdpUrl!, job) : null),
+  );
   let canvasBusy = false;
   const canvasPoll = setInterval(async () => {
     if (canvasBusy) return;
@@ -252,6 +260,7 @@ export function serve(opts: ServeOptions): { stop(): void } {
     fetch: createFetchHandler({
       registry,
       canvases,
+      canvasJobs: canvasVerifier.jobs,
       snapshots,
       hostDir: opts.hostDir,
       hostOrigin: opts.hostOrigin,
@@ -265,6 +274,7 @@ export function serve(opts: ServeOptions): { stop(): void } {
   const sock = startAgentSocket(sockPath, {
     registry,
     canvases,
+    canvasVerifier,
     navigateCanvas: (target) => events.navigateCanvas(target),
     hostOrigin: opts.hostOrigin,
     emit: (e) => events.emit(e),

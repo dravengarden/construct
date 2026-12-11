@@ -10,6 +10,7 @@ import { agentRequest } from '../../cli/main';
 import type { DevLease, RouteClaim, RouteRetire } from '../../packages/construct-core/src/registry-contract';
 import { CanvasRegistry } from '../../service/canvas-registry';
 import { ConditionalRouteFake } from '../../service/canvas-routes';
+import { CanvasVerifier, type JobRunner } from '../../service/canvas-verifier';
 import { createFetchHandler, EventHub } from '../../service/http';
 import { ReviewRegistry } from '../../service/reviews';
 import { startAgentSocket } from '../../service/socket';
@@ -74,7 +75,7 @@ export function realTree(parent: string, name: string) {
     },
   };
 }
-export async function devHarness() {
+export async function devHarness(options?: { browserHost?: boolean; runner?: JobRunner }) {
   const scratch = fs.mkdtempSync(path.join(tmpdir(), 'construct-p2-dev-'));
   const route = new ConditionalRouteFake(true);
   let refuse = false;
@@ -99,29 +100,38 @@ export async function devHarness() {
       }
     },
   });
+  let hostFetch: ReturnType<typeof createFetchHandler>;
+  const hostServer = options?.browserHost
+    ? Bun.serve({ hostname: '127.0.0.1', port: 0, fetch: (req) => hostFetch(req) })
+    : undefined;
+  const effectiveHostOrigin = hostServer ? `http://127.0.0.1:${hostServer.port}` : hostOrigin;
+  const hostDir = hostServer ? path.resolve(import.meta.dir, '../../host/dist') : null;
   const events = new EventHub();
   const registry = new CanvasRegistry(path.join(scratch, 'canvas.sqlite'), {
     routes: route,
     localTest: true,
     emit: (e) => events.emit(e),
   });
+  const verifier = new CanvasVerifier(registry, effectiveHostOrigin, hostDir, options?.runner ?? null);
   const legacyStore = new ReviewStore(path.join(scratch, 'legacy.sqlite')),
     legacy = new ReviewRegistry(legacyStore, () => undefined);
   const sockPath = path.join(scratch, 'agent.sock');
   const socket = startAgentSocket(sockPath, {
     registry: legacy,
     canvases: registry,
-    hostOrigin,
+    hostOrigin: effectiveHostOrigin,
+    canvasVerifier: verifier,
     emit: (e) => events.emit(e),
     allowedUids: [uid],
   });
   if (!socket.listening) await once(socket, 'listening');
-  const hostFetch = createFetchHandler({
+  hostFetch = createFetchHandler({
     registry: legacy,
     canvases: registry,
-    hostDir: null,
+    hostDir,
+    canvasJobs: verifier.jobs,
     events,
-    hostOrigin,
+    hostOrigin: effectiveHostOrigin,
     csrfToken: 'test-csrf',
   });
   const trees: ReturnType<typeof realTree>[] = [];
@@ -136,7 +146,7 @@ export async function devHarness() {
       tree.root,
       sockPath,
       `http://127.0.0.1:${routeServer.port}`,
-      hostOrigin,
+      effectiveHostOrigin,
       signals,
       formatRoot,
     ];
@@ -215,6 +225,8 @@ export async function devHarness() {
     events,
     sockPath,
     hostFetch,
+    hostOrigin: effectiveHostOrigin,
+    verifier,
     tree(name = 'repo') {
       const t = realTree(scratch, name);
       trees.push(t);
@@ -238,9 +250,9 @@ export async function devHarness() {
     },
     async capability(id: string) {
       const res = await hostFetch(
-        new Request(`${hostOrigin}/api/canvases/${encodeURIComponent(id)}/layout-capability`, {
+        new Request(`${effectiveHostOrigin}/api/canvases/${encodeURIComponent(id)}/layout-capability`, {
           method: 'POST',
-          headers: { origin: hostOrigin, 'sec-fetch-site': 'same-origin', 'x-sbr-csrf': 'test-csrf' },
+          headers: { origin: effectiveHostOrigin, 'sec-fetch-site': 'same-origin', 'x-sbr-csrf': 'test-csrf' },
         }),
       );
       if (!res.ok) throw new Error(`Capability failed: ${res.status} ${await res.text()}`);
@@ -252,6 +264,7 @@ export async function devHarness() {
       await registry.close();
       legacyStore.close();
       routeServer.stop(true);
+      hostServer?.stop(true);
       for (const t of trees) t.cleanLock();
       fs.rmSync(scratch, { recursive: true, force: true });
     },

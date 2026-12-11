@@ -125,3 +125,34 @@ and a later valid successor write produced
 `51923e83948e59202c3281140ff2ee51b5260dbd58469c8933f274ef00f7911a`.
 T3b adds actual browser runtime receipts; no renderer-valid or physical
 device claim is made from these transport/write tests.
+
+## T3b — actual runtime verifier / shared admission client
+
+The reusable browser client is
+[canvas-client.ts](../construct-core/src/canvas-client.ts).
+The [internal Host parent](../../host/src/canvas/job-entry.ts) and
+[service verifier](../../service/canvas-verifier.ts) issue a bounded one-use
+job/document identity, admit the exact registered iframe origin and graph,
+verify actual ready/idle, and require the async document-dispose ACK before
+returning a receipt. The parent never reads adopter DOM. Production CDP
+navigates only the internal Host-origin parent; no public capture/control API.
+
+`nix develop -c just verify-canvas` builds the actual Host asset and runs
+`tests/canvas-p2/run-verifier.ts` with the locked Chromium. The local
+Playwright and separate real CDP browser runs both returned the effective
+Overview Scene digest
+`sha256:aed0be6a0b96b62e94ecdf81db573620f1d9b05b5c43764c903bb1081de368bf`
+(402x728, DPR 1, capture, en-GB, UTC, light, actual huge Fixture selection,
+normal play). The trace includes `release-end:huge`,
+`cleanup:preview` and `beforeAll-release-end` before the receipt is
+accepted. This required one pinned optimizer generation/shared React
+identity; dynamic optimizer re-generation had produced a duplicate React
+instance and was removed from the locked plugin.
+
+Wrong boot identity, different parent origin (browser CSP refusal), reused
+job URL, source changed before publication, literal nonexistent Fixture and
+a nonsettling loader cannot produce runtime pass. The actual CLI via the
+local agent socket reports offline static-only / not_run and online
+renderer-verified receipts, but cannot claim full validity until T4's
+scoped type/authoring checks. This is not physical-device, product Snapshot
+or live-pool evidence.

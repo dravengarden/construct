@@ -137,7 +137,8 @@ export function agentRequest(socketPath: string, req: unknown): Promise<unknown>
   return new Promise((resolve, reject) => {
     const sock = net.connect(socketPath);
     let buf = '';
-    sock.setTimeout(30_000, () => {
+    const canvasCheck = typeof req === 'object' && req !== null && Reflect.get(req, 'op') === 'canvas-check';
+    sock.setTimeout(canvasCheck ? 45_000 : 30_000, () => {
       sock.destroy();
       reject(new CliError('agent socket timed out'));
     });
@@ -372,7 +373,7 @@ export async function runCli(
       if (!file) throw new CliError('usage: construct check <file> [--offline]', 2);
       if (file.endsWith('.canvas.ts')) {
         const { checkCanvas } = await import('./canvas/commands');
-        return checkCanvas(file, flags.has('offline'), asJson, io);
+        return checkCanvas(file, flags.has('offline'), asJson, io, (req) => agentRequest(sockPath, req));
       }
       const r = await checkFile(path.resolve(io.cwd, file), flags.has('offline'));
       let barsChecked = false;

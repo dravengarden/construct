@@ -203,18 +203,38 @@ export async function startDevVite(options: DevViteOptions) {
         deny: ['**/.git/**', '**/.env*', '**/*.{pem,key,crt}'],
       },
     },
-    resolve: { tsconfigPaths: true },
+    // One prebundle, before any admitted graph runs. Dynamic optimizer
+    // generations can otherwise give ReactDOM and an atom hook different
+    // React module instances in the same iframe.
+    resolve: {
+      tsconfigPaths: true,
+      dedupe: [
+        'react',
+        'react-dom',
+        'effect',
+        '@effect/atom-react',
+        'storybook',
+        '@storybook/react',
+        '@storybook/react-vite',
+      ],
+    },
     optimizeDeps: {
-      noDiscovery: false,
+      noDiscovery: true,
       entries: [],
       include: [
         'react',
+        'react/jsx-runtime',
+        'react/jsx-dev-runtime',
         'react-dom',
         'react-dom/client',
         'effect',
         'effect/reactivity',
         '@effect/atom-react',
         '@sinonjs/fake-timers',
+        '@storybook/react',
+        '@storybook/react-vite',
+        'storybook/preview-api',
+        'storybook/internal/core-events',
       ],
     },
   });

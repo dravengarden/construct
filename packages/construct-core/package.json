@@ -17,7 +17,8 @@
     "./layout-contract": "./src/layout-contract.ts",
     "./registry-contract": "./src/registry-contract.ts",
     "./canvas-bridge": "./src/canvas-bridge.ts",
-    "./frame-request": "./src/frame-request.ts"
+    "./frame-request": "./src/frame-request.ts",
+    "./canvas-client": "./src/canvas-client.ts"
   },
   "dependencies": {
     "effect": "4.2.1",

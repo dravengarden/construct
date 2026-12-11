@@ -433,16 +433,21 @@ describe('T1b cross-process lock and amended expiry semantics', () => {
           { stdout: 'pipe', stderr: 'pipe' },
         );
         children.push(owner);
-        await until(path.join(f.scratch, 'authorized'));
+        await until(path.join(f.scratch, 'authorizing'));
         const successor = Bun.spawn([process.execPath, worker, 'successor', f.root, f.stateRoot, f.scratch], {
           stdout: 'pipe',
           stderr: 'pipe',
         });
         children.push(successor);
         await until(path.join(f.scratch, 'waiting'));
-        await Bun.sleep(600);
+        // Deterministic barrier: successor requests the lock before the
+        // grant exists, rather than relying on a scheduler-sensitive sleep.
         expect(fs.existsSync(path.join(f.scratch, 'installed'))).toBe(false);
+        fs.writeFileSync(path.join(f.scratch, 'release-authorize'), 'yes');
         await Promise.all(children.map(finish));
+        expect(Number(fs.readFileSync(path.join(f.scratch, 'installed-clock'), 'utf8'))).toBeGreaterThanOrEqual(
+          Number(fs.readFileSync(path.join(f.scratch, 'actual-rename-clock'), 'utf8')),
+        );
         const traceText = fs.readFileSync(trace, 'utf8');
         expect(traceText).toContain('design.canvas.layout.json');
         expect(traceText).toContain('(DELAYED)');

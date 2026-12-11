@@ -12,6 +12,7 @@ import { LIMITS } from '../shared/limits';
 import type { ServerEvent } from '../shared/types';
 import { storyBarResult } from './bars';
 import { type CanvasRegistry, CanvasRegistryError } from './canvas-registry';
+import type { InternalCanvasJobs } from './canvas-verifier';
 import type { ReviewRegistry } from './reviews';
 import type { SnapshotService } from './snapshots';
 import { acceptHostBatch, type Telemetry } from './telemetry';
@@ -19,6 +20,7 @@ import { acceptHostBatch, type Telemetry } from './telemetry';
 export interface AppDeps {
   registry: ReviewRegistry;
   canvases?: CanvasRegistry;
+  canvasJobs?: InternalCanvasJobs;
   snapshots?: SnapshotService;
   hostDir: string | null;
   hostOrigin: string;
@@ -343,6 +345,11 @@ export function createFetchHandler(deps: AppDeps): (req: Request) => Promise<Res
           headers: { Location: `${deps.hostOrigin}${url.pathname}${url.search}`, 'Cache-Control': 'no-store' },
         });
       }
+      if (url.pathname.startsWith('/__construct/internal/')) {
+        if (req.method !== 'GET' || !deps.canvasJobs) return new Response('Not found', { status: 404 });
+        return deps.canvasJobs.serve(url);
+      }
+      if (url.pathname === '/canvas-job.html') return new Response('Not found', { status: 404 });
       if (url.pathname.startsWith('/api/')) return await api(req, url);
       if (req.method !== 'GET' && req.method !== 'HEAD') return new Response('method not allowed', { status: 405 });
       return serveHost(url.pathname);

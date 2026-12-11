@@ -1,0 +1,29 @@
+import { z } from 'zod';
+import { runtimeReceiptSchema } from './canvas-bridge';
+import { bootEnvironmentSchema, relativePathSchema, storyReferenceSchema } from './identity';
+import { frameIdentitySchema, httpsOriginSchema, localTestOriginSchema } from './registry-contract';
+import { assignmentSchema, wireKey, wireText } from './wire';
+
+export const verificationJobSchema = z.strictObject({
+  jobId: wireKey,
+  documentId: wireKey,
+  url: z.string().max(16384),
+  origin: z.union([httpsOriginSchema, localTestOriginSchema]),
+  identity: frameIdentitySchema,
+  assignment: assignmentSchema,
+  boot: bootEnvironmentSchema,
+  story: storyReferenceSchema,
+  variant: relativePathSchema.nullable(),
+  deadlineMs: z.number().int().min(500).max(20000),
+  mode: z.literal('check'),
+});
+export type VerificationJob = z.infer<typeof verificationJobSchema>;
+export const verificationResultSchema = z.union([
+  z.strictObject({ jobId: wireKey, status: z.literal('pass'), receipt: runtimeReceiptSchema }),
+  z.strictObject({
+    jobId: wireKey,
+    status: z.enum(['fail', 'unavailable']),
+    error: z.strictObject({ tag: wireText, message: wireText }),
+  }),
+]);
+export type VerificationResult = z.infer<typeof verificationResultSchema>;

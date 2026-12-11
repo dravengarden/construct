@@ -5,6 +5,7 @@ import { LayoutWriter } from '../../cli/canvas/layout';
 import { WorktreeMutationLock } from '../../cli/canvas/lock';
 import { resolveCanvas } from '../../cli/canvas/static';
 import { Worktree } from '../../cli/canvas/worktree';
+import { monotonicMs } from '../../shared/canvasCapabilities';
 import { canvasPath, grant, leaseWindow, sidecar } from './worktree-fixture';
 
 const [mode, root, stateRoot, signals] = process.argv.slice(2);
@@ -28,6 +29,7 @@ try {
       const bytes = fs.readFileSync(path.join(tree.root, sidecar), 'utf8');
       held.install({ sessionId: 'session-2', incarnation: 'inc-2', writeFence: 2 });
       signal('installed', bytes);
+      signal('installed-clock', String(monotonicMs()));
     });
   } else if (mode === 'write' || mode === 'rollback') {
     const canvas = resolveCanvas(tree, canvasPath);
@@ -39,6 +41,12 @@ try {
       {
         current: () => window,
         async authorize(request) {
+          signal('authorizing');
+          const deadline = performance.now() + 10000;
+          while (!fs.existsSync(path.join(signals, 'release-authorize'))) {
+            if (performance.now() > deadline) throw new Error('Grant preparation barrier timeout');
+            await Bun.sleep(10);
+          }
           issuedAt = performance.now();
           signal('authorized');
           return grant(request, 500);
@@ -47,6 +55,7 @@ try {
       {
         renamed() {
           signal('actual-rename', String(performance.now() - issuedAt));
+          signal('actual-rename-clock', String(monotonicMs()));
           if (mode === 'rollback') throw new Error('injected failure after rename');
         },
       },

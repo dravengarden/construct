@@ -28,7 +28,11 @@ function baseApplied(state: AppliedState): CanvasApplied {
 }
 // P2 identity admission wraps the P1 actual portable lifecycle. Later
 // tasks add only capabilities that the endpoint really supports.
-export function attachCanvasBridge(options: CanvasEndpointOptions, observe?: (session: DocumentSession) => void) {
+export function attachCanvasBridge(
+  options: CanvasEndpointOptions,
+  observe?: (session: DocumentSession) => void,
+  initialEvent?: MessageEvent,
+) {
   let port: MessagePort | undefined;
   let initializing = false;
   function send(event: CanvasEvent) {
@@ -103,4 +107,5 @@ export function attachCanvasBridge(options: CanvasEndpointOptions, observe?: (se
     }
   }
   window.addEventListener('message', onInit);
+  if (initialEvent) void onInit(initialEvent);
 }

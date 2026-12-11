@@ -24,3 +24,9 @@ export function canvasUrl(origin: string, target: CanvasNavigateTarget) {
   for (const [key, value] of Object.entries(valid)) if (value !== undefined) url.searchParams.set(key, value);
   return url.toString();
 }
+
+export const canvasCheckRequestSchema = z.strictObject({
+  op: z.literal('canvas-check'),
+  id: canvasIdSchema,
+  memberId: frameIdSchema,
+});

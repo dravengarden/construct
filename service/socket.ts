@@ -7,7 +7,12 @@
  */
 import fs from 'node:fs';
 import net from 'node:net';
-import { type CanvasNavigateTarget, canvasLookupSchema, canvasUrl } from '../shared/canvasNavigation';
+import {
+  type CanvasNavigateTarget,
+  canvasCheckRequestSchema,
+  canvasLookupSchema,
+  canvasUrl,
+} from '../shared/canvasNavigation';
 import { CanvasInputError } from '../shared/canvasPaths';
 import { LIMITS } from '../shared/limits';
 import { isReviewId, readReviewConfig } from '../shared/reviewConfig';
@@ -15,6 +20,7 @@ import { fetchStorybookJson } from '../shared/storybookFetch';
 import type { ServerEvent } from '../shared/types';
 import { hostUrl, type NavigateTarget, type Shell } from '../shared/types';
 import { type CanvasRegistry, CanvasRegistryError } from './canvas-registry';
+import type { CanvasVerifier } from './canvas-verifier';
 import { type PeerCred, peerCred } from './peercred';
 import { RegistryError, type ReviewRegistry } from './reviews';
 import { summarize } from './telemetry';
@@ -22,6 +28,7 @@ import { summarize } from './telemetry';
 export interface SocketDeps {
   registry: ReviewRegistry;
   canvases?: CanvasRegistry;
+  canvasVerifier?: CanvasVerifier;
   navigateCanvas?: (target: CanvasNavigateTarget) => void;
   hostOrigin: string;
   emit: (e: ServerEvent) => void;
@@ -68,6 +75,12 @@ export async function handleAgentRequest(deps: SocketDeps, actor: string, req: u
       if (error instanceof CanvasInputError) return fail('invalid', error.message);
       return fail('unavailable', 'Verified dev index/route unavailable');
     }
+  }
+  if (r.op === 'canvas-check') {
+    const parsed = canvasCheckRequestSchema.safeParse(req);
+    if (!parsed.success) return fail('invalid', 'Invalid registered Canvas/member check');
+    if (!deps.canvasVerifier) return fail('unavailable', 'Headless Canvas verifier unavailable');
+    return { ok: true, result: await deps.canvasVerifier.verify(parsed.data.id, parsed.data.memberId) };
   }
   if (typeof r.op === 'string' && ['canvas-list', 'canvas-show', 'canvas-open'].includes(r.op)) {
     const parsed = canvasLookupSchema.safeParse(req);
@@ -234,6 +247,8 @@ export function startAgentSocket(socketPath: string, deps: SocketDeps): net.Serv
         reply(fail('bad_json', 'invalid JSON'));
         return;
       }
+      if (typeof parsed === 'object' && parsed !== null && Reflect.get(parsed, 'op') === 'canvas-check')
+        sock.setTimeout(45000);
       handleAgentRequest(deps, actor, parsed).then(reply, (e) => {
         console.error('agent request failed', e);
         reply(fail('internal', 'internal error'));

@@ -1,4 +1,12 @@
+import {
+  type MemberCheck,
+  memberCheckSchema,
+  verifiedReceiptIdentity,
+} from '../../packages/construct-core/src/canvas-bridge';
+import { matchesAssignment } from '../../packages/construct-core/src/canvas-client';
+import { canonicalJson } from '../../packages/construct-core/src/identity';
 import { decodeLayoutMutation, MUTATION_BYTES } from '../../packages/construct-core/src/layout-contract';
+import { type CanvasSource, publicCanvasSchema } from '../../packages/construct-core/src/registry-contract';
 import { canvasIdSchema } from '../../shared/canvasNavigation';
 import { CanvasInputError, canvasId } from '../../shared/canvasPaths';
 import { diagnostic } from '../../shared/canvasSource';
@@ -9,7 +17,69 @@ import { readLayout, resolveCanvas } from './static';
 import { Worktree } from './worktree';
 
 type Io = { out: (text: string) => void; cwd: string };
-export async function checkCanvas(file: string, offline: boolean, json: boolean, io: Io) {
+type AgentRequest = (request: unknown) => Promise<unknown>;
+export async function runtimeChecks(canvas: CanvasSource, agent: AgentRequest): Promise<MemberCheck[]> {
+  const unavailable = (message: string): MemberCheck[] =>
+    canvas.members.map((m) => ({ memberId: m.id, static: 'pass', runtime: 'unavailable', diagnostics: [message] }));
+  try {
+    const current = publicCanvasSchema.parse(await agent({ op: 'canvas-show', id: canvas.id }));
+    if (current.status !== 'live' || !current.sessionId || current.semanticRevision !== canvas.semanticRevision)
+      return unavailable('Registered Canvas is not the current local semantic revision');
+    const checks: MemberCheck[] = [];
+    for (const member of canvas.members) {
+      const live = current.members.find((m) => m.id === member.id);
+      if (!live || live.sourceRevision !== member.sourceRevision) {
+        checks.push({
+          memberId: member.id,
+          static: 'pass',
+          runtime: 'unavailable',
+          diagnostics: ['Registered member source revision differs'],
+        });
+        continue;
+      }
+      const result = memberCheckSchema.parse(await agent({ op: 'canvas-check', id: canvas.id, memberId: member.id }));
+      if (result.memberId !== member.id) return unavailable('Unrelated member receipt');
+      if (result.runtime === 'pass') {
+        const receipt = await verifiedReceiptIdentity(result.receipt);
+        if (
+          !receipt ||
+          receipt.identity.sessionId !== current.sessionId ||
+          receipt.identity.canvasId !== canvas.id ||
+          receipt.identity.sourceRevision !== live.sourceRevision ||
+          receipt.identity.graphId !== live.graphId ||
+          receipt.identity.graphRevision !== live.graphRevision ||
+          canonicalJson(receipt.assignment.story) !== canonicalJson(member.story) ||
+          receipt.assignment.variant !== member.variant ||
+          receipt.assignment.playMode !== member.assignment.playMode ||
+          !matchesAssignment({ ...receipt.assignment, story: member.assignment.story }, member.assignment)
+        )
+          return unavailable('Runtime receipt does not match current declared inputs');
+      }
+      checks.push(result);
+    }
+    const latest = publicCanvasSchema.parse(await agent({ op: 'canvas-show', id: canvas.id }));
+    if (
+      latest.status !== 'live' ||
+      latest.sessionId !== current.sessionId ||
+      latest.semanticRevision !== current.semanticRevision ||
+      current.members.some((m) => {
+        const fresh = latest.members.find((n) => n.id === m.id);
+        return (
+          !fresh ||
+          fresh.sourceRevision !== m.sourceRevision ||
+          fresh.graphId !== m.graphId ||
+          fresh.graphRevision !== m.graphRevision ||
+          fresh.status !== m.status
+        );
+      })
+    )
+      return unavailable('Source changed during runtime checks');
+    return checks;
+  } catch (error) {
+    return unavailable(error instanceof Error ? error.message : String(error));
+  }
+}
+export async function checkCanvas(file: string, offline: boolean, json: boolean, io: Io, agent?: AgentRequest) {
   let tree: Worktree | undefined;
   try {
     tree = Worktree.select(io.cwd);
@@ -19,14 +89,45 @@ export async function checkCanvas(file: string, offline: boolean, json: boolean,
       canvas.status !== 'static-only' ||
       canvas.members.some((m) => m.status === 'invalid' || m.status === 'missing') ||
       canvas.layout.state === 'invalid';
+    let checks: MemberCheck[] = [];
+    if (!offline && !invalid && agent) {
+      checks = await runtimeChecks(canvas, agent);
+      const after = resolveCanvas(tree, relative);
+      if (
+        after.semanticRevision !== canvas.semanticRevision ||
+        canonicalJson(after.members.map((m) => [m.id, m.sourceRevision])) !==
+          canonicalJson(canvas.members.map((m) => [m.id, m.sourceRevision]))
+      )
+        checks = canvas.members.map((m) => ({
+          memberId: m.id,
+          static: 'pass',
+          runtime: 'unavailable',
+          diagnostics: ['Local source changed during runtime checks'],
+        }));
+    }
+    const runtime =
+      offline || invalid
+        ? 'not_run'
+        : checks.some((c) => c.static === 'fail' || c.runtime === 'fail')
+          ? 'fail'
+          : canvas.members.length > 0 &&
+              checks.length === canvas.members.length &&
+              checks.every((c) => c.runtime === 'pass')
+            ? 'pass'
+            : 'unavailable';
     const result = {
       kind: 'canvas',
       id: canvas.id,
       path: relative,
-      status: invalid ? 'invalid' : 'static-only',
+      status:
+        invalid || runtime === 'fail'
+          ? 'invalid'
+          : runtime === 'pass'
+            ? 'runtime-verified-static-incomplete'
+            : 'static-only',
       fullyValid: false,
       static: { astPaths: invalid ? 'fail' : 'pass', types: 'not_run', authoring: 'not_run' },
-      runtime: offline ? 'not_run' : 'unavailable',
+      runtime,
       semanticRevision: canvas.semanticRevision,
       layout: canvas.layout,
       diagnostics: [
@@ -40,7 +141,8 @@ export async function checkCanvas(file: string, offline: boolean, json: boolean,
         variant: m.variant,
         status: m.status,
         sourceRevision: m.sourceRevision,
-        runtime: offline ? 'not_run' : 'unavailable',
+        runtime: offline || invalid ? 'not_run' : (checks.find((c) => c.memberId === m.id)?.runtime ?? 'unavailable'),
+        ...(checks.find((c) => c.memberId === m.id) ? { check: checks.find((c) => c.memberId === m.id)! } : {}),
       })),
     };
     io.out(
@@ -48,7 +150,9 @@ export async function checkCanvas(file: string, offline: boolean, json: boolean,
         ? JSON.stringify(result, null, 2)
         : `${result.status}: ${relative}\nRenderer validity: ${result.runtime}\n${result.diagnostics.map((d) => `${d.path}: ${d.message}`).join('\n')}`,
     );
-    return invalid ? 2 : offline ? 0 : 1;
+    // T4 completes scoped type/authoring checks. Runtime evidence alone
+    // cannot yet make the online command fully valid.
+    return invalid || runtime === 'fail' ? 2 : offline ? 0 : 1;
   } catch (error) {
     const result = {
       kind: 'canvas',

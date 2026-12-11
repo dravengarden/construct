@@ -22,6 +22,12 @@ export async function startDevFrame(
   loadStory: () => Promise<Record<string, unknown>>,
 ) {
   if (window.parent === window) throw new Error('Construct renderer requires its admitted Host parent');
+  let pending: MessageEvent | undefined;
+  const early = (event: MessageEvent) => {
+    if (!pending && event.source === window.parent && event.origin === config.hostOrigin && event.ports.length === 1)
+      pending = event;
+  };
+  window.addEventListener('message', early);
   const boot = normalizeBoot(config.boot);
   // Native-preview prelude compatibility: the exact validated boot values
   // are available before importing the actual CSF graph. The prelude
@@ -57,16 +63,21 @@ export async function startDevFrame(
   if (!root) throw new Error('Renderer root missing');
   const factory = preview.default as { composed: { beforeAll?: () => unknown } };
   if (!factory?.composed) throw new Error('Indexed preview is not a CSF factory');
-  attachCanvasBridge({
-    root,
-    env,
-    lifecycle: documentLifecycle(env),
-    preview: factory,
-    stories: { [config.storyId]: story },
-    identity: config.identity,
-    memberId: config.memberId,
-    storyId: config.storyId,
-    assignmentId: config.assignmentId,
-    hostOrigin: config.hostOrigin,
-  });
+  window.removeEventListener('message', early);
+  attachCanvasBridge(
+    {
+      root,
+      env,
+      lifecycle: documentLifecycle(env),
+      preview: factory,
+      stories: { [config.storyId]: story },
+      identity: config.identity,
+      memberId: config.memberId,
+      storyId: config.storyId,
+      assignmentId: config.assignmentId,
+      hostOrigin: config.hostOrigin,
+    },
+    undefined,
+    pending,
+  );
 }
