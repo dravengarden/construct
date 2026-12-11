@@ -1,4 +1,5 @@
-import { CanvasInputError } from '../../shared/canvasPaths';
+import { canvasIdSchema } from '../../shared/canvasNavigation';
+import { CanvasInputError, canvasId } from '../../shared/canvasPaths';
 import { diagnostic } from '../../shared/canvasSource';
 import { layoutPositions } from './layout';
 import { readLayout, resolveCanvas } from './static';
@@ -94,5 +95,15 @@ export async function layoutCanvas(file: string, flags: Map<string, string | tru
     return error instanceof CanvasInputError && error.operational ? 1 : 2;
   } finally {
     tree?.close();
+  }
+}
+
+export function lookupCanvasId(selector: string, cwd: string) {
+  if (canvasIdSchema.safeParse(selector).success) return selector;
+  const tree = Worktree.select(cwd);
+  try {
+    return canvasId(tree, tree.explicit(selector, '.canvas.ts'));
+  } finally {
+    tree.close();
   }
 }

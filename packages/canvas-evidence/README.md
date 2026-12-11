@@ -73,3 +73,25 @@ respectively. The higher fence then rejects the original writer.
 The serving dev HTTP/owner-local CLI path, registry authorization and real
 runtime receipts belong to subsequent tasks; offline CLI does not pretend
 to implement them or to be fully renderer-valid.
+
+## T2 — service registry / X1 target contract
+
+Reproduce: `nix develop -c bun test tests/canvas-p2/registry.test.ts`
+(7 tests, 109 assertions, zero failures in the targeted run). The gate
+also runs the existing review/socket/HTTP tests.
+
+- Real temporary SQLite registry and SO_PEERCRED agent socket: owner and
+  session validation, canonical worktree collisions, idempotent registration,
+  renewal/expiry, monotone durable fence across restart, one-use grant
+  ordering against retirement, and pending successor not write-ready.
+- Independently reconstructed Canvas/Story/Variant AST metadata, source
+  hashes, index and graph revision checks; last-good missing/invalid/offline
+  status, layout-only updates retaining member identities and Bar projection.
+- [Conditional route fake](../../service/canvas-routes.ts) models X1
+  conditional create/read-back/compare-delete. The production reader is
+  intentionally unavailable pending X1; no hostname-only fallback or
+  external route activation. Fixed bounded read endpoints deny redirects.
+- Source-aware CLI list/show/open over the real local socket, HTTP CSRF and
+  fixed-Host opaque navigation links. Native deep-link allowlist tests are
+  included in the desktop source; native Mac build/acceptance remains
+  separate (not run on Hawk).

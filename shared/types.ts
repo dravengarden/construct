@@ -36,6 +36,7 @@ export interface ManifestDevice {
 
 export type { ConfigError, ResolvedBoard as Board } from './reviewConfig';
 
+import type { CanvasNavigateTarget } from './canvasNavigation';
 import type { ConfigError, ResolvedBoard } from './reviewConfig';
 
 /**
@@ -92,6 +93,8 @@ export interface NavigateTarget {
 export type ServerEvent =
   | { type: 'review-changed' | 'review_updated'; ids: string[] }
   | { type: 'navigate'; target: NavigateTarget; seq: number; at: number }
+  | { type: 'canvas-navigate'; target: CanvasNavigateTarget; seq: number; at: number }
+  | { type: 'canvas-changed'; ids: string[]; sessionId: string; incarnation: string; indexRevision: number }
   | {
       type: 'snapshot-ready';
       review: string;

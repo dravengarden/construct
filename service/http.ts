@@ -7,15 +7,18 @@
 import { timingSafeEqual } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
+import { type CanvasNavigateTarget, canvasIdSchema } from '../shared/canvasNavigation';
 import { LIMITS } from '../shared/limits';
 import type { ServerEvent } from '../shared/types';
 import { storyBarResult } from './bars';
+import type { CanvasRegistry } from './canvas-registry';
 import type { ReviewRegistry } from './reviews';
 import type { SnapshotService } from './snapshots';
 import { acceptHostBatch, type Telemetry } from './telemetry';
 
 export interface AppDeps {
   registry: ReviewRegistry;
+  canvases?: CanvasRegistry;
   snapshots?: SnapshotService;
   hostDir: string | null;
   hostOrigin: string;
@@ -30,11 +33,16 @@ export interface AppDeps {
 export class EventHub {
   private clients = new Set<(e: ServerEvent) => void>();
   private navSeq = 0;
-  private lastNav: Extract<ServerEvent, { type: 'navigate' }> | null = null;
+  private lastNav: Extract<ServerEvent, { type: 'navigate' | 'canvas-navigate' }> | null = null;
 
   /** Navigate open Hosts; the latest one is replayed to Hosts that connect within 30 s. */
   navigate(target: Extract<ServerEvent, { type: 'navigate' }>['target']): void {
     this.lastNav = { type: 'navigate', target, seq: ++this.navSeq, at: Date.now() };
+    this.emit(this.lastNav);
+  }
+
+  navigateCanvas(target: CanvasNavigateTarget): void {
+    this.lastNav = { type: 'canvas-navigate', target, seq: ++this.navSeq, at: Date.now() };
     this.emit(this.lastNav);
   }
 
@@ -259,6 +267,22 @@ export function createFetchHandler(deps: AppDeps): (req: Request) => Promise<Res
         });
       return json({ accepted: accepted.length, rejected });
     }
+    if (req.method === 'GET' && p === '/api/canvases') {
+      return deps.canvases
+        ? json({ canvases: deps.canvases.list() })
+        : err(404, 'not_found', 'Canvas registry unavailable');
+    }
+    if (req.method === 'GET' && p.startsWith('/api/canvases/')) {
+      let id: string;
+      try {
+        id = decodeURIComponent(p.slice('/api/canvases/'.length));
+      } catch {
+        return err(400, 'invalid', 'Invalid Canvas id');
+      }
+      if (!canvasIdSchema.safeParse(id).success) return err(400, 'invalid', 'Invalid Canvas id');
+      const canvas = deps.canvases?.detail(id);
+      return canvas ? json({ canvas }) : err(404, 'not_found', 'Canvas not registered');
+    }
     if (req.method === 'GET' && p === '/api/reviews') {
       return json({ reviews: registry.list(url.searchParams.get('all') === '1') });
     }
@@ -285,6 +309,7 @@ export function createFetchHandler(deps: AppDeps): (req: Request) => Promise<Res
       : p
           .replace(/^\/api\/bars\/[^/]+\/[^/]+\/[^/]+/, '/api/bars/*')
           .replace(/^\/api\/reviews\/[^/]+/, '/api/reviews/:id')
+          .replace(/^\/api\/canvases\/[^/]+/, '/api/canvases/:id')
           .replace(/^\/assets\/.*/, '/assets/*');
 
   const handle = async (req: Request): Promise<Response> => {

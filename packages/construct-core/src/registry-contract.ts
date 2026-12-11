@@ -10,6 +10,7 @@ import {
   INDEX_BYTES,
   layoutReadSchema,
   layoutRevisionSchema,
+  layoutSchema,
   MAX_CANVASES,
   MAX_ENTRIES,
   MAX_VARIANTS,
@@ -60,6 +61,13 @@ export const routeRetireSchema = z.strictObject({
   ownerUid: routeFields.ownerUid,
 });
 export type RouteRetire = z.infer<typeof routeRetireSchema>;
+export const devIdentitySchema = z.strictObject({
+  protocol: z.literal(2),
+  ownerUid: routeFields.ownerUid,
+  incarnation: wireKey,
+  endpoint: loopbackEndpointSchema,
+});
+export type DevIdentity = z.infer<typeof devIdentitySchema>;
 const worktree = z
   .string()
   .min(1)
@@ -260,5 +268,6 @@ export const publicCanvasSchema = canvasSourceSchema
     indexRevision: wireGeneration,
     status: z.enum(['live', 'offline', 'invalid', 'missing', 'unreachable']),
     writeReady: z.boolean(),
+    lastGoodLayout: layoutSchema.nullable(),
   });
 export type PublicCanvas = z.infer<typeof publicCanvasSchema>;

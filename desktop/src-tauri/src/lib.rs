@@ -18,8 +18,15 @@ pub const HOST_ORIGIN: &str = "https://construct.columbus.stormbird.xyz";
 pub const DEEP_LINK_SCHEME: &str = "construct";
 pub const LEGACY_DEEP_LINK_SCHEME: &str = "storybook-canvas";
 /// Host view parameters a deep link may carry (see the Host's `viewState.ts`).
-pub const ALLOWED_PARAMS: &[&str] = &["pub", "board", "story", "device", "o", "shell", "kb"];
+pub const ALLOWED_PARAMS: &[&str] = &["pub", "board", "story", "device", "o", "shell", "kb", "canvas", "frame"];
 const MAIN: &str = "main";
+
+fn opaque_id(value: &str, prefixes: &[&str]) -> bool {
+    prefixes.iter().any(|prefix| {
+        value.strip_prefix(*prefix).is_some_and(|digest|
+            digest.len() == 64 && digest.bytes().all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b)))
+    })
+}
 
 /// Map `construct://open?pub=…&board=…` to a Host URL on the fixed
 /// origin, also accepting the legacy scheme. Returns `None` for any other
@@ -39,8 +46,16 @@ pub fn deep_link_to_host(link: &str) -> Option<Url> {
     host.set_path("/");
     {
         let mut q = host.query_pairs_mut();
+        let canvases: Vec<_> = parsed.query_pairs().filter(|(k, _)| k.as_ref() == "canvas").collect();
+        let valid_canvas = canvases.len() == 1 && opaque_id(&canvases[0].1, &["canvas:"]);
+        let frames = parsed.query_pairs().filter(|(k, _)| k.as_ref() == "frame").count();
         for (k, v) in parsed.query_pairs() {
-            if ALLOWED_PARAMS.contains(&k.as_ref()) && v.len() <= 1024 {
+            let valid = match k.as_ref() {
+                "canvas" => valid_canvas,
+                "frame" => valid_canvas && frames == 1 && opaque_id(&v, &["frame:", "comparison:"]),
+                _ => true,
+            };
+            if valid && ALLOWED_PARAMS.contains(&k.as_ref()) && v.len() <= 1024 {
                 q.append_pair(&k, &v);
             }
         }
@@ -193,6 +208,23 @@ mod tests {
             }
         }
         assert!(ids.contains(&"quit") && ids.contains(&"copy") && ids.contains(&"paste"));
+    }
+
+    #[test]
+    fn canvas_deep_links_accept_only_opaque_ids_on_fixed_host() {
+        let canvas = format!("canvas:{}", "a".repeat(64));
+        let frame = format!("comparison:{}", "b".repeat(64));
+        for scheme in [DEEP_LINK_SCHEME, LEGACY_DEEP_LINK_SCHEME] {
+            let link = format!("{scheme}://open?canvas={canvas}&frame={frame}&device=iphone18Pro&origin=https://example.test&path=/tmp/x");
+            let mapped = deep_link_to_host(&link).unwrap();
+            assert_eq!(mapped.origin().ascii_serialization(), HOST_ORIGIN);
+            let params: std::collections::HashMap<_,_> = mapped.query_pairs().into_owned().collect();
+            assert_eq!(params.get("canvas"), Some(&canvas));
+            assert_eq!(params.get("frame"), Some(&frame));
+            assert!(!params.contains_key("origin") && !params.contains_key("path"));
+            let invalid = deep_link_to_host(&format!("{scheme}://open?canvas=/tmp/file&frame={frame}")).unwrap();
+            assert!(invalid.query().is_none());
+        }
     }
 
     #[test]

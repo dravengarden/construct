@@ -7,17 +7,22 @@
  */
 import fs from 'node:fs';
 import net from 'node:net';
+import { type CanvasNavigateTarget, canvasLookupSchema, canvasUrl } from '../shared/canvasNavigation';
+import { CanvasInputError } from '../shared/canvasPaths';
 import { LIMITS } from '../shared/limits';
 import { isReviewId, readReviewConfig } from '../shared/reviewConfig';
 import { fetchStorybookJson } from '../shared/storybookFetch';
 import type { ServerEvent } from '../shared/types';
 import { hostUrl, type NavigateTarget, type Shell } from '../shared/types';
+import { type CanvasRegistry, CanvasRegistryError } from './canvas-registry';
 import { type PeerCred, peerCred } from './peercred';
 import { RegistryError, type ReviewRegistry } from './reviews';
 import { summarize } from './telemetry';
 
 export interface SocketDeps {
   registry: ReviewRegistry;
+  canvases?: CanvasRegistry;
+  navigateCanvas?: (target: CanvasNavigateTarget) => void;
   hostOrigin: string;
   emit: (e: ServerEvent) => void;
   /** Switch open Hosts to a view (defaults to emitting a navigate event). */
@@ -49,6 +54,46 @@ export async function handleAgentRequest(deps: SocketDeps, actor: string, req: u
     if (!registry.isKnown(r.id)) return fail('not_found', `review "${r.id}" is not registered`);
     return r.id;
   };
+  if (
+    typeof r.op === 'string' &&
+    ['dev-register', 'dev-renew', 'dev-unregister', 'dev-authorize-layout-commit'].includes(r.op)
+  ) {
+    if (!deps.canvases) return fail('unavailable', 'Canvas registry unavailable');
+    const uid = /^agent:(\d+)$/.exec(actor);
+    if (!uid) return fail('forbidden', 'Attested owner uid required');
+    try {
+      return { ok: true, result: await deps.canvases.request(Number(uid[1]), req) };
+    } catch (error) {
+      if (error instanceof CanvasRegistryError) return fail(error.code, error.message);
+      if (error instanceof CanvasInputError) return fail('invalid', error.message);
+      return fail('unavailable', 'Verified dev index/route unavailable');
+    }
+  }
+  if (typeof r.op === 'string' && ['canvas-list', 'canvas-show', 'canvas-open'].includes(r.op)) {
+    const parsed = canvasLookupSchema.safeParse(req);
+    if (!parsed.success) return fail('invalid', 'Invalid Canvas lookup');
+    if (!deps.canvases) return fail('unavailable', 'Canvas registry unavailable');
+    const lookup = parsed.data;
+    if (lookup.op === 'canvas-list') return { ok: true, result: deps.canvases.list() };
+    const canvas = deps.canvases.detail(lookup.id);
+    if (!canvas) return fail('not_found', 'Canvas not registered');
+    if (lookup.op === 'canvas-show') return { ok: true, result: canvas };
+    if (lookup.frame && !canvas.members.some((m) => m.id === lookup.frame))
+      return fail('not_found', 'Frame not in Canvas');
+    const target: CanvasNavigateTarget = {
+      canvas: canvas.id,
+      ...(lookup.frame ? { frame: lookup.frame } : {}),
+      ...(lookup.device ? { device: lookup.device } : {}),
+      ...(lookup.o ? { o: lookup.o } : {}),
+      ...(lookup.shell ? { shell: lookup.shell } : {}),
+    };
+    const url = canvasUrl(deps.hostOrigin, target);
+    if (lookup.navigate) {
+      if (deps.navigateCanvas) deps.navigateCanvas(target);
+      else deps.emit({ type: 'canvas-navigate', target, seq: 0, at: Date.now() });
+    }
+    return { ok: true, result: { url, deepLink: `construct://open${new URL(url).search}`, state: canvas.status } };
+  }
   switch (r.op) {
     case 'bars': {
       const config = readReviewConfig(JSON.stringify({ id: 'bar-check', title: 'Bar check', storybook: r.storybook }));

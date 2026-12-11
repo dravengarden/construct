@@ -4,6 +4,9 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { LIMITS } from '../shared/limits';
 import { BarJobs } from './bars';
+import type { DevFetcher } from './canvas-index';
+import { CanvasRegistry } from './canvas-registry';
+import type { RouteReader } from './canvas-routes';
 import { createFetchHandler, EventHub } from './http';
 import { ReviewRegistry } from './reviews';
 import { SnapshotService } from './snapshots';
@@ -26,6 +29,10 @@ export interface ServeOptions {
   legacyOrigins?: string[];
   /** `clio` binary that compresses and retains the telemetry stream; null prunes raw files. */
   clioBin?: string | null;
+  /** Programmatic injection only. Real X1 route reader remains pending. */
+  canvasRoutes?: RouteReader;
+  canvasFetcher?: DevFetcher;
+  canvasLocalTest?: boolean;
 }
 
 /** Stable CSRF token derived from a persisted secret (survives restarts). */
@@ -59,6 +66,24 @@ export function serve(opts: ServeOptions): { stop(): void } {
   migrateLegacyDb(opts.stateDir, dbFile);
   const store = new ReviewStore(dbFile);
   const events = new EventHub();
+  const canvases = new CanvasRegistry(path.join(opts.stateDir, 'canvases.sqlite'), {
+    routes: opts.canvasRoutes,
+    fetcher: opts.canvasFetcher,
+    localTest: opts.canvasLocalTest,
+    emit: (e) => events.emit(e),
+  });
+  let canvasBusy = false;
+  const canvasPoll = setInterval(async () => {
+    if (canvasBusy) return;
+    canvasBusy = true;
+    try {
+      await canvases.poll();
+    } catch (error) {
+      console.error('Canvas registry poll failed', error);
+    } finally {
+      canvasBusy = false;
+    }
+  }, 2000);
   // Errors and performance for later AI analysis (Clio LogFs, local only).
   const telemetry = new Telemetry(path.join(opts.stateDir, 'telemetry'), { clioBin: opts.clioBin ?? null });
   telemetry.start();
@@ -226,6 +251,7 @@ export function serve(opts: ServeOptions): { stop(): void } {
     idleTimeout: 0,
     fetch: createFetchHandler({
       registry,
+      canvases,
       snapshots,
       hostDir: opts.hostDir,
       hostOrigin: opts.hostOrigin,
@@ -238,6 +264,8 @@ export function serve(opts: ServeOptions): { stop(): void } {
   const sockPath = path.join(opts.runtimeDir, 'agent.sock');
   const sock = startAgentSocket(sockPath, {
     registry,
+    canvases,
+    navigateCanvas: (target) => events.navigateCanvas(target),
     hostOrigin: opts.hostOrigin,
     emit: (e) => events.emit(e),
     navigate: (t) => events.navigate(t),
@@ -252,6 +280,8 @@ export function serve(opts: ServeOptions): { stop(): void } {
       clearInterval(barPoll);
       clearInterval(poll);
       clearInterval(sbPoll);
+      clearInterval(canvasPoll);
+      void canvases.close();
       server.stop(true);
       sock.close();
       store.close();

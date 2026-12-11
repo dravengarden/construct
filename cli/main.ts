@@ -45,6 +45,10 @@ Usage:
   construct register <file>               register (or re-register) a review file by path
   construct unregister <review-id>        stop showing a review
   construct list [--all]                  registered reviews and their state
+  construct list --canvas                 registered Canvas sources
+  construct show --canvas <id-or-path>    one registered Canvas
+  construct open --canvas <id-or-path> [--frame ID] [--device ID] [--landscape]
+                                          fixed-Host Canvas URL and deep link
   construct show <review-id>              one review: state, errors, boards, variants
   construct open <review-id> [--board TITLE|FILE] [--story ID] [--device ID]
                         [--landscape] [--shell browser|pwa|native] [--no-navigate]
@@ -401,6 +405,19 @@ export async function runCli(argv: string[], io = { out: console.log, cwd: proce
       return 0;
     }
     case 'list': {
+      if (flags.has('canvas')) {
+        const list = (await agentRequest(sockPath, { op: 'canvas-list' })) as {
+          id: string;
+          title: string;
+          status: string;
+          path: string;
+        }[];
+        out(
+          list.map((c) => `${c.id} [${c.status}] ${c.title} · ${c.path}`).join('\n') || 'No Canvases registered.',
+          list,
+        );
+        return 0;
+      }
       const list = (await agentRequest(sockPath, { op: 'list', all: flags.has('all') })) as ReviewSummary[];
       out(
         list.length
@@ -411,6 +428,20 @@ export async function runCli(argv: string[], io = { out: console.log, cwd: proce
       return 0;
     }
     case 'show': {
+      if (flags.has('canvas')) {
+        const selector = flag(flags, 'canvas') ?? positional[0];
+        if (!selector) throw new CliError('usage: construct show --canvas <id-or-path>', 2);
+        const { lookupCanvasId } = await import('./canvas/commands');
+        let id: string;
+        try {
+          id = lookupCanvasId(selector, io.cwd);
+        } catch (error) {
+          throw new CliError(String(error), 2);
+        }
+        const detail = await agentRequest(sockPath, { op: 'canvas-show', id });
+        out(JSON.stringify(detail, null, 2), detail);
+        return 0;
+      }
       const id = positional[0];
       if (!id) throw new CliError('usage: construct show <review-id>', 2);
       const d = (await agentRequest(sockPath, { op: 'show', id })) as ReviewDetail;
@@ -428,6 +459,25 @@ export async function runCli(argv: string[], io = { out: console.log, cwd: proce
       return 0;
     }
     case 'open': {
+      if (flags.has('canvas')) {
+        const selector = flag(flags, 'canvas') ?? positional[0];
+        if (!selector) throw new CliError('usage: construct open --canvas <id-or-path>', 2);
+        const { lookupCanvasId } = await import('./canvas/commands');
+        let id: string;
+        try {
+          id = lookupCanvasId(selector, io.cwd);
+        } catch (error) {
+          throw new CliError(String(error), 2);
+        }
+        const req: Record<string, unknown> = { op: 'canvas-open', id, navigate: !flags.has('no-navigate') };
+        if (flag(flags, 'frame')) req.frame = flag(flags, 'frame');
+        if (flag(flags, 'device')) req.device = flag(flags, 'device');
+        if (flag(flags, 'shell')) req.shell = flag(flags, 'shell');
+        if (flags.has('landscape')) req.o = 'l';
+        const opened = (await agentRequest(sockPath, req)) as { url: string; deepLink: string; state: string };
+        out(`${opened.url}\n${opened.deepLink}`, opened);
+        return 0;
+      }
       const id = positional[0];
       if (!id) throw new CliError('usage: construct open <review-id> [--board …] [--story …] [--device …]', 2);
       const req: Record<string, unknown> = { op: 'open', id, navigate: !flags.has('no-navigate') };
