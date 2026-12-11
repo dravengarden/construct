@@ -14,7 +14,7 @@ T1 establishes the format gate. Test totals are cumulative at each checkpoint.
 Log hashes attest the captured execution, not expected byte-identical rerun logs.
 
 Approval: nix develop -c just verify => exit 0
-  Captured log: /tmp/construct-p1-approval-verify.log
+  Captured log: /srv/storage/fast0/agent/acceptance/construct/construct-p1-approval-verify.log
   Log SHA-256: f2ddd2bf5dfdeaf2d9971529a1c194971b15ef914339313a3f14942751943140
   check ok
   75 pass
@@ -24,12 +24,12 @@ Approval: nix develop -c just verify => exit 0
 
 T1 commit: b953ff16ee5820410d88e2ea12600a2c774a0a2d
 T1: nix develop -c just verify-format => exit 0
-  Captured log: /tmp/construct-p1-t1-format.log
+  Captured log: /srv/storage/fast0/agent/acceptance/construct/construct-p1-t1-format.log
   Log SHA-256: 7d306f98bc54a51c594795812ccf305c7c8965e9833bd82b4cb3e47725c8df27
   Test Files  1 passed (1)
   Tests  5 passed (5)
 T1: nix develop -c just verify => exit 0
-  Captured log: /tmp/construct-p1-t1-verify.log
+  Captured log: /srv/storage/fast0/agent/acceptance/construct/construct-p1-t1-verify.log
   Log SHA-256: dccc4f99f7d12d5d5b3d173340d3694bcb8f35c41d122c0dfa76ae0d606cc521
   check ok
   75 pass
@@ -41,7 +41,7 @@ T1: nix develop -c just verify => exit 0
 
 T2 commit: 73c175924ac4da8beaffe8cc9b0e35b58b94525f
 T2: nix develop -c just verify-format => exit 0
-  Captured log: /tmp/construct-p1-t2-format.log
+  Captured log: /srv/storage/fast0/agent/acceptance/construct/construct-p1-t2-format.log
   Log SHA-256: 0695c4afa8213cd36a32bd69264241b7bfea6827e68991f7c54eddac4e4cfc95
   Test Files  2 passed (2)
   Tests  12 passed (12)
@@ -49,7 +49,7 @@ T2: nix develop -c just verify-format => exit 0
   Test Files  1 passed (1)
   Tests  5 passed (5)
 T2: nix develop -c just verify => exit 0
-  Captured log: /tmp/construct-p1-t2-verify.log
+  Captured log: /srv/storage/fast0/agent/acceptance/construct/construct-p1-t2-verify.log
   Log SHA-256: d7193485f0d341226588f66b398af41cb66317e9685e021843ef5bd888020b35
   check ok
   75 pass
@@ -64,7 +64,7 @@ T2: nix develop -c just verify => exit 0
 
 T3 commit: 17c82030303af1d5536b69f532b7a2c553888de6
 T3: nix develop -c just verify-format => exit 0
-  Captured log: /tmp/construct-p1-t3-format.log
+  Captured log: /srv/storage/fast0/agent/acceptance/construct/construct-p1-t3-format.log
   Log SHA-256: 27f1809ff0696ed858b13e1bd65915f7b99c11b731f90943903b8bb0a6d02664
   Test Files  2 passed (2)
   Tests  12 passed (12)
@@ -73,7 +73,7 @@ T3: nix develop -c just verify-format => exit 0
   Tests  14 passed (14)
   Native Manager / composeStory parity, capture prelude and timer lifecycle, awaited document release: verified.
 T3: nix develop -c just verify => exit 0
-  Captured log: /tmp/construct-p1-t3-verify.log
+  Captured log: /srv/storage/fast0/agent/acceptance/construct/construct-p1-t3-verify.log
   Log SHA-256: 2b64ca1ad116ed38ac9381421bfc8acb1472b8adecf9d81077be3ab8d8a4f6b4
   check ok
   75 pass
@@ -89,7 +89,7 @@ T3: nix develop -c just verify => exit 0
 
 T5 commit: 2455a8954fa4f2a89647a2328299aa293ad28286
 T5: nix develop -c just verify-format => exit 0
-  Captured log: /tmp/construct-p1-t5-format.log
+  Captured log: /srv/storage/fast0/agent/acceptance/construct/construct-p1-t5-format.log
   Log SHA-256: 17fe0f08d74d5af9a2b2bc574afde5bc21407f98d41a389241ab71b75e701528
   Test Files  3 passed (3)
   Tests  14 passed (14)
@@ -98,7 +98,7 @@ T5: nix develop -c just verify-format => exit 0
   Tests  15 passed (15)
   Native Manager / composeStory parity, capture prelude and timer lifecycle, awaited document release: verified.
 T5: nix develop -c just verify => exit 0
-  Captured log: /tmp/construct-p1-t5-verify.log
+  Captured log: /srv/storage/fast0/agent/acceptance/construct/construct-p1-t5-verify.log
   Log SHA-256: d147b316c85ad1710f9bc50338e12ddd93f8fb622f9cc6f06f050e2faa73e4fe
   check ok
   75 pass
@@ -114,7 +114,7 @@ T5: nix develop -c just verify => exit 0
 
 T4 commit: 197d1c48c5fcede262ffe1a667a103a87ad069cb
 T4: nix develop -c just verify-format => exit 0
-  Captured log: /tmp/construct-p1-t4-format.log
+  Captured log: /srv/storage/fast0/agent/acceptance/construct/construct-p1-t4-format.log
   Log SHA-256: eb1f01b357e2a476296fbbb183ed9ab5de786724983b19bee03cf2d31d1d37d4
   Test Files  4 passed (4)
   Tests  19 passed (19)
@@ -124,7 +124,7 @@ T4: nix develop -c just verify-format => exit 0
   Native Manager / composeStory parity, capture prelude and timer lifecycle, awaited document release: verified.
   Compiled Canvas AST matches Vite values; literal Bar/Fixture name projection matches native and portable consumers (5 cases).
 T4: nix develop -c just verify => exit 0
-  Captured log: /tmp/construct-p1-t4-verify.log
+  Captured log: /srv/storage/fast0/agent/acceptance/construct/construct-p1-t4-verify.log
   Log SHA-256: 9eb392e52b6726c685df92a11ea5832c8d325c52aac333d0b4769749e0737c39
   check ok
   75 pass
@@ -141,7 +141,7 @@ T4: nix develop -c just verify => exit 0
 
 T6 commit: ec926a1b613804a7d051a63fa353de1e3546a977
 T6: nix develop -c just verify-format => exit 0
-  Captured log: /tmp/construct-p1-t6-format.log
+  Captured log: /srv/storage/fast0/agent/acceptance/construct/construct-p1-t6-format.log
   Log SHA-256: 276c3d11b6d7f25f005d01f3b747db1758e3f79e8bbee8a80c30746f4e8a36f2
   Test Files  5 passed (5)
   Tests  24 passed (24)
@@ -152,7 +152,7 @@ T6: nix develop -c just verify-format => exit 0
   Native Manager / composeStory parity, capture prelude and timer lifecycle, awaited document release: verified.
   Compiled Canvas AST matches Vite values; literal Bar/Fixture name projection matches native and portable consumers (5 cases).
 T6: nix develop -c just verify => exit 0
-  Captured log: /tmp/construct-p1-t6-verify.log
+  Captured log: /srv/storage/fast0/agent/acceptance/construct/construct-p1-t6-verify.log
   Log SHA-256: 426e2bf0951fa64979df7834eaabff80e3b5152b0da6679e232f9626593004d1
   check ok
   75 pass
@@ -170,7 +170,7 @@ T6: nix develop -c just verify => exit 0
 
 T7 (implementation, before adding this receipt)
 T7: nix develop -c just verify-format => exit 0
-  Captured log: /tmp/construct-p1-t7-format.log
+  Captured log: /srv/storage/fast0/agent/acceptance/construct/construct-p1-t7-format.log
   Log SHA-256: aa1d9ee20479b55914341ebb6fd40d157f4d1c6f515db1a192f1763b10849e20
   Test Files  6 passed (6)
   Tests  26 passed (26)
@@ -196,7 +196,7 @@ T7: nix develop -c just verify-format => exit 0
   Compiled Canvas AST matches Vite values; annotations and DOM match both consumers (7 cases, pure/async/full Scene).
   Knowledge link gate: 50 links verified (local and official HTTP references).
 T7: nix develop -c just verify => exit 0
-  Captured log: /tmp/construct-p1-t7-pre-receipt-verify.log
+  Captured log: /srv/storage/fast0/agent/acceptance/construct/construct-p1-t7-pre-receipt-verify.log
   Log SHA-256: c427cbac69695d9ba5ad0b1f3ac2a9efc01410b6891ed7218be4819a04d7de05
   check ok
   75 pass
@@ -303,13 +303,13 @@ P1 owner-approved pre-closure Biome cleanup (base 1ca2ddbace7573d2e8195e1c54ef5c
 
   Required gates after cleanup (before this receipt):
     nix develop -c vasco spec check --require-specs => exit 0
-      Log: /tmp/construct-p1-biome-cleanup-spec.log
+      Log: /srv/storage/fast0/agent/acceptance/construct/construct-p1-biome-cleanup-spec.log
       SHA-256: 4a6eb9efcf4d331b47c846fd318e85a6396124d5c6087aa0825bef183a65eb74
     nix develop -c just verify-format => exit 0
-      Log: /tmp/construct-p1-biome-cleanup-format.log
+      Log: /srv/storage/fast0/agent/acceptance/construct/construct-p1-biome-cleanup-format.log
       SHA-256: da771f7f0347c851b7af2c17911c46c3a8c12f3839b19eb1a01c3c0267a0c17c
     nix develop -c just verify => exit 0
-      Log: /tmp/construct-p1-biome-cleanup-verify.log
+      Log: /srv/storage/fast0/agent/acceptance/construct/construct-p1-biome-cleanup-verify.log
       SHA-256: 4668888b54b1e707350de9ef80b373667281ea79ff193246297b588aa27f7b89
     Spec check: 0 errors; only the expected parent/child overlap warning.
     Biome: root and both P1 checks clean.
