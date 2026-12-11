@@ -1,6 +1,7 @@
 // Browser-safe admission builder. Both visible Host and internal parent
 // consume the exact same registered identities and boot normalization.
 import { frameGeometry } from '../../device-catalogue/src/index';
+import type { CanvasMountAssignment } from './assignment';
 import type { FrameAdmission } from './canvas-client';
 import { decodeFrameUrl, frameUrl } from './frame-request';
 import { type BootEnvironment, normalizeBoot } from './identity';
@@ -31,7 +32,7 @@ export async function admissionFor(
   canvas: Pick<PublicCanvas, 'status' | 'origin' | 'sessionId' | 'id'>,
   member: IndexedMember,
   boot = defaultBoot(member),
-  assignment = member.assignment,
+  assignment: CanvasMountAssignment = member.assignment,
 ): Promise<FrameAdmission> {
   if (canvas.status !== 'live' || !canvas.origin || !canvas.sessionId || member.status !== 'static-only')
     throw new Error('Member has no live verified source');

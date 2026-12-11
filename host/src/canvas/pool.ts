@@ -2,6 +2,7 @@
 // move between parents (reparenting can reload the browsing context).
 // Their CSS positions follow Host-owned target rectangles instead.
 import { admissionFor } from '../../../packages/construct-core/src/admission';
+import type { CanvasMountAssignment } from '../../../packages/construct-core/src/assignment';
 import type { CanvasApplied, CanvasEvent, CanvasFeature } from '../../../packages/construct-core/src/canvas-bridge';
 import {
   type CanvasCommand,
@@ -11,7 +12,6 @@ import {
 } from '../../../packages/construct-core/src/canvas-client';
 import { type BootEnvironment, canonicalJson } from '../../../packages/construct-core/src/identity';
 import type { IndexedMember, PublicCanvas } from '../../../packages/construct-core/src/registry-contract';
-import type { MountAssignment } from '../../../packages/construct-core/src/wire';
 import { frameGeometry } from '../../../packages/device-catalogue/src';
 import type { CanvasDocumentPolicy } from '../../../shared/canvasNavigation';
 import { type FrameErrorToastState, FrameRecoveryController, type FrameTelemetryEvent } from '../frameResilience';
@@ -20,7 +20,7 @@ export interface DesiredCanvasFrame {
   canvas: Pick<PublicCanvas, 'id' | 'status' | 'origin' | 'sessionId'>;
   member: IndexedMember;
   boot: BootEnvironment;
-  assignment: MountAssignment;
+  assignment: CanvasMountAssignment;
 }
 type Desired = DesiredCanvasFrame & { key: string; sourceKey: string };
 type SlotPhase = 'reserved' | 'mounting' | 'ready' | 'retiring' | 'parked' | 'failed';
@@ -33,6 +33,7 @@ export interface PoolSlotSnapshot {
   sourceRevision: string;
   graphId: string;
   graphRevision: number;
+  assignment: CanvasMountAssignment;
   generation: number;
   busy: boolean;
   admitted: boolean;
@@ -56,7 +57,12 @@ interface PoolOptions {
   onEvent?: (event: PoolEvent) => void;
   onToast?: (toasts: readonly FrameErrorToastState[]) => void;
   onTelemetry?: (event: FrameTelemetryEvent) => void;
-  onAssignment?: (memberId: string, assignment: MountAssignment, member: IndexedMember, boot: BootEnvironment) => void;
+  onAssignment?: (
+    memberId: string,
+    assignment: CanvasMountAssignment,
+    member: IndexedMember,
+    boot: BootEnvironment,
+  ) => void;
   deadlineMs?: number;
   settleMs?: number;
 }
@@ -139,6 +145,7 @@ export class CanvasPool {
         sourceRevision: slot.desired.member.sourceRevision,
         graphId: slot.desired.member.graphId,
         graphRevision: slot.desired.member.graphRevision,
+        assignment: slot.desired.assignment,
         generation: connection?.generation ?? 0,
         busy: connection?.busy ?? false,
         admitted,
@@ -296,6 +303,10 @@ export class CanvasPool {
     if (!active) this.schedule(this.options.settleMs ?? 120);
   }
   block() {
+    // React can recalculate desired assignments from the latest slot
+    // report even during a policy switch. Re-blocking must not publish
+    // another identical report and trigger an update loop.
+    if (this.blocked && !this.desired.size && !this.timer) return;
     this.blocked = true;
     this.desired.clear();
     if (this.timer) {
@@ -613,7 +624,15 @@ export class CanvasPool {
         throw new CanvasConnectionError('Cancelled', 'Retired command');
       if (result.type === 'applied') {
         if (transition) {
-          const next = desiredFrame({ ...previous, assignment: connection.expected.assignment });
+          const applied = connection.expected.assignment;
+          // Keep the requested group overlay representation after a
+          // correlated args/reset transition. The renderer's effective
+          // complete selection is already verified; do not remount again.
+          const assignment =
+            previous.assignment.selectionOverrides && (body.type === 'updateArgs' || body.type === 'resetScript')
+              ? { ...previous.assignment, args: applied.args, globals: applied.globals }
+              : applied;
+          const next = desiredFrame({ ...previous, assignment });
           if (this.desired.get(memberId)?.key !== previous.key)
             throw new CanvasConnectionError('Cancelled', 'Desired assignment changed');
           slot.desired = next;

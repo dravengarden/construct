@@ -23,6 +23,7 @@ export interface DeviceChoice {
 export interface CanvasView extends DeviceChoice {
   mode: 'canvas' | 'focus' | 'page';
   selected: string | null;
+  explicitChoice: boolean;
 }
 export const defaultDeviceChoice: DeviceChoice = {
   device: null,
@@ -81,6 +82,7 @@ export function readCanvasView(url = new URL(location.href)): CanvasView {
     ...stored,
     mode: frame.success ? (url.hash === '#focus' ? 'focus' : 'page') : 'canvas',
     selected: frame.success ? frame.data : null,
+    explicitChoice: query.has('device') || query.has('o') || query.has('shell'),
     device: isDeviceId(device) ? device : stored.device,
     orientation: query.has('o') ? (query.get('o') === 'l' ? 'landscape' : 'portrait') : stored.orientation,
     shell: SHELLS.includes(shell as Shell) ? (shell as Shell) : stored.shell,

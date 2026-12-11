@@ -3,9 +3,10 @@
 // supplies the actual requested assignment bound to its opaque digest.
 
 import { z } from 'zod';
+import { type CanvasMountAssignment, canvasAssignmentSchema } from './assignment';
 import { type BootEnvironment, canonicalJson, digestSchema, normalizeBoot, sha256 } from './identity';
 import { type FrameIdentity, frameIdentitySchema } from './registry-contract';
-import { assignmentSchema, type MountAssignment, wireKey } from './wire';
+import { wireKey } from './wire';
 
 export const frameAddressSchema = z.strictObject({
   sessionId: wireKey,
@@ -17,8 +18,8 @@ export const frameAddressSchema = z.strictObject({
   assignmentId: digestSchema,
 });
 export type FrameAddress = z.infer<typeof frameAddressSchema>;
-export async function requestedAssignmentId(memberId: string, assignment: MountAssignment) {
-  const parsed = assignmentSchema.parse(assignment);
+export async function requestedAssignmentId(memberId: string, assignment: CanvasMountAssignment) {
+  const parsed = canvasAssignmentSchema.parse(assignment);
   if (canonicalJson(parsed) !== canonicalJson(assignment)) throw new Error('Assignment must be closed JSON');
   return sha256(canonicalJson({ memberId: wireKey.parse(memberId), assignment: parsed }));
 }
@@ -35,7 +36,7 @@ export async function frameUrl(
   origin: string,
   address: Omit<FrameAddress, 'assignmentId'>,
   boot: BootEnvironment,
-  assignment: MountAssignment,
+  assignment: CanvasMountAssignment,
 ) {
   const validated = frameAddressSchema.parse({
     ...address,

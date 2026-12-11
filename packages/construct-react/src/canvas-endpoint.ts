@@ -56,6 +56,7 @@ export function attachCanvasBridge(
       ...session?.controlState(),
       focus: options.keyboard.focus(),
       keyboard: options.keyboard.state(),
+      ...(session?.current()?.scroll ? { scroll: session.current()!.scroll } : {}),
     };
   }
   function stopReports() {
@@ -117,9 +118,11 @@ export function attachCanvasBridge(
           outside: () => report({ type: 'outsidePress' }),
           viewport: queueReport,
         });
+        const scroll = g?.binding?.scroll.watch((position) => report({ type: 'scroll', ...position, cause: 'user' }));
         unsubscribe = () => {
           controls?.();
           keyboard();
+          scroll?.();
         };
         g?.controller.signal.addEventListener('abort', stopReports, { once: true });
       }
@@ -159,6 +162,19 @@ export function attachCanvasBridge(
         emit,
         reuseInteractive: options.env.options.mode === 'canvas',
         runtimeControls: interactive,
+        canvasAssignment: true,
+        ...(interactive
+          ? {
+              onScrollApplied: (
+                generation: number,
+                requestId: string,
+                position: NonNullable<CanvasApplied['scroll']>,
+              ) => {
+                if (generation === reportGeneration)
+                  report({ type: 'scroll', ...position, cause: 'applied', requestId });
+              },
+            }
+          : {}),
       });
       observe?.(session);
       let handling = 0,
@@ -211,7 +227,8 @@ export function attachCanvasBridge(
             request.type === 'mountFrame' ||
             request.type === 'setSetting' ||
             request.type === 'invokeAction' ||
-            request.type === 'setKeyboard'
+            request.type === 'setKeyboard' ||
+            request.type === 'setScroll'
               ? request
               : decodeRequest(request);
           if (!base) {
@@ -254,7 +271,7 @@ export function attachCanvasBridge(
         ...envelope,
         type: 'hello',
         identity: options.identity,
-        features: interactive ? ['mountFrame', 'runtimeControls', 'keyboard'] : [],
+        features: interactive ? ['mountFrame', 'runtimeControls', 'keyboard', 'scrollSync'] : [],
       });
       void session.mount(parsed.assignment.story, options.root, parsed.assignment).catch((error) => {
         if (!session?.current()) send({ ...envelope, type: 'error', requestId: 'init', error: describeFailure(error) });

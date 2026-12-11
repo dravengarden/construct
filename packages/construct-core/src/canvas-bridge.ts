@@ -2,6 +2,7 @@
 // the P1 base decoder. A capability is only advertised by a working endpoint.
 import { z } from 'zod';
 import { KEYBOARD_LAYOUTS } from '../../device-catalogue/src/index';
+import { canvasAssignmentSchema } from './assignment';
 import {
   assignmentIdentity,
   bootEnvironmentSchema,
@@ -12,7 +13,6 @@ import {
 import { frameIdentitySchema } from './registry-contract';
 import {
   appliedSchema,
-  assignmentSchema,
   boundedJson,
   failureSchema,
   initSchema,
@@ -175,7 +175,7 @@ export const canvasAppliedSchema = appliedSchema
 export type CanvasApplied = z.infer<typeof canvasAppliedSchema>;
 export const canvasRequestSchema = z.union([
   requestSchema,
-  z.strictObject({ ...wireCommand, type: z.literal('mountFrame'), assignment: assignmentSchema }),
+  z.strictObject({ ...wireCommand, type: z.literal('mountFrame'), assignment: canvasAssignmentSchema }),
   z.strictObject({ ...wireCommand, type: z.literal('setSetting'), key: wireName, value: scalarSchema }),
   z.strictObject({ ...wireCommand, type: z.literal('invokeAction'), action: wireName }),
   z.strictObject({
@@ -209,7 +209,7 @@ export const canvasEventSchema = z.union([
     ...wireReply,
     generation: wireGeneration,
     type: z.literal('remount-required'),
-    assignment: assignmentSchema,
+    assignment: canvasAssignmentSchema,
   }),
   z.strictObject({ ...wireReply, generation: wireGeneration, type: z.literal('disposed'), scope: z.literal('frame') }),
   z.strictObject({ ...wireReply, type: z.literal('disposed'), scope: z.literal('document') }),
@@ -242,7 +242,8 @@ function decode<T>(schema: z.ZodType<T>, value: unknown): T | undefined {
     return;
   }
 }
-export const decodeCanvasInit = (value: unknown) => decode(initSchema, value);
+export const decodeCanvasInit = (value: unknown) =>
+  decode(initSchema.extend({ assignment: canvasAssignmentSchema }), value);
 export const decodeCanvasRequest = (value: unknown) => decode(canvasRequestSchema, value);
 export const decodeCanvasEvent = (value: unknown) => decode(canvasEventSchema, value);
 

@@ -1,9 +1,10 @@
 // Internal Host thumbnail request/response, never a capture URL or
 // arbitrary renderer command. Source identity is required on every request.
 import { z } from 'zod';
+import { canvasAssignmentSchema } from './assignment';
 import { runtimeReceiptSchema } from './canvas-bridge';
 import { bootEnvironmentSchema, digestSchema } from './identity';
-import { assignmentSchema, wireGeneration, wireKey, wireText } from './wire';
+import { wireGeneration, wireKey, wireText } from './wire';
 
 export const PREVIEW_POLICY_VERSION = 1;
 export const PREVIEW_BYTES = 512 * 1024;
@@ -22,7 +23,7 @@ export const previewRequestSchema = z.strictObject({
   sourceRevision: digestSchema,
   graphId: wireKey,
   graphRevision: wireGeneration,
-  assignment: assignmentSchema,
+  assignment: canvasAssignmentSchema,
   boot: bootEnvironmentSchema,
 });
 export type PreviewRequest = z.infer<typeof previewRequestSchema>;

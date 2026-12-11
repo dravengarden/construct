@@ -449,3 +449,65 @@ The local touch-browser test observed a trusted touch pointer event,
 real input and DPR 2, with no virtual keyboard or fake overlap. This
 is functional browser conformance only; physical iOS/WKWebView input
 and performance receipts remain T13.
+
+## T10 — comparison, explicit Fixture selection and scroll
+
+The comparison session starts with no group override. Current ready
+members keep their isolated declared args and Fixture inputs, including
+Fixture-only descriptors. An explicit group slot/provider/preset choice
+is a distinct closed P2 requested-assignment overlay, included in the
+admission digest, resolved against actual loader slots **before**
+acquisition. The P1 complete-selection schema and authored descriptor
+remain unchanged. The pool awaits retiring Frame/document ACKs and
+admits the entire final assignment once; it does not append or
+sequentially acquire overlapping Layers. Clear restores each member's
+declared selection. Actual ready descriptors validate compatible
+members, busy work settles first, offscreen members carry the override
+on admission, and incompatible/error/pending/mixed statuses are explicit.
+
+One valid persisted local device/orientation/shell/appearance choice
+applies to a semantic comparison group; its default is the catalogue
+desktop. The local preference does not write layout or restore a prior
+comparison's group Fixture override. Committed positions remain exact.
+Named scroll surfaces are actual elements registered by the Connector's
+renderer adapter; the pure View receives its ref as a prop. Document
+scrolling is the default root surface. Trusted input produces normalized
+user observations, sibling applied commands carry their exact request
+id and actual clamped fractions, and programmatic events stay suppressed
+until new real input. A bounded latest-value queue restores desired
+scroll when a ready member returns; unsupported surfaces remain
+explicitly unsynced, not globally successful.
+
+Reproduce with `nix develop -c just verify-canvas`
+(comparison.test.ts, run-comparison.ts). Actual browser receipt:
+`sha256:2c4f6d724cb0ba62bd49b5bf27d5e343344678c6e6f1096edd7b40d018bb1fd9`.
+Initial acquisition arrays were exactly [base], [huge], [empty] for
+base, scoped module/args alternative A, and Fixture-only alternative B.
+A's type-compatible actual Fixture catalogue intentionally omitted empty:
+explicit empty synchronized compatible members only, A stayed huge
+without another acquisition and was marked incompatible. A real tracked
+action finished before group reset; transient selection did not transfer.
+Empty/huge, huge-slow, failure and clear receipts confirmed one final
+provider acquisition per reset; offscreen B rejoined with only [huge],
+not an intermediate empty. Group device changes produced new actual
+documents with the same iPad landscape/PWA/dark choice and unchanged
+sidecar bytes; reload retained geometry but restored declared Fixtures.
+
+Actual trusted native PageDown events on registered named/root surfaces
+produced fractions 0.1193181818 and 0.9372163389, synchronized siblings
+within rounding tolerance, missing A named surface marked unsynced,
+and evicted B restored desired scroll on fresh admission. Direct actual
+endpoint command ACK matched its applied observation/request id, no user
+echo; unknown surface, invalid fraction and invalid override slot rejected
+(the latter before any provider acquisition). Actions/Script state did
+not synchronize. In the local scaled cross-origin Chromium CDP wheel
+probe, a trusted wheel reached the intended overflow element but did not
+perform native default scrolling; the gate uses actual keyboard scrolling
+rather than fabricating a scrollTop change. Target-device wheel/touch
+and admission measurements are still T12/T13, not claimed by this receipt.
+
+The T6 revocation regression also runs with comparison enabled. Repeated
+blocking is idempotent: rebuilding desired inputs from slot reports
+cannot recursively publish another blocked report. The reachable
+renderer can acknowledge disposal before the Host reopens with its
+offline CSP; the separate T7 failed-ACK path remains unchanged.

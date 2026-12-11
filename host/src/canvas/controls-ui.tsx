@@ -16,6 +16,7 @@ export function useStageControls({
   pool,
   staged,
   compact,
+  fixtureLocked = false,
 }: {
   member: IndexedMember | undefined;
   sessionId: string | null | undefined;
@@ -23,6 +24,7 @@ export function useStageControls({
   pool: RefObject<CanvasPool | null>;
   staged: boolean;
   compact: boolean;
+  fixtureLocked?: boolean;
 }) {
   const slot = staged
     ? slots.find(
@@ -131,7 +133,7 @@ export function useStageControls({
       (s) => s.choices.length > 1 || s.choices.some((c) => c.latency.length || c.failures.length),
     ) ?? [];
   const selectFixture = (command: CanvasCommand) => {
-    if (!target || target.busy || !pool.current) return;
+    if (fixtureLocked || !target || target.busy || !pool.current) return;
     setFixtureAnchor(null);
     setNotice('Applying…');
     void pool.current.command(target.memberId, command, target).then(
@@ -211,7 +213,7 @@ export function useStageControls({
       target && fixtures.length > 0 ? (
         <DockButton
           label="Fixture"
-          disabled={target.busy}
+          disabled={target.busy || fixtureLocked}
           active={!!fixtureAnchor}
           onClick={(e) => setFixtureAnchor(e.currentTarget)}
         >

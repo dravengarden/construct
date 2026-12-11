@@ -12,6 +12,7 @@ import {
   initialSelection,
   isProvisionedEnvironment,
   MissingService,
+  overrideSelection,
   type PlayMode,
   RenderCause,
   resolveSelection,
@@ -26,6 +27,7 @@ import { AsyncResult } from 'effect/reactivity';
 import { Component, type ReactNode } from 'react';
 import { STORY_RENDER_PHASE_CHANGED, STORY_UNCHANGED } from 'storybook/internal/core-events';
 import { addons } from 'storybook/preview-api';
+import { ScrollContext, ScrollRegistry } from './scroll';
 
 const frameKey = Symbol('construct/frame-binding');
 
@@ -34,6 +36,7 @@ export interface FrameBinding {
   readonly slots: readonly FixtureSlot[];
   readonly selection: readonly SlotSelection[];
   readonly controls: FrameControls;
+  readonly scroll: ScrollRegistry;
   readonly context: StoryContext;
   readonly onError: (error: unknown) => void;
   script?: ScriptHandle;
@@ -42,6 +45,7 @@ export interface MountBinding {
   readonly mode: PlayMode;
   readonly fixture?: string;
   readonly selection?: readonly SlotSelection[];
+  readonly selectionOverrides?: readonly SlotSelection[];
   readonly signal: AbortSignal;
   readonly onFrame: (binding: FrameBinding) => void;
   readonly onError: (error: unknown) => void;
@@ -116,7 +120,10 @@ export function reactLifecycle<R, E>(
     signal.throwIfAborted();
     const slots = collectFixtures(context.loaded);
     const controls = collectControls(context.loaded);
-    const selected = request?.selection ?? initialSelection(slots, request?.fixture);
+    const selected = overrideSelection(
+      request?.selection ?? initialSelection(slots, request?.fixture),
+      request?.selectionOverrides,
+    );
     const resolved = resolveSelection(slots, selected);
     const frame = createFrame(app, { ...resolved, clock: env.effectClock, scheduleTask });
     // The Frame type is erased only here, after typed Model/Layer construction.
@@ -125,6 +132,7 @@ export function reactLifecycle<R, E>(
       slots,
       selection: resolved.selection,
       controls: frameControls(frame, controls),
+      scroll: new ScrollRegistry(),
       context,
       onError: request?.onError ?? reportNative,
     };
@@ -146,6 +154,7 @@ export function reactLifecycle<R, E>(
     const unsubscribe = binding.controls.watch(() => undefined);
     return async () => {
       unsubscribe();
+      binding.scroll.dispose();
       await env.drive(frame.dispose(), 'Frame Scope cleanup');
       if (current === binding) {
         current = undefined;
@@ -160,7 +169,9 @@ export function reactLifecycle<R, E>(
     return (
       <RegistryContext.Provider value={binding.frame.registry}>
         <Boundary onError={binding.onError}>
-          <Story />
+          <ScrollContext.Provider value={binding.scroll}>
+            <Story />
+          </ScrollContext.Provider>
         </Boundary>
       </RegistryContext.Provider>
     );

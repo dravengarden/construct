@@ -223,11 +223,6 @@ try {
   const original = await read();
   assert(original.features.includes('mountFrame'));
   assert((await trace()).trace.includes('play:second'));
-  expectOutcome(
-    await bridge('command', { type: 'setScroll', surface: 'root', x: 0, y: 0 }),
-    false,
-    'UnsupportedFeature',
-  );
   expectOutcome(await bridge('command', { type: 'updateArgs', args: [] }), false, 'InvalidCommand');
   expectOutcome(await bridge('frame', original.generation), true);
   assert((await read()).joined);
@@ -365,6 +360,16 @@ try {
   expectOutcome(await bridge('document'), false);
   assert.equal((await read()).phase, 'failed');
   assert(!(await read()).events.some((e: { type: string }) => e.type === 'disposed'));
+  // Capture documents advertise no interactive features. Keep the
+  // real unsupported-feature assertion after all P2 live features land.
+  await bridge('start', await admissionFor(lc, member('Overview'), bootFor(member('Overview'))));
+  expectOutcome(await bridge('ready'), true);
+  expectOutcome(
+    await bridge('command', { type: 'setScroll', surface: 'root', x: 0, y: 0 }),
+    false,
+    'UnsupportedFeature',
+  );
+  expectOutcome(await bridge('document'), true);
   await test.close();
 
   // Real Host route loss: retire while old loopback renderer is available

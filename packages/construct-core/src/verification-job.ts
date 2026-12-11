@@ -1,9 +1,10 @@
 import { z } from 'zod';
+import { canvasAssignmentSchema } from './assignment';
 import { runtimeReceiptSchema } from './canvas-bridge';
 import { bootEnvironmentSchema, relativePathSchema, storyReferenceSchema } from './identity';
 import { previewImageSchema } from './preview-contract';
 import { frameIdentitySchema, httpsOriginSchema, localTestOriginSchema } from './registry-contract';
-import { assignmentSchema, wireKey, wireText } from './wire';
+import { wireKey, wireText } from './wire';
 
 export const verificationJobSchema = z.strictObject({
   jobId: wireKey,
@@ -11,7 +12,7 @@ export const verificationJobSchema = z.strictObject({
   url: z.string().max(16384),
   origin: z.union([httpsOriginSchema, localTestOriginSchema]),
   identity: frameIdentitySchema,
-  assignment: assignmentSchema,
+  assignment: canvasAssignmentSchema,
   boot: bootEnvironmentSchema,
   story: storyReferenceSchema,
   variant: relativePathSchema.nullable(),

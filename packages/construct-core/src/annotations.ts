@@ -137,6 +137,17 @@ export function initialSelection(slots: readonly FixtureSlot[], fixtureName?: st
   return defaults.map((s) => (s.slot === matching[0]!.id ? { ...s, fixture: fixtureName } : s));
 }
 
+export function overrideSelection(
+  declared: readonly SlotSelection[],
+  overrides?: readonly SlotSelection[],
+): readonly SlotSelection[] {
+  if (!overrides) return declared;
+  const patches = new Map(overrides.map((s) => [s.slot, s]));
+  if (patches.size !== overrides.length || [...patches.keys()].some((slot) => !declared.some((s) => s.slot === slot)))
+    return invalid('Unknown or duplicate group Fixture slot');
+  return declared.map((s) => patches.get(s.slot) ?? s);
+}
+
 export function resolveSelection(slots: readonly FixtureSlot[], selected: readonly SlotSelection[]) {
   if (selected.length !== slots.length || new Set(selected.map((s) => s.slot)).size !== slots.length)
     return invalid('Incomplete or duplicate Fixture selection');

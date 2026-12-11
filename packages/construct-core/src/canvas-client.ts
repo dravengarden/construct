@@ -3,6 +3,7 @@
 
 import { type KeyboardPlan, keyboardPlan } from '../../device-catalogue/src';
 import { acceptsArg } from './arg-targets';
+import type { CanvasMountAssignment } from './assignment';
 import {
   acceptsSetting,
   type CanvasApplied,
@@ -21,13 +22,13 @@ import {
   type StoryReference,
 } from './identity';
 import type { FrameIdentity } from './registry-contract';
-import { BRIDGE_PROTOCOL, type FailureReport, type MountAssignment } from './wire';
+import { BRIDGE_PROTOCOL, type FailureReport } from './wire';
 
 export interface FrameAdmission {
   url: string;
   origin: string;
   identity: FrameIdentity;
-  assignment: MountAssignment;
+  assignment: CanvasMountAssignment;
   boot: BootEnvironment;
   story: StoryReference;
   variant: string | null;
@@ -62,7 +63,7 @@ export type CanvasCommand = CanvasRequest extends infer R
   : never;
 type ReadyEvent = Extract<CanvasEvent, { type: 'ready' }>;
 type Transition = {
-  assignment: MountAssignment;
+  assignment: CanvasMountAssignment;
   admission?: FrameAdmission;
   prior: Phase;
   successor?: number;
@@ -84,8 +85,8 @@ function matchesPatch(actual: Record<string, unknown>, expected: Record<string, 
   );
 }
 export function matchesAssignment(
-  state: Pick<CanvasApplied, 'story' | 'args' | 'globals' | 'selection'>,
-  assignment: MountAssignment,
+  state: Pick<CanvasApplied, 'story' | 'args' | 'globals' | 'selection'> & Partial<Pick<CanvasApplied, 'fixtures'>>,
+  assignment: CanvasMountAssignment,
 ) {
   if (
     state.story !== assignment.story ||
@@ -93,9 +94,22 @@ export function matchesAssignment(
     !matchesPatch(state.globals, assignment.globals)
   )
     return false;
-  if (assignment.fixture !== undefined && !state.selection.some((s) => s.fixture === assignment.fixture)) return false;
-  if (assignment.selection?.some((s) => !state.selection.some((actual) => canonicalJson(actual) === canonicalJson(s))))
-    return false;
+  const overrides = new Map((assignment.selectionOverrides ?? []).map((s) => [s.slot, s]));
+  if (assignment.fixture !== undefined && !state.selection.some((s) => s.fixture === assignment.fixture)) {
+    // A declared named choice may be replaced only by its actual slot's
+    // explicit group override. Effective receipts have already passed this
+    // check at ready and carry the final complete selection.
+    if (!overrides.size) return false;
+    if (state.fixtures) {
+      const matching = state.fixtures.filter((slot) =>
+        slot.choices.some((choice) => choice.name === assignment.fixture),
+      );
+      if (matching.length !== 1 || !overrides.has(matching[0]!.slot)) return false;
+    }
+  }
+  const expected = [...(assignment.selection ?? []).filter((s) => !overrides.has(s.slot)), ...overrides.values()];
+  if (expected.some((s) => !state.selection.some((actual) => canonicalJson(actual) === canonicalJson(s)))) return false;
+  if (assignment.selection && assignment.selection.length !== state.selection.length) return false;
   return new Set(state.selection.map((s) => s.slot)).size === state.selection.length;
 }
 export function sameIdentity(a: FrameIdentity, b: FrameIdentity) {
@@ -364,6 +378,14 @@ export class CanvasConnection {
         event.seq <= this.seq
       )
         return;
+      if (
+        event.type === 'scroll' &&
+        event.cause === 'applied' &&
+        (this.pending?.body.type !== 'setScroll' ||
+          this.pending.id !== event.requestId ||
+          this.pending.generation !== event.generation)
+      )
+        return;
       if (event.type === 'runtimeState') {
         if (!matchesAssignment(event.state, this.admission.assignment) || !this.keyboardMatches(event.state)) return;
         this.lastState = event.state;
@@ -436,6 +458,12 @@ export class CanvasConnection {
       if (!matchesAssignment(event.state, this.admission.assignment)) {
         this.fail(
           new CanvasConnectionError('AssignmentMismatch', 'Applied state differs from admitted input', 'invalid'),
+        );
+        return;
+      }
+      if (pending.body.type === 'setScroll' && event.state.scroll?.surface !== pending.body.surface) {
+        this.fail(
+          new CanvasConnectionError('InvalidTarget', 'Scroll acknowledgement lacks the admitted surface', 'invalid'),
         );
         return;
       }
@@ -565,7 +593,7 @@ export class CanvasConnection {
     )
       return;
     const state = this.lastState;
-    const assignment: MountAssignment = {
+    const assignment: CanvasMountAssignment = {
       story: state.story,
       args: { ...state.args },
       globals: state.globals,

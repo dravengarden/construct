@@ -6,6 +6,7 @@ import GridViewIcon from '@mui/icons-material/GridViewOutlined';
 import OpenInNewIcon from '@mui/icons-material/OpenInNew';
 import { Box, Typography } from '@mui/material';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import type { CanvasMountAssignment } from '../../../packages/construct-core/src/assignment';
 import { type BootEnvironment, canonicalJson } from '../../../packages/construct-core/src/identity';
 import {
   type LayoutRead,
@@ -13,7 +14,6 @@ import {
   layoutReadSchema,
 } from '../../../packages/construct-core/src/layout-contract';
 import type { IndexedMember, PublicCanvas } from '../../../packages/construct-core/src/registry-contract';
-import type { MountAssignment } from '../../../packages/construct-core/src/wire';
 import { frameGeometry } from '../../../packages/device-catalogue/src';
 import {
   type CanvasDocumentPolicy,
@@ -35,9 +35,10 @@ import { ListPicker } from '../ListPicker';
 import { record as telemetryRecord } from '../telemetry';
 import { useThemeControls } from '../theme';
 import { tokens } from '../tokens';
+import { comparisonKey, declaredSelection, useComparison } from './comparison';
 import { useStageControls } from './controls-ui';
 import { useStageDevice } from './device-controls';
-import { CanvasPool, type DesiredCanvasFrame, type PoolSlotSnapshot } from './pool';
+import { CanvasPool, type DesiredCanvasFrame, type PoolEvent, type PoolSlotSnapshot } from './pool';
 import { type PreviewInput, Thumbnail, useCanvasPreviews } from './previews';
 import { CanvasSurface, type LayoutDrag, type SurfaceHandle, type VisibleMember } from './Surface';
 import {
@@ -85,7 +86,7 @@ export function CanvasDocument({ policy }: { policy: CanvasDocumentPolicy }) {
         sourceRevision: string;
         graphId: string;
         graphRevision: number;
-        assignment: MountAssignment;
+        assignment: CanvasMountAssignment;
         theme: BootEnvironment['theme'];
       }
     >
@@ -95,6 +96,7 @@ export function CanvasDocument({ policy }: { policy: CanvasDocumentPolicy }) {
     unusedIframe = useRef<HTMLIFrameElement>(null);
   const beforeLeave = useRef<() => Promise<void>>(async () => undefined);
   const pickerOpen = useRef(false);
+  const comparisonEvent = useRef<(event: PoolEvent) => void>(() => {});
   const outsidePress = useRef<(member: string, documentId: string, generation: number) => void>(() => {});
   const refreshSequence = useRef(0);
   const stopAdmission = useCallback(() => {
@@ -110,6 +112,7 @@ export function CanvasDocument({ policy }: { policy: CanvasDocumentPolicy }) {
       onToast: setFrameToasts,
       onTelemetry: (event) => telemetryRecord(event.level, event.event, event.attrs, event.msg),
       onEvent: (event) => {
+        comparisonEvent.current(event);
         if (event.type === 'bridge' && event.event.type === 'outsidePress')
           outsidePress.current(event.memberId, event.documentId, event.event.generation);
         if (
@@ -281,9 +284,33 @@ export function CanvasDocument({ policy }: { policy: CanvasDocumentPolicy }) {
     if (canvas) document.title = `${canvas.title} · Construct`;
   }, [canvas]);
   const selected = canvas?.members.find((m) => m.id === view.selected);
+  const selectedGroup = selected ? comparisonKey(selected) : null;
+  const effectiveView = useMemo(
+    () =>
+      selectedGroup && !view.explicitChoice && deviceChoices[selectedGroup]
+        ? { ...view, ...deviceChoices[selectedGroup] }
+        : view,
+    [view, selectedGroup, deviceChoices],
+  );
+  const preferenceFor = useCallback(
+    (member: IndexedMember) => {
+      const group = comparisonKey(member);
+      // A selected comparison uses one common explicit choice (including
+      // a direct page route's device selection) for every member.
+      if (group && group === selectedGroup)
+        return {
+          device: effectiveView.device,
+          orientation: effectiveView.orientation,
+          shell: effectiveView.shell,
+          appearance: effectiveView.appearance,
+        };
+      return deviceChoices[group ?? member.id] ?? deviceChoices[member.id];
+    },
+    [deviceChoices, selectedGroup, effectiveView],
+  );
   const boot = useCallback(
-    (member: IndexedMember) => memberBoot(member, view, scheme, 'capture', deviceChoices[member.id]),
-    [view, scheme, deviceChoices],
+    (member: IndexedMember) => memberBoot(member, effectiveView, scheme, 'capture', preferenceFor(member)),
+    [effectiveView, scheme, preferenceFor],
   );
   const staged = view.mode !== 'canvas' && selected;
   const stageBoot = staged ? boot(selected) : null;
@@ -291,17 +318,47 @@ export function CanvasDocument({ policy }: { policy: CanvasDocumentPolicy }) {
     (patch: Partial<DeviceChoice>) => {
       if (!view.selected) return;
       const choice = {
-        device: view.device,
-        orientation: view.orientation,
-        shell: view.shell,
-        appearance: view.appearance,
+        device: effectiveView.device,
+        orientation: effectiveView.orientation,
+        shell: effectiveView.shell,
+        appearance: effectiveView.appearance,
         ...patch,
       };
-      setDeviceChoices((old) => ({ ...old, [view.selected!]: choice }));
-      setView((v) => ({ ...v, ...choice }));
+      setDeviceChoices((old) => {
+        const next = { ...old, [view.selected!]: choice };
+        if (selectedGroup) {
+          delete next[selectedGroup];
+          next[selectedGroup] = choice;
+        }
+        return next;
+      });
+      setView((v) => ({ ...v, ...choice, explicitChoice: true }));
     },
-    [view],
+    [view.selected, selectedGroup, effectiveView],
   );
+  const restoreDeclared = useCallback((members: IndexedMember[]) => {
+    setOverrides((old) => {
+      const next = { ...old };
+      for (const member of members) {
+        const value = next[member.id];
+        if (value) next[member.id] = { ...value, assignment: declaredSelection(member, value.assignment) };
+      }
+      return next;
+    });
+  }, []);
+  const comparison = useComparison({
+    canvas,
+    selected,
+    slots,
+    failures: frameToasts,
+    pool,
+    restoreDeclared,
+    blocked: blocked || leaving,
+    gesture,
+    compact: profile.compact,
+    otherPicker: !!picker,
+  });
+  comparisonEvent.current = comparison.onEvent;
   const controls = useStageControls({
     member: selected,
     sessionId: canvas?.sessionId,
@@ -309,27 +366,30 @@ export function CanvasDocument({ policy }: { policy: CanvasDocumentPolicy }) {
     pool,
     staged: view.mode !== 'canvas' && !blocked && !leaving,
     compact: profile.compact,
+    fixtureLocked: comparison.active,
   });
   const device = useStageDevice({
-    boot: stageBoot,
-    choice: view,
+    boot: stageBoot ?? (selectedGroup && selected ? boot(selected) : null),
+    choice: effectiveView,
     change: changeDevice,
     slot: controls.slot,
     pool,
     staged: !!staged,
     touch: profile.touch,
     compact: profile.compact,
-    otherPicker: controls.inert || !!picker,
+    otherPicker: controls.inert || comparison.inert || !!picker,
   });
-  pickerOpen.current = controls.inert || device.inert;
+  pickerOpen.current = controls.inert || device.inert || comparison.inert;
   outsidePress.current = (member, documentId, generation) => {
     if (
       member === selected?.id &&
-      controls.slot?.documentId === documentId &&
-      controls.slot.generation === generation
+      slots.some(
+        (s) => s.memberId === member && s.admitted && s.documentId === documentId && s.generation === generation,
+      )
     ) {
       controls.closePickers();
       device.closePickers();
+      comparison.closePicker();
       setPicker(null);
     }
   };
@@ -428,6 +488,7 @@ export function CanvasDocument({ policy }: { policy: CanvasDocumentPolicy }) {
     [policy, refresh],
   );
 
+  const groupAssignmentFor = comparison.assignmentFor;
   const assignmentFor = useCallback(
     (member: IndexedMember) => {
       const value = overrides[member.id];
@@ -437,7 +498,7 @@ export function CanvasDocument({ policy }: { policy: CanvasDocumentPolicy }) {
         value.graphId !== member.graphId ||
         value.graphRevision !== member.graphRevision
       )
-        return member.assignment;
+        return groupAssignmentFor(member, member.assignment);
       if (
         value.theme !== boot(member).theme &&
         value.assignment.globals &&
@@ -445,11 +506,11 @@ export function CanvasDocument({ policy }: { policy: CanvasDocumentPolicy }) {
       ) {
         const globals = { ...value.assignment.globals };
         delete globals.theme;
-        return { ...value.assignment, globals };
+        return groupAssignmentFor(member, { ...value.assignment, globals });
       }
-      return value.assignment;
+      return groupAssignmentFor(member, value.assignment);
     },
-    [overrides, boot],
+    [overrides, boot, groupAssignmentFor],
   );
   const desired = useMemo<DesiredCanvasFrame[]>(() => {
     if (
@@ -482,7 +543,7 @@ export function CanvasDocument({ policy }: { policy: CanvasDocumentPolicy }) {
       .map((member) => ({
         canvas,
         member,
-        boot: memberBoot(member, view, scheme, 'canvas', deviceChoices[member.id]),
+        boot: memberBoot(member, effectiveView, scheme, 'canvas', preferenceFor(member)),
         assignment: assignmentFor(member),
       }));
   }, [
@@ -497,7 +558,8 @@ export function CanvasDocument({ policy }: { policy: CanvasDocumentPolicy }) {
     visible,
     scheme,
     assignmentFor,
-    deviceChoices,
+    preferenceFor,
+    effectiveView,
   ]);
   useLayoutEffect(() => {
     const instance = pool.current;
@@ -510,7 +572,7 @@ export function CanvasDocument({ policy }: { policy: CanvasDocumentPolicy }) {
     if (canvas) instance.retainMembers(new Set(canvas.members.map((m) => m.id)));
     instance.update(desired, profile.maxLive, {
       touchOverview: profile.touch && view.mode === 'canvas',
-      inert: Boolean(picker) || controls.inert || device.inert,
+      inert: Boolean(picker) || controls.inert || device.inert || comparison.inert,
     });
     instance.reposition();
   }, [
@@ -525,6 +587,7 @@ export function CanvasDocument({ policy }: { policy: CanvasDocumentPolicy }) {
     picker,
     controls.inert,
     device.inert,
+    comparison.inert,
   ]);
   const gestureChanged = useCallback((active: boolean) => {
     pool.current?.setGesture(active);
@@ -579,33 +642,33 @@ export function CanvasDocument({ policy }: { policy: CanvasDocumentPolicy }) {
       )}
     </Box>
   );
+  const choiceForMember = useCallback(
+    (id: string, previous: CanvasView) => {
+      const member = canvas?.members.find((m) => m.id === id),
+        prior = canvas?.members.find((m) => m.id === previous.selected);
+      if (
+        previous.selected === id ||
+        (member && prior && comparisonKey(member) && comparisonKey(member) === comparisonKey(prior))
+      )
+        return {};
+      return {
+        ...(member ? (preferenceFor(member) ?? defaultDeviceChoice) : defaultDeviceChoice),
+        explicitChoice: false,
+      };
+    },
+    [canvas, preferenceFor],
+  );
   const select = useCallback(
-    (id: string) =>
-      setView((v) => ({
-        ...v,
-        ...(v.selected === id ? {} : (deviceChoices[id] ?? defaultDeviceChoice)),
-        selected: id,
-      })),
-    [deviceChoices],
+    (id: string) => setView((v) => ({ ...v, ...choiceForMember(id, v), selected: id })),
+    [choiceForMember],
   );
   const focus = useCallback(
-    (id: string) =>
-      setView((v) => ({
-        ...v,
-        ...(v.selected === id ? {} : (deviceChoices[id] ?? defaultDeviceChoice)),
-        mode: 'focus',
-        selected: id,
-      })),
-    [deviceChoices],
+    (id: string) => setView((v) => ({ ...v, ...choiceForMember(id, v), mode: 'focus', selected: id })),
+    [choiceForMember],
   );
   const page = (id: string) =>
     window.open(
-      viewUrl(policy.canvasId, {
-        ...view,
-        ...(view.selected === id ? {} : (deviceChoices[id] ?? defaultDeviceChoice)),
-        selected: id,
-        mode: 'page',
-      }),
+      viewUrl(policy.canvasId, { ...view, ...choiceForMember(id, view), selected: id, mode: 'page' }),
       '_blank',
       'noopener',
     );
@@ -640,6 +703,7 @@ export function CanvasDocument({ policy }: { policy: CanvasDocumentPolicy }) {
         <OpenInNewIcon sx={{ fontSize: 18 }} />
       </DockButton>
       {controls.fixtureButton}
+      {comparison.button}
       {device.deviceButton}
       {device.keyboardButton}
       {controls.storyButton}
@@ -681,7 +745,7 @@ export function CanvasDocument({ policy }: { policy: CanvasDocumentPolicy }) {
               iframeRef={unusedIframe}
               onFrameLoad={() => undefined}
               frameContent={render(selected)}
-              inert={Boolean(picker) || controls.inert || device.inert}
+              inert={Boolean(picker) || controls.inert || device.inert || comparison.inert}
               caption={
                 view.mode === 'focus' ? (
                   <>
@@ -707,6 +771,8 @@ export function CanvasDocument({ policy }: { policy: CanvasDocumentPolicy }) {
             onGesture={gestureChanged}
             onVisible={setVisible}
             onGeometry={reposition}
+            comparisonStatus={comparison.statusFor}
+            scrollStatus={comparison.scrollStatus}
           />
         )
       ) : (
@@ -737,6 +803,7 @@ export function CanvasDocument({ policy }: { policy: CanvasDocumentPolicy }) {
           onClick={(e) => {
             controls.closePickers();
             device.closePickers();
+            comparison.closePicker();
             setPicker(e.currentTarget);
           }}
         >
@@ -793,6 +860,7 @@ export function CanvasDocument({ policy }: { policy: CanvasDocumentPolicy }) {
       )}
       {!controls.inline && controls.story()}
       {controls.fixturePanel}
+      {comparison.panel}
       {device.devicePanel}
       {device.keyboardPanel}
       {(notice || controls.notice || device.notice) && (

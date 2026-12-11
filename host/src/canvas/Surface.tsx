@@ -60,6 +60,8 @@ interface Props {
   onGesture(active: boolean): void;
   onVisible(members: VisibleMember[]): void;
   onGeometry?(): void;
+  comparisonStatus?(member: IndexedMember): string | undefined;
+  scrollStatus?(member: IndexedMember): string;
 }
 const empty = { version: 1 as const, positions: [] };
 const clamp = (z: number) => Math.min(2, Math.max(0.02, z));
@@ -78,6 +80,8 @@ export const CanvasSurface = forwardRef<SurfaceHandle, Props>(function CanvasSur
     onGesture,
     onVisible,
     onGeometry,
+    comparisonStatus,
+    scrollStatus,
   },
   ref,
 ) {
@@ -100,8 +104,12 @@ export const CanvasSurface = forwardRef<SurfaceHandle, Props>(function CanvasSur
       layoutPositions(
         canvas,
         canvas.layout.state === 'invalid' ? (canvas.lastGoodLayout ?? empty) : canvas.layout.document,
+        (member) => {
+          const b = boot(member);
+          return frameGeometry(b.device, b.orientation, b.shell, b.viewport.dpr).geometry.screen;
+        },
       ),
-    [canvas],
+    [canvas, boot],
   );
   const positionMap = useMemo(() => new Map(positions.map((p) => [canonicalJson(p.key), p])), [positions]);
   const position = (key: LayoutKey): Position => {
@@ -480,6 +488,8 @@ export const CanvasSurface = forwardRef<SurfaceHandle, Props>(function CanvasSur
           <Box
             key={c.member.id}
             data-canvas-member={c.member.id}
+            data-fixture-sync-status={comparisonStatus?.(c.member)}
+            data-scroll-sync-status={c.member.key[0] === 'comparison' ? scrollStatus?.(c.member) : undefined}
             data-comparison-group={
               c.member.key[0] === 'comparison' ? canonicalJson(c.member.key.slice(0, -1)) : undefined
             }
@@ -517,6 +527,11 @@ export const CanvasSurface = forwardRef<SurfaceHandle, Props>(function CanvasSur
             >
               <DeviceIcon kind={c.geometry.device.kind} />
               <span>{c.member.title}</span>
+              {c.member.key[0] === 'comparison' && comparisonStatus && (
+                <Typography sx={{ color: tokens.textMuted, fontSize: 15 }}>
+                  {comparisonStatus(c.member)} · scroll {scrollStatus?.(c.member)}
+                </Typography>
+              )}
               {c.member.status !== 'static-only' && (
                 <Typography sx={{ color: tokens.textMuted, fontSize: 15 }}>{c.member.status}</Typography>
               )}

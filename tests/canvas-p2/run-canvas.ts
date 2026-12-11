@@ -102,6 +102,21 @@ const f = await devHarness({ browserHost: true, runner });
 const hostContext = await browser.newContext({ viewport: { width: 1280, height: 900 }, colorScheme: 'light' });
 const page = await hostContext.newPage();
 const pageErrors: string[] = [];
+const recentEvents: string[] = [];
+const observe = (value: string) => {
+  recentEvents.push(value);
+  if (recentEvents.length > 50) recentEvents.shift();
+};
+page.on('console', (message) => {
+  if (message.type() === 'error' || message.type() === 'warning')
+    observe(`${message.type()}: ${message.text().slice(0, 240)}`);
+});
+page.on('response', (response) => {
+  const url = new URL(response.url());
+  if (response.request().isNavigationRequest() || url.pathname.startsWith('/api/canvases'))
+    observe(`${response.request().method()} ${response.status()} ${url.pathname}`);
+});
+
 page.on('pageerror', (error) => pageErrors.push(error.message));
 try {
   const legacy = await page.goto(`${f.hostOrigin}/`, { waitUntil: 'domcontentloaded' });
@@ -417,6 +432,7 @@ export const BadCleanup = meta.story({
   );
   assert.equal(fs.readFileSync(sidecar, 'utf8'), winner);
 
+  console.log('T6 competing writer conflict confirmed');
   // Actual focus route and existing DeviceStage; reload keeps focus.
   await page.getByRole('button', { name: 'Focus selected frame' }).click();
   await page.getByTestId('device-frame').waitFor();
@@ -434,6 +450,7 @@ export const BadCleanup = meta.story({
   await page.keyboard.press('Escape');
   await surface.waitFor();
 
+  console.log('T6 focus and page routing confirmed');
   fs.writeFileSync(sidecar, 'invalid raw sidecar\n');
   await f.registry.poll();
   await page.getByText(/Invalid layout/).waitFor();
@@ -449,8 +466,12 @@ export const BadCleanup = meta.story({
   fs.writeFileSync(sidecar, winner);
   await f.registry.poll();
 
-  await f.retire(worker.lease());
-  await worker.stop();
+  // Isolate route revocation from sudden renderer process loss. The
+  // reachable old document can finish its ordered release before CSP
+  // replacement; T7 separately exercises failed/no-ACK retirement.
+  assert.deepEqual(await f.retire(worker.lease()), { sessionId: previous.sessionId, unregistered: true });
+  assert.equal(canvas().status, 'offline');
+  console.log('T6 service lease retired');
   await page.waitForFunction(
     () =>
       document.querySelector('[data-testid="construct-canvas-document"]')?.getAttribute('data-policy-origin') ===
@@ -458,6 +479,7 @@ export const BadCleanup = meta.story({
     undefined,
     { timeout: 20000 },
   );
+  await worker.stop();
   assert.equal(await root.getAttribute('data-write-ready'), 'false');
   const offlineWrites = writes;
   await surface.waitFor();
@@ -496,6 +518,33 @@ export const BadCleanup = meta.story({
   console.log(
     'T6 Canvas document, full-digest cache, actual freeze/async cleanup, direct drag/conflict/read-only and routing passed.',
   );
+} catch (error) {
+  console.error(
+    'T6 Host failure',
+    JSON.stringify({
+      error: String(error),
+      registry: f.registry.list().map((c) => ({ title: c.title, status: c.status })),
+      recentEvents,
+      pageErrors,
+      url: page.url(),
+      body: await page
+        .locator('body')
+        .textContent({ timeout: 1000 })
+        .catch(() => '<unavailable>'),
+      pool: await page
+        .locator('[data-testid="canvas-pool"]')
+        .evaluate((el) => ({
+          count: el.getAttribute('data-slot-count'),
+          slots: [...el.querySelectorAll('iframe')].map((frame) => ({
+            member: frame.dataset.poolMember,
+            phase: frame.dataset.poolPhase,
+            generation: frame.dataset.generation,
+          })),
+        }))
+        .catch(() => null),
+    }),
+  );
+  throw error;
 } finally {
   await hostContext.close();
   await f.dispose();

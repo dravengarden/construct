@@ -16,6 +16,7 @@ import {
   selectFixture,
 } from '@construct/core';
 import { acceptsArg, argTargets } from '@construct/core/arg-targets';
+import type { CanvasMountAssignment } from '@construct/core/assignment';
 import type { CanvasRequest } from '@construct/core/canvas-bridge';
 import { canonicalJson } from '@construct/core/identity';
 import { composeStory, type Meta, type ReactRenderer } from '@storybook/react';
@@ -24,6 +25,7 @@ import type { Args, StoryAnnotationsOrFn } from 'storybook/internal/types';
 import { composeStory as composeCoreStory } from 'storybook/preview-api';
 import type { RendererKeyboard } from './keyboard';
 import type { FrameBinding, ReactLifecycle } from './lifecycle';
+import type { ScrollPosition } from './scroll';
 
 type Cleanup = () => unknown;
 export interface StoryFactory {
@@ -45,7 +47,9 @@ export interface DocumentOptions {
   // path has been conformance-tested. Capture always needs a new document.
   readonly reuseInteractive?: boolean;
   readonly runtimeControls?: boolean;
+  readonly canvasAssignment?: boolean;
   readonly keyboard?: RendererKeyboard;
+  readonly onScrollApplied?: (generation: number, requestId: string, position: ScrollPosition) => void;
 }
 export interface MountedFrame {
   readonly generation: number;
@@ -60,10 +64,10 @@ export interface MountedFrame {
 type Composed = ReturnType<typeof composeStory>;
 type SessionRequest =
   | BridgeRequest
-  | Extract<CanvasRequest, { type: 'mountFrame' | 'setSetting' | 'invokeAction' | 'setKeyboard' }>;
+  | Extract<CanvasRequest, { type: 'mountFrame' | 'setSetting' | 'invokeAction' | 'setKeyboard' | 'setScroll' }>;
 type Generation = {
   readonly id: number;
-  readonly assignment: MountAssignment;
+  readonly assignment: CanvasMountAssignment;
   readonly controller: AbortController;
   status: 'loading' | 'ready' | 'retiring' | 'disposed' | 'failed';
   composed: Composed;
@@ -76,6 +80,7 @@ type Generation = {
   teardown?: Promise<void>;
   error?: unknown;
   frameAcknowledged?: boolean;
+  scroll?: ScrollPosition;
 };
 function fail(tag: string, message: string): never {
   throw new BridgeError(tag, message);
@@ -235,7 +240,7 @@ export function createDocumentSession(options: DocumentOptions) {
       options.emit({ ...envelope, type: 'render-error', generation: g.id, error: describeFailure(error) });
     g.error = error;
   }
-  function compose(assignment: MountAssignment) {
+  function compose(assignment: CanvasMountAssignment) {
     const story = Object.hasOwn(stories, assignment.story) ? stories[assignment.story] : undefined;
     if (!story) fail('InvalidTarget', `Unknown Story: ${assignment.story}`);
     if (assignment.playMode === 'controlled' && !isScriptPlay(Reflect.get(story.input as object, 'play')))
@@ -249,11 +254,13 @@ export function createDocumentSession(options: DocumentOptions) {
     );
   }
 
-  async function mountGeneration(assignment: MountAssignment): Promise<Generation> {
+  async function mountGeneration(assignment: CanvasMountAssignment): Promise<Generation> {
     if (closing || failed) fail('DocumentClosed', 'Document cannot mount');
     if (current && current.status !== 'disposed') fail('Busy', 'Previous Frame still owns the document');
     if (next > 0 && (env.options.mode === 'capture' || !options.reuseInteractive))
       fail('RemountRequired', 'Fresh document required');
+    if (assignment.selectionOverrides && !options.canvasAssignment)
+      fail('UnsupportedFeature', 'Group assignment unavailable');
     const composed = compose(assignment);
     const args = validateArgs(composed, wireRecord(composed.args), assignment.args ?? {});
     const actualGlobals = { ...composed.globals, ...assignment.globals };
@@ -279,6 +286,7 @@ export function createDocumentSession(options: DocumentOptions) {
         mode: assignment.playMode,
         fixture: assignment.fixture,
         selection: assignment.selection,
+        selectionOverrides: assignment.selectionOverrides,
         signal: g.controller.signal,
         onFrame: (binding) => {
           g.binding = binding;
@@ -563,6 +571,21 @@ export function createDocumentSession(options: DocumentOptions) {
             g.operation = runtimeCommand(g, request);
             await g.operation;
             break;
+          case 'setScroll': {
+            if (!options.onScrollApplied || !g.binding) fail('UnsupportedFeature', 'Scroll sync unavailable');
+            const surface = { surface: request.surface, x: request.x, y: request.y };
+            const scroll = g.binding.scroll;
+            g.operation = scroll
+              .apply(surface, env, g.controller.signal, () =>
+                env.awaitIdle(root, () => g.binding?.frame, undefined, g.controller.signal),
+              )
+              .then((applied) => {
+                g.scroll = applied;
+                options.onScrollApplied?.(g.id, request.requestId, applied);
+              });
+            await g.operation;
+            break;
+          }
           case 'setKeyboard': {
             if (!options.keyboard) fail('UnsupportedFeature', 'Keyboard unavailable');
             const keyboard = options.keyboard;
@@ -654,7 +677,7 @@ export function createDocumentSession(options: DocumentOptions) {
   async function mount(
     story: string,
     element: HTMLElement,
-    frame: Omit<MountAssignment, 'story'>,
+    frame: Omit<CanvasMountAssignment, 'story'>,
   ): Promise<MountedFrame> {
     if (element !== root) fail('InvalidTarget', 'Frame element must belong to this document session');
     return handle(await mountGeneration({ ...frame, story }));
