@@ -632,7 +632,7 @@ actual owner heartbeat, renewal refusal, registry retirement, write fence
 and browser paths. No test changes the real Hawk registry or loads the
 installed route config.
 
-**G-route remains pending.** Without explicit operator opt-in the service
+**At the X1 checkpoint, G-route remained pending.** Without explicit operator opt-in the service
 uses a disabled reader and the CLI refuses `dev` with `GRoutePending`.
 Only after separately recorded G-route authorization may the planner
 configure both processes with `CONSTRUCT_G_ROUTE=1` and the approved
@@ -642,12 +642,91 @@ select the approved absolute executable (default
 approval or an activation receipt. No deployment/module settings were
 changed and no actual route or device acceptance is claimed.
 
+## T12a — G-route checkpoint and Host preflight (measurement pending)
+
+Owner checkpoint relayed by planner session `sess-ac2ea8de`, 2026-12-11.
+The supplied question and answer are recorded verbatim:
+
+> "Construct P2 的 G-route 关卡：... 下一步 T12 需要在 Hawk 真实注册表上用 `hawk route claim` 建 `*.columbus.stormbird.xyz` 开发路由，并在真机上测量（桌面、平板、iPhone/iOS WKWebView）。你现在授权吗？"
+>
+> option "授权路由+真机"
+
+Scope granted: claim/renew/release Construct dev routes on the REAL Hawk
+registry, claim only, TTL <= 8h, never --force, never add/rm, release
+everything you claim when done; plus physical-device measurement (devices
+are operated by the owner via the planner — you cannot contact the human).
+
+This authorizes the route and device work, not publication, deployment,
+external repository changes or replacement of the reserved Host.
+
+The mandatory Host-first preflight found a deployment prerequisite:
+
+- The active Hawk deployment and Columbus origin/main are
+  `55b780803089b3098849452071f8bf778f22b552`.
+  The aggregate `machines/flake.lock` pins `nodes.construct` to
+  `fc90b36c821f7b46f48040ff85e99f7d4ca685f9`, before P1/P2.
+  The running `construct.service` serves the reserved Host at port 47621;
+  its installed Host assets have no `canvas.html` and its environment
+  has no G-route opt-in.
+- Req-5bc003 and req-cp2002 require the fixed reserved HTTPS Host.
+  The production dev configuration in
+  [cli/main.ts](../../cli/main.ts) fixes that origin; the
+  [Vite renderer](../scripts/dev-vite.ts) returns exact
+  `frame-ancestors`, the
+  [Frame endpoint](../construct-react/src/dev-frame.ts) checks the parent's
+  origin, and layout CORS and Canvas document admission also use that
+  identity. A second claimed Host origin cannot satisfy this contract.
+- Columbus's `machines/hawk/nixos/services/construct/default.nix` reserves
+  the canonical and legacy hosts at port 47621. An independent, read-only
+  `hawk route show` of the canonical host returned exit 4 with
+  `effective.reason: "site_authoritative"`. It cannot be replaced by a
+  fenced dev claim. No claim was attempted.
+- The existing [candidate harness](../../tools/acceptance.ts) can preserve
+  the browser's Host origin through CDP Fetch interception for local
+  correctness checks. This does not deliver the branch Host at real
+  HTTPS through the reserved route to physical iPad/iPhone/WebKit/WKWebView
+  targets. Such interception is not the real route/device evidence of
+  req-cp2008 and is not used as a substitute.
+
+The verified code-bearing deployment candidate is
+`10e3fd446fee57ed29a372dfe086e5d4ccac1cf9`, with git-flake source NAR
+hash `sha256-sjoJbHPnm2+E6TvTepT2K5NflfMa6yV9o+PW860MOTk=`.
+The locally built standalone package has NAR hash
+`sha256-6IVSCdMsykeO9G6UhD9lXTpFs/IhwhdIfBUXFpAdL+w=`;
+the Columbus package must be evaluated with its aggregate locked
+nixpkgs input.
+
+The planner must separately arrange publication and authorized deployment:
+refresh only the intended Construct pin in Columbus's
+`machines/flake.lock` (the `hawk/construct` input), and add these
+explicit opt-ins to the existing `systemd.services.construct.environment`
+in `machines/hawk/nixos/services/construct/default.nix`:
+
+```nix
+CONSTRUCT_G_ROUTE = "1";
+CONSTRUCT_HAWK_ROUTE_CONFIG = "/etc/hawk-routes/config.json";
+CONSTRUCT_HAWK_ROUTE_BIN = "/run/current-system/sw/bin/hawk";
+```
+
+Preserve the reserved Host, its port, existing legacy redirects,
+framing and service hardening. The owner dev will use the same approved
+config and agent socket after the canonical Host is available. The full
+checkpoint, preflight, exact source/package metadata and gate receipts
+are in the acceptance store's `construct/construct-p2-t12a.Fe54TI/`
+directory.
+
+T12a stopped at the Host prerequisite, before starting an owner dev,
+claiming a route, building a measurement harness or contacting devices.
+No latency/memory/device measurements, envelope proposals or acceptance
+verdicts exist for this checkpoint.
+
 ## Intentional remaining checkpoints
 
-T1a–T11 are local correctness tasks. X1 delivery and the adapter's isolated
-conformance are recorded above. Separate G-route authorization, T12 physical
-measurements, G-admission envelope approval and T13 final acceptance
-remain pending. T14's independent topology and skill/knowledge work is
-recorded; reproducible delivery and final integration/closure remain
-pending. No P3 capture API, deployment, activation, external repository
-edit or spec closure is implied.
+T1a–T11 are local correctness tasks. X1 delivery and isolated adapter
+conformance are recorded above. G-route authorization is recorded; the
+separately authorized canonical Host deployment, T12 real route and
+physical measurements, G-admission envelope approval and T13 final
+acceptance remain pending. T14's independent topology and skill/knowledge
+work is recorded; reproducible delivery and final integration/closure
+remain pending. No P3 capture API, deployment, activation, external
+repository edit or spec closure is implied.
