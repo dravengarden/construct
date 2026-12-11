@@ -74,7 +74,7 @@ export function attachCanvasBridge(
     if (!interactive || !g || g.status !== 'ready' || g.id !== reportGeneration || g.controller.signal.aborted) return;
     send({ ...body, protocol: BRIDGE_PROTOCOL, documentId: sessionDocumentId, generation: g.id, seq: ++sequence });
   }
-  const reportKey = (state: CanvasApplied) => canonicalJson([state.runtime, state.keyboard]);
+  const reportKey = (state: CanvasApplied) => canonicalJson([state.runtime, state.keyboard, state.script]);
   function reportRuntime() {
     const g = session?.current(),
       state = session?.state();

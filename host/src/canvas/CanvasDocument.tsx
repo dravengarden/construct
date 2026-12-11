@@ -38,6 +38,7 @@ import { tokens } from '../tokens';
 import { comparisonKey, declaredSelection, useComparison } from './comparison';
 import { useStageControls } from './controls-ui';
 import { useStageDevice } from './device-controls';
+import { usePlayback } from './playback';
 import { CanvasPool, type DesiredCanvasFrame, type PoolEvent, type PoolSlotSnapshot } from './pool';
 import { type PreviewInput, Thumbnail, useCanvasPreviews } from './previews';
 import { CanvasSurface, type LayoutDrag, type SurfaceHandle, type VisibleMember } from './Surface';
@@ -96,10 +97,15 @@ export function CanvasDocument({ policy }: { policy: CanvasDocumentPolicy }) {
     unusedIframe = useRef<HTMLIFrameElement>(null);
   const beforeLeave = useRef<() => Promise<void>>(async () => undefined);
   const pickerOpen = useRef(false);
+  const cancelPlayback = useRef<() => void>(() => {});
+  const closePlaybackOthers = useRef<() => void>(() => {});
+  const admissionFailure = useRef<(desired: DesiredCanvasFrame, error: unknown, closed: boolean) => void>(() => {});
+
   const comparisonEvent = useRef<(event: PoolEvent) => void>(() => {});
   const outsidePress = useRef<(member: string, documentId: string, generation: number) => void>(() => {});
   const refreshSequence = useRef(0);
   const stopAdmission = useCallback(() => {
+    cancelPlayback.current();
     pool.current?.block();
     blockedRef.current = true;
     setBlocked(true);
@@ -109,6 +115,7 @@ export function CanvasDocument({ policy }: { policy: CanvasDocumentPolicy }) {
     if (!poolRoot.current) return;
     const instance = new CanvasPool(poolRoot.current, policy, {
       onChange: setSlots,
+      onAdmissionError: (desired, error, closed) => admissionFailure.current(desired, error, closed),
       onToast: setFrameToasts,
       onTelemetry: (event) => telemetryRecord(event.level, event.event, event.attrs, event.msg),
       onEvent: (event) => {
@@ -151,7 +158,7 @@ export function CanvasDocument({ policy }: { policy: CanvasDocumentPolicy }) {
     pool.current = instance;
     beforeLeave.current = () => instance.retireAll();
     const hide = () => {
-      instance.block();
+      stopAdmission();
       void instance.retireAll();
     };
     window.addEventListener('pagehide', hide);
@@ -160,7 +167,7 @@ export function CanvasDocument({ policy }: { policy: CanvasDocumentPolicy }) {
       pool.current = null;
       void instance.dispose();
     };
-  }, [policy]);
+  }, [policy, stopAdmission]);
   const leave = useCallback(
     async (url: string, policySwitch = false) => {
       if (leavingRef.current) return;
@@ -234,6 +241,7 @@ export function CanvasDocument({ policy }: { policy: CanvasDocumentPolicy }) {
           sessionStorage.setItem('sbr-nav-seen', seen);
           if (target.data.canvas === policy.canvasId) {
             const url = canvasUrl(location.origin, target.data);
+            cancelPlayback.current();
             setView(readCanvasView(new URL(url)));
           } else void leave(canvasUrl(location.origin, target.data));
         } else if (event.type === 'navigate') {
@@ -258,7 +266,10 @@ export function CanvasDocument({ policy }: { policy: CanvasDocumentPolicy }) {
     if (!leaving) history.replaceState(null, '', viewUrl(policy.canvasId, view));
   }, [policy.canvasId, view, leaving]);
   useEffect(() => {
-    const pop = () => setView(readCanvasView());
+    const pop = () => {
+      cancelPlayback.current();
+      setView(readCanvasView());
+    };
     const key = (e: KeyboardEvent) => {
       const target = e.target as HTMLElement | null;
       if (
@@ -268,8 +279,10 @@ export function CanvasDocument({ policy }: { policy: CanvasDocumentPolicy }) {
         !pickerOpen.current &&
         !target?.isContentEditable &&
         !['INPUT', 'TEXTAREA', 'SELECT'].includes(target?.tagName ?? '')
-      )
+      ) {
+        cancelPlayback.current();
         setView((v) => ({ ...v, mode: 'canvas' }));
+      }
     };
     window.addEventListener('popstate', pop);
     // Observe picker ownership before its own Escape handler closes it.
@@ -317,6 +330,7 @@ export function CanvasDocument({ policy }: { policy: CanvasDocumentPolicy }) {
   const changeDevice = useCallback(
     (patch: Partial<DeviceChoice>) => {
       if (!view.selected) return;
+      cancelPlayback.current();
       const choice = {
         device: effectiveView.device,
         orientation: effectiveView.orientation,
@@ -359,6 +373,46 @@ export function CanvasDocument({ policy }: { policy: CanvasDocumentPolicy }) {
     otherPicker: !!picker,
   });
   comparisonEvent.current = comparison.onEvent;
+  const stageFlowMember = useCallback(
+    (id: string) => {
+      const member = canvasRef.current?.members.find((m) => m.id === id);
+      const choice = member ? (preferenceFor(member) ?? defaultDeviceChoice) : defaultDeviceChoice;
+      setView((v) => ({
+        ...v,
+        ...choice,
+        selected: id,
+        mode: profile.compact ? 'page' : 'focus',
+        explicitChoice: false,
+      }));
+    },
+    [preferenceFor, profile.compact],
+  );
+  const backFlow = useCallback(() => setView((v) => ({ ...v, mode: 'canvas' })), []);
+  const resetDeclaredForPlayback = useCallback((id: string) => {
+    setOverrides((old) => {
+      if (!old[id]) return old;
+      const next = { ...old };
+      delete next[id];
+      return next;
+    });
+  }, []);
+  const playback = usePlayback({
+    canvas,
+    sourceRef: canvasRef,
+    selected,
+    slots,
+    pool,
+    staged: !!staged,
+    blocked: blocked || leaving || canvas?.status !== 'live' || !policy.origin,
+    compact: profile.compact,
+    stage: stageFlowMember,
+    back: backFlow,
+    otherPicker: !!picker || comparison.inert,
+    resetDeclared: resetDeclaredForPlayback,
+    closeOthers: () => closePlaybackOthers.current(),
+  });
+  cancelPlayback.current = playback.cancel;
+  admissionFailure.current = playback.admissionError;
   const controls = useStageControls({
     member: selected,
     sessionId: canvas?.sessionId,
@@ -366,7 +420,8 @@ export function CanvasDocument({ policy }: { policy: CanvasDocumentPolicy }) {
     pool,
     staged: view.mode !== 'canvas' && !blocked && !leaving,
     compact: profile.compact,
-    fixtureLocked: comparison.active,
+    fixtureLocked: comparison.active || playback.active,
+    argsLocked: playback.active,
   });
   const device = useStageDevice({
     boot: stageBoot ?? (selectedGroup && selected ? boot(selected) : null),
@@ -377,9 +432,20 @@ export function CanvasDocument({ policy }: { policy: CanvasDocumentPolicy }) {
     staged: !!staged,
     touch: profile.touch,
     compact: profile.compact,
-    otherPicker: controls.inert || comparison.inert || !!picker,
+    otherPicker: controls.inert || comparison.inert || playback.inert || !!picker,
   });
-  pickerOpen.current = controls.inert || device.inert || comparison.inert;
+  pickerOpen.current = controls.inert || device.inert || comparison.inert || playback.inert;
+  closePlaybackOthers.current = () => {
+    controls.closePickers();
+    device.closePickers();
+    comparison.closePicker();
+    setPicker(null);
+  };
+  const otherControlOpen = controls.inert || device.inert;
+  const closePlaybackPicker = playback.closePicker;
+  useEffect(() => {
+    if (otherControlOpen) closePlaybackPicker();
+  }, [otherControlOpen, closePlaybackPicker]);
   outsidePress.current = (member, documentId, generation) => {
     if (
       member === selected?.id &&
@@ -390,6 +456,7 @@ export function CanvasDocument({ policy }: { policy: CanvasDocumentPolicy }) {
       controls.closePickers();
       device.closePickers();
       comparison.closePicker();
+      playback.closePicker();
       setPicker(null);
     }
   };
@@ -489,6 +556,7 @@ export function CanvasDocument({ policy }: { policy: CanvasDocumentPolicy }) {
   );
 
   const groupAssignmentFor = comparison.assignmentFor;
+  const playbackAssignmentFor = playback.assignmentFor;
   const assignmentFor = useCallback(
     (member: IndexedMember) => {
       const value = overrides[member.id];
@@ -498,7 +566,7 @@ export function CanvasDocument({ policy }: { policy: CanvasDocumentPolicy }) {
         value.graphId !== member.graphId ||
         value.graphRevision !== member.graphRevision
       )
-        return groupAssignmentFor(member, member.assignment);
+        return playbackAssignmentFor(member, groupAssignmentFor(member, member.assignment));
       if (
         value.theme !== boot(member).theme &&
         value.assignment.globals &&
@@ -506,15 +574,16 @@ export function CanvasDocument({ policy }: { policy: CanvasDocumentPolicy }) {
       ) {
         const globals = { ...value.assignment.globals };
         delete globals.theme;
-        return groupAssignmentFor(member, { ...value.assignment, globals });
+        return playbackAssignmentFor(member, groupAssignmentFor(member, { ...value.assignment, globals }));
       }
-      return groupAssignmentFor(member, value.assignment);
+      return playbackAssignmentFor(member, groupAssignmentFor(member, value.assignment));
     },
-    [overrides, boot, groupAssignmentFor],
+    [overrides, boot, groupAssignmentFor, playbackAssignmentFor],
   );
   const desired = useMemo<DesiredCanvasFrame[]>(() => {
     if (
       !canvas ||
+      playback.blocking ||
       blocked ||
       leaving ||
       !policy.origin ||
@@ -539,7 +608,7 @@ export function CanvasDocument({ policy }: { policy: CanvasDocumentPolicy }) {
     }
     return members
       .filter((m) => m.status === 'static-only')
-      .slice(0, profile.maxLive)
+      .slice(0, playback.active ? 1 : profile.maxLive)
       .map((member) => ({
         canvas,
         member,
@@ -560,19 +629,21 @@ export function CanvasDocument({ policy }: { policy: CanvasDocumentPolicy }) {
     assignmentFor,
     preferenceFor,
     effectiveView,
+    playback.active,
+    playback.blocking,
   ]);
   useLayoutEffect(() => {
     const instance = pool.current;
     if (!instance) return;
-    if (blocked || leaving || !policy.origin) {
+    if (blocked || leaving || playback.blocking || !policy.origin) {
       instance.block();
       return;
     }
     instance.unblock();
     if (canvas) instance.retainMembers(new Set(canvas.members.map((m) => m.id)));
-    instance.update(desired, profile.maxLive, {
+    instance.update(desired, playback.active ? 1 : profile.maxLive, {
       touchOverview: profile.touch && view.mode === 'canvas',
-      inert: Boolean(picker) || controls.inert || device.inert || comparison.inert,
+      inert: Boolean(picker) || controls.inert || device.inert || comparison.inert || playback.inert,
     });
     instance.reposition();
   }, [
@@ -588,6 +659,9 @@ export function CanvasDocument({ policy }: { policy: CanvasDocumentPolicy }) {
     controls.inert,
     device.inert,
     comparison.inert,
+    playback.inert,
+    playback.active,
+    playback.blocking,
   ]);
   const gestureChanged = useCallback((active: boolean) => {
     pool.current?.setGesture(active);
@@ -620,7 +694,7 @@ export function CanvasDocument({ policy }: { policy: CanvasDocumentPolicy }) {
         },
       }));
   }, [canvas, view.selected, visible, boot, blocked, leaving, assignmentFor]);
-  const previews = useCanvasPreviews(policy.canvasId, inputs, gesture || leaving);
+  const previews = useCanvasPreviews(policy.canvasId, inputs, gesture || leaving || playback.active);
   const inputByMember = new Map(inputs.map((input) => [input.request.memberId, input]));
   const render = (member: IndexedMember) => (
     <Box data-live-target={member.id} sx={{ position: 'absolute', inset: 0 }}>
@@ -659,19 +733,27 @@ export function CanvasDocument({ policy }: { policy: CanvasDocumentPolicy }) {
     [canvas, preferenceFor],
   );
   const select = useCallback(
-    (id: string) => setView((v) => ({ ...v, ...choiceForMember(id, v), selected: id })),
+    (id: string) => {
+      cancelPlayback.current();
+      setView((v) => ({ ...v, ...choiceForMember(id, v), selected: id }));
+    },
     [choiceForMember],
   );
   const focus = useCallback(
-    (id: string) => setView((v) => ({ ...v, ...choiceForMember(id, v), mode: 'focus', selected: id })),
+    (id: string) => {
+      cancelPlayback.current();
+      setView((v) => ({ ...v, ...choiceForMember(id, v), mode: 'focus', selected: id }));
+    },
     [choiceForMember],
   );
-  const page = (id: string) =>
+  const page = (id: string) => {
+    cancelPlayback.current();
     window.open(
       viewUrl(policy.canvasId, { ...view, ...choiceForMember(id, view), selected: id, mode: 'page' }),
       '_blank',
       'noopener',
     );
+  };
   const items = [
     ...sources.map((c) => ({ id: c.id, label: c.title, detail: `${c.status} · ${c.path}`, group: 'Canvases' })),
     ...reviews.map((r) => ({ id: r.id, label: r.title, detail: r.state, group: 'Reviews' })),
@@ -679,7 +761,13 @@ export function CanvasDocument({ policy }: { policy: CanvasDocumentPolicy }) {
   const tools = (
     <>
       {staged ? (
-        <DockButton label="Back to Canvas" onClick={() => setView((v) => ({ ...v, mode: 'canvas' }))}>
+        <DockButton
+          label="Back to Canvas"
+          onClick={() => {
+            cancelPlayback.current();
+            setView((v) => ({ ...v, mode: 'canvas' }));
+          }}
+        >
           <ArrowBackIcon sx={{ fontSize: 18 }} />
           Canvas
         </DockButton>
@@ -704,6 +792,8 @@ export function CanvasDocument({ policy }: { policy: CanvasDocumentPolicy }) {
       </DockButton>
       {controls.fixtureButton}
       {comparison.button}
+      {playback.flowButton}
+      {playback.scriptButton}
       {device.deviceButton}
       {device.keyboardButton}
       {controls.storyButton}
@@ -745,7 +835,7 @@ export function CanvasDocument({ policy }: { policy: CanvasDocumentPolicy }) {
               iframeRef={unusedIframe}
               onFrameLoad={() => undefined}
               frameContent={render(selected)}
-              inert={Boolean(picker) || controls.inert || device.inert || comparison.inert}
+              inert={Boolean(picker) || controls.inert || device.inert || comparison.inert || playback.inert}
               caption={
                 view.mode === 'focus' ? (
                   <>
@@ -804,6 +894,7 @@ export function CanvasDocument({ policy }: { policy: CanvasDocumentPolicy }) {
             controls.closePickers();
             device.closePickers();
             comparison.closePicker();
+            playback.closePicker();
             setPicker(e.currentTarget);
           }}
         >
@@ -861,9 +952,10 @@ export function CanvasDocument({ policy }: { policy: CanvasDocumentPolicy }) {
       {!controls.inline && controls.story()}
       {controls.fixturePanel}
       {comparison.panel}
+      {playback.panel}
       {device.devicePanel}
       {device.keyboardPanel}
-      {(notice || controls.notice || device.notice) && (
+      {(notice || controls.notice || device.notice || playback.notice) && (
         <Glass
           sx={{
             position: 'absolute',
@@ -877,7 +969,7 @@ export function CanvasDocument({ policy }: { policy: CanvasDocumentPolicy }) {
           }}
         >
           <Typography data-testid="canvas-notice" sx={{ fontSize: 13 }}>
-            {device.notice || controls.notice || notice}
+            {playback.notice || device.notice || controls.notice || notice}
           </Typography>
           <Pill title="Dismiss" onClick={() => setNotice('')}>
             Dismiss

@@ -27,3 +27,4 @@ bun tests/canvas-p2/run-pool.ts
 bun tests/canvas-p2/run-controls.ts
 bun tests/canvas-p2/run-keyboard.ts
 bun tests/canvas-p2/run-comparison.ts
+bun tests/canvas-p2/run-flow.ts

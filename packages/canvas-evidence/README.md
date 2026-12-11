@@ -1,8 +1,12 @@
 # P2 local execution evidence
 
 The approved contract is [chg-m95s0k](../../specs/changes/chg-m95s0k-construct-p2-canvas/spec.md),
-digest `sha256:637c6a3937b46b717be5f3502d91ed8d6f145045906bc8aec24697867c8faed8`.
-Approval checkpoint: `94f765d3c04ff4a21a7633752f185c0ffc136360`.
+amended digest `sha256:1aa3a25ea6b047ac8277f9c8458803590f12adf0dd474129366840fe70d87f8f`.
+Re-approval checkpoint: `9a06bad980b1d8a5e1fc4130f3a8047c94a65d57`.
+The original approval was `94f765d3c04ff4a21a7633752f185c0ffc136360`
+(digest `sha256:637c6a3937b46b717be5f3502d91ed8d6f145045906bc8aec24697867c8faed8`).
+[Gate receipts](gates.tsv) retain the earlier task/checkpoint commit ids,
+exit codes and complete log hashes.
 This directory records local execution evidence, not changes to the approved
 contract or an admission/closure receipt.
 
@@ -511,3 +515,62 @@ blocking is idempotent: rebuilding desired inputs from slot reports
 cannot recursively publish another blocked report. The reachable
 renderer can acknowledge disposal before the Host reopens with its
 offline CSP; the separate T7 failed-ACK path remains unchanged.
+
+
+## T11 — controlled Script and linear Scene Flow
+
+The [playback coordinator](../../host/src/canvas/playback.tsx) uses
+literal Section membership and ordered source/graph identities, not a
+new Story or Script representation. Only actual typed `scriptPlay` closures
+can execute manual steps. The registered member's Flow role participates
+in its source revision, and the renderer checks actual composed Scene
+metadata and its local loader contribution. A nonterminal member must
+bind a nonempty typed Script; a terminal may have typed or absent play,
+not arbitrary play. Static authoring also rejects a manually fabricated
+Scene tag. An absent-play terminal's exact negative controlled admission
+has no generation, loaders, setup or acquisition. After its document ACK,
+the Host admits the actual terminal normally; no arbitrary-play fallback
+or sticky failed-probe cache is used.
+
+Ordinary mode switches reset to declared inputs, normal play runs once,
+controlled mount starts at zero, and Step/Run/Reset use the actual P1
+runner and replacement lifecycle. A Flow has one staged live slot and
+a fresh document/runtime per member. Successful applied Script completion
+and idle are required before the current document ACK and next admission.
+Terminal completion stops. Flow-specific args/Fixture mutations are
+guarded during coordinated playback so that every new Scene gets its
+declared inputs; transient local settings/actions are not transferred.
+A synchronous epoch and current registry identity cancel late transitions
+on reset, source change, navigation or disposal. Aborted/timed-out
+commands await raw settlement under the bounded driver; uncooperative
+raw work cannot produce an ACK or safe document reuse.
+
+Reproduce with `nix develop -c just verify-canvas`
+(flow.test.ts, run-flow.ts). The actual browser receipt is
+`sha256:a68ec3936a665934200308ac9ce97135026d1d364431311759c355be01be5ab2`.
+The real ordinary Frame ran two normal steps once, rejected manual
+normal run, reset its explicit empty Fixture choice to declared huge on
+mode change, and used zero/one/reset/two controlled cursor transitions.
+A literal three-Scene Flow produced base seed 2, next huge seed 10, and
+terminal empty seed 0 with distinct document ids. The next Scene's
+typed Script and a separate typed terminal ran only on explicit playback.
+Step/Run across members, full repeated reset/run and a no-play terminal
+were verified, including the repeated terminal probe. The actual server
+observed positive document ACKs before successor navigation and after
+asynchronous release. Non-Scene, no-Script, empty nonterminal Script
+and arbitrary terminal play were refused before acquisition. An
+uncooperative typed step failed both run and document close (no ACK).
+An actual cooperative timeout stopped with IdleTimeout and cancellation
+settled without late click. Reset while busy, navigation while executing
+and while async cleanup was in progress, source revision change and
+coordinated leave to another Canvas prevented late advance. Busy
+duplicate controls were disabled; terminal completion did not replay.
+
+## Intentional remaining checkpoints
+
+T1a–T11 are local correctness tasks. X1 verified external delivery
+and the real route adapter, separate G-route authorization, T12 physical
+measurements, G-admission envelope approval and T13 final acceptance
+remain pending. The independent skill/knowledge/package/area-map parts
+of T14 are not started in this run. No P3 capture API, deployment,
+activation, external repository edit or spec closure is implied.

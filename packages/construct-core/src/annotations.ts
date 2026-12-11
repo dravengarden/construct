@@ -32,13 +32,16 @@ export interface FixtureAnnotation<P extends AuthorParameters = AuthorParameters
 
 const description = 'construct/fixture';
 class Contribution {
-  constructor(readonly annotation: FixtureAnnotation) {}
+  constructor(
+    readonly annotation: FixtureAnnotation,
+    readonly scene: boolean,
+  ) {}
 }
 
 function name(value: string) {
   if (!/^[A-Za-z0-9_-]{1,64}$/.test(value)) throw new InvalidFixture({ message: `Invalid Fixture name: ${value}` });
 }
-export function fixtureAnnotation<P extends AuthorParameters>(input: FixtureAnnotation<P>) {
+function annotate<P extends AuthorParameters>(input: FixtureAnnotation<P>, isScene: boolean) {
   name(input.fixtureName);
   if (input.parameters?.construct && Object.hasOwn(input.parameters.construct, 'fixtureName')) {
     throw new InvalidFixture({ message: 'Fixture name parameter is reserved to the helper' });
@@ -70,12 +73,21 @@ export function fixtureAnnotation<P extends AuthorParameters>(input: FixtureAnno
     parameters: { ...input.parameters, construct },
     // Fresh symbol per loader occurrence: even reused annotations contribute
     // independently through the native preview/meta/story/extend merge order.
-    loaders: [() => ({ [Symbol(description)]: new Contribution(annotation) }), ...(input.loaders ?? [])],
+    loaders: [() => ({ [Symbol(description)]: new Contribution(annotation, isScene) }), ...(input.loaders ?? [])],
   };
 }
 
+export function fixtureAnnotation<P extends AuthorParameters>(input: FixtureAnnotation<P>) {
+  return annotate(input, false);
+}
 export function scene<P extends AuthorParameters>(input: FixtureAnnotation<P>) {
-  return { ...fixtureAnnotation(input), tags: ['scene'] };
+  return { ...annotate(input, true), tags: ['scene'] };
+}
+export function hasSceneContribution(loaded: object) {
+  return Object.getOwnPropertySymbols(loaded).some((key) => {
+    const value: unknown = Reflect.get(loaded, key);
+    return key.description === description && value instanceof Contribution && value.scene;
+  });
 }
 
 export interface FixtureSlot {

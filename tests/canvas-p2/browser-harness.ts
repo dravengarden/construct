@@ -55,11 +55,16 @@ export async function browserHarness() {
       await context.close();
     }
   }
+  const telemetry: { event: string; attrs?: { document?: string; member?: string } }[] = [];
   const f = await devHarness({
     browserHost: true,
     runner,
-    testFetch(request) {
+    async testFetch(request) {
       const url = new URL(request.url);
+      if (url.pathname === '/api/telemetry' && request.method === 'POST') {
+        const batch = (await request.clone().json()) as { events?: typeof telemetry };
+        telemetry.push(...(batch.events ?? []));
+      }
       if (url.pathname === '/__test/pool.js')
         return new Response(script, { headers: { 'content-type': 'text/javascript' } });
       if (url.pathname === '/__test/pool') {
@@ -80,6 +85,7 @@ export async function browserHarness() {
   return {
     f,
     browser,
+    telemetry,
     async close() {
       await f.dispose();
       await browser.close();

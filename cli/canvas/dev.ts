@@ -252,9 +252,15 @@ export async function startOwnerDev(cwd: string, adapters: OwnerDevAdapters): Pr
     const keys = [
       ...new Set(canvas.members.flatMap((m) => (m.variant ? [`./${path.posix.relative(directory, m.variant)}`] : []))),
     ].sort();
+    const flow =
+      member.key[0] === 'frame' ? canvas.sections.find((section) => section.title === member.key[1])?.flow : undefined;
+    const flowIndex = flow?.indexOf(member.title) ?? -1;
+    const flowRole =
+      flowIndex < 0 ? undefined : flowIndex === flow!.length - 1 ? ('terminal' as const) : ('nonterminal' as const);
     return {
       config: {
         boot: request.boot,
+        ...(flowRole ? { flowRole } : {}),
         identity: request.identity,
         memberId: member.id,
         storyId: member.assignment.story,

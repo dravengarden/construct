@@ -1,5 +1,6 @@
 import {
   type Application,
+  BridgeError,
   bindScript,
   collectControls,
   collectFixtures,
@@ -9,6 +10,7 @@ import {
   type FrameControls,
   type FrameEnvironment,
   frameControls,
+  hasSceneContribution,
   initialSelection,
   isProvisionedEnvironment,
   MissingService,
@@ -46,6 +48,7 @@ export interface MountBinding {
   readonly fixture?: string;
   readonly selection?: readonly SlotSelection[];
   readonly selectionOverrides?: readonly SlotSelection[];
+  readonly requireScene?: boolean;
   readonly signal: AbortSignal;
   readonly onFrame: (binding: FrameBinding) => void;
   readonly onError: (error: unknown) => void;
@@ -118,6 +121,8 @@ export function reactLifecycle<R, E>(
       current = undefined;
     }
     signal.throwIfAborted();
+    if (request?.requireScene && !hasSceneContribution(context.loaded))
+      throw new BridgeError('InvalidFlowScene', 'Flow requires an actual scene() loader contribution');
     const slots = collectFixtures(context.loaded);
     const controls = collectControls(context.loaded);
     const selected = overrideSelection(
@@ -142,7 +147,8 @@ export function reactLifecycle<R, E>(
     bindScript(context.loaded, {
       mode: request?.mode ?? 'auto',
       signal,
-      awaitIdle: () => env.awaitIdle(context.canvasElement, () => frame, undefined, signal),
+      awaitIdle: (commandSignal) =>
+        env.awaitIdle(context.canvasElement, () => frame, undefined, commandSignal ?? signal),
       bind: (runner) => {
         binding.script = runner;
       },

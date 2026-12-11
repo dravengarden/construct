@@ -54,6 +54,7 @@ export type PoolEvent =
   | { type: 'bridge'; slotId: string; memberId: string; documentId: string; event: CanvasEvent };
 interface PoolOptions {
   onChange: (slots: PoolSlotSnapshot[]) => void;
+  onAdmissionError?: (desired: DesiredCanvasFrame, error: unknown, documentClosed: boolean) => void;
   onEvent?: (event: PoolEvent) => void;
   onToast?: (toasts: readonly FrameErrorToastState[]) => void;
   onTelemetry?: (event: FrameTelemetryEvent) => void;
@@ -105,7 +106,7 @@ export class CanvasPool {
   private timer: ReturnType<typeof setTimeout> | undefined;
   private pumping: Promise<void> | undefined;
   private closing: Promise<void> | undefined;
-  private failures = new Map<string, { key: string; message: string }>();
+  private failures = new Map<string, { key: string; message: string; untilAssignmentChange?: true }>();
   private sourceKeys = new Map<string, string>();
   private readonly recovery: FrameRecoveryController;
   private disposed = false;
@@ -271,6 +272,11 @@ export class CanvasPool {
         if (this.policyAllows(frame) && !next.has(frame.member.id)) next.set(frame.member.id, desiredFrame(frame));
       }
     this.desired = next;
+    // A terminal no-play probe is an expected negative admission, not a
+    // sticky render failure. Suppress re-probing only while that exact
+    // request remains desired; a later explicit Flow reset may try again.
+    for (const [id, failure] of this.failures)
+      if (failure.untilAssignmentChange && next.get(id)?.key !== failure.key) this.failures.delete(id);
     for (const d of next.values()) {
       const prior = this.sourceKeys.get(d.member.id);
       if (prior && prior !== d.sourceKey && this.slots.some((s) => s.desired.member.id === d.member.id)) {
@@ -309,6 +315,7 @@ export class CanvasPool {
     if (this.blocked && !this.desired.size && !this.timer) return;
     this.blocked = true;
     this.desired.clear();
+    for (const [id, failure] of this.failures) if (failure.untilAssignmentChange) this.failures.delete(id);
     if (this.timer) {
       clearTimeout(this.timer);
       this.timer = undefined;
@@ -416,6 +423,7 @@ export class CanvasPool {
     slot.unsubscribeFailure = connection.subscribeFailure((error) => {
       if (!this.present(slot) || slot.connection !== connection || slot.phase !== 'ready') return;
       this.failed(slot, error);
+      this.options.onAdmissionError?.(slot.desired, error, false);
       void this.retire(slot, false).finally(() => this.schedule());
     });
   }
@@ -465,7 +473,22 @@ export class CanvasPool {
         return;
       }
       if (!this.present(slot)) return;
-      if (this.current(slot) && !this.blocked) this.failed(slot, error);
+      if (this.current(slot) && !this.blocked) {
+        if (
+          error instanceof CanvasConnectionError &&
+          error.tag === 'FlowTerminalNoPlay' &&
+          this.options.onAdmissionError
+        ) {
+          const connection = slot.connection;
+          this.failures.set(d.member.id, { key: d.key, message: error.message, untilAssignmentChange: true });
+          await this.retire(slot, false);
+          if (!this.blocked && this.desired.get(d.member.id)?.key === d.key)
+            this.options.onAdmissionError(d, error, connection?.phase === 'disposed');
+          return;
+        }
+        this.failed(slot, error);
+        this.options.onAdmissionError?.(d, error, false);
+      }
       await this.retire(slot, false);
     }
   }
@@ -691,10 +714,18 @@ export class CanvasPool {
     this.closing = work;
     void work
       .finally(() => {
-        if (this.closing === work) this.closing = undefined;
+        if (this.closing === work) {
+          this.closing = undefined;
+          if (!this.disposed) this.publish();
+        }
       })
       .catch(() => undefined);
     return work;
+  }
+  async closeForFlow() {
+    const connections = this.slots.flatMap((slot) => (slot.connection ? [slot.connection] : []));
+    await this.retireAll();
+    return connections.every((connection) => connection.phase === 'disposed');
   }
   async dispose() {
     this.disposed = true;

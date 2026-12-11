@@ -17,6 +17,7 @@ export interface DevFrameConfig {
   assignmentId: string;
   hostOrigin: string;
   variantKeys?: string[];
+  flowRole?: 'nonterminal' | 'terminal';
 }
 export async function startDevFrame(
   config: DevFrameConfig,
@@ -86,6 +87,7 @@ export async function startDevFrame(
       assignmentId: config.assignmentId,
       hostOrigin: config.hostOrigin,
       keyboard,
+      flowRole: config.flowRole,
     },
     undefined,
     pending,

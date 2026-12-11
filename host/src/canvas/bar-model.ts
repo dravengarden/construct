@@ -93,6 +93,13 @@ export class CanvasBarModel {
   };
   private target: Live | null = null;
   private signature = '';
+  private argsLocked = false;
+  setArgsLocked(locked: boolean) {
+    if (this.argsLocked !== locked) {
+      this.argsLocked = locked;
+      this.state.set('/argsLocked', locked);
+    }
+  }
   private active: object | null = null;
   private waiting = new Map<string, Write>();
   private bindings = new Map<string, Binding>();
@@ -174,6 +181,7 @@ export class CanvasBarModel {
         this.enabled && !!this.target?.state.runtime.actions.some((a) => a.key === item.action && a.enabled !== false)
       );
     if (!('bind' in item)) return true;
+    if (this.argsLocked && item.bind.startsWith('args.')) return false;
     const t = this.liveTarget(...split(item.bind));
     if (!this.enabled || !t) return false;
     if (item.type === 'Toggle') return t.control === 'boolean' && typeof this.read(item.bind) === 'boolean';
@@ -182,7 +190,7 @@ export class CanvasBarModel {
     return (t.control === 'select' || t.control === 'radio') && !!t.options?.length;
   }
   private valid(group: ValueGroup, key: string, value: unknown): value is Json {
-    if (!this.enabled || !this.target) return false;
+    if (!this.enabled || !this.target || (group === 'args' && this.argsLocked)) return false;
     const state = this.target.state;
     if (group === 'args') {
       const t = Object.hasOwn(state.argTargets, key) ? state.argTargets[key] : undefined;

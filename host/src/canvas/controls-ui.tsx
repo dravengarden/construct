@@ -17,6 +17,7 @@ export function useStageControls({
   staged,
   compact,
   fixtureLocked = false,
+  argsLocked = false,
 }: {
   member: IndexedMember | undefined;
   sessionId: string | null | undefined;
@@ -25,6 +26,7 @@ export function useStageControls({
   staged: boolean;
   compact: boolean;
   fixtureLocked?: boolean;
+  argsLocked?: boolean;
 }) {
   const slot = staged
     ? slots.find(
@@ -75,7 +77,10 @@ export function useStageControls({
       ),
     [pool],
   );
-  useLayoutEffect(() => model.sync(target), [model, target]);
+  useLayoutEffect(() => {
+    model.setArgsLocked(argsLocked);
+    model.sync(target);
+  }, [model, target, argsLocked]);
   const [storyAnchor, setStoryAnchor] = useState<HTMLElement | null>(null);
   const [fixtureAnchor, setFixtureAnchor] = useState<HTMLElement | null>(null);
   const [popup, setPopup] = useState(false);
@@ -118,7 +123,9 @@ export function useStageControls({
         legacy={
           declared ? undefined : (
             <LegacyEditor
-              items={widgetItems}
+              items={widgetItems.map((item) =>
+                item.kind === 'arg' && argsLocked ? { ...item, disabled: true } : item,
+              )}
               enabled={!!target}
               actionsPending={target.busy || model.settingPending}
               onSet={(item, value) => model.legacy(item.kind === 'arg' ? 'args' : 'settings', item.key, value)}

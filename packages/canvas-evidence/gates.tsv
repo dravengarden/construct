@@ -1,0 +1,48 @@
+checkpoint	commit	command	exit	log	sha256
+reapproval	9a06bad980b1d8a5e1fc4130f3a8047c94a65d57	nix develop -c vasco spec check --require-specs	0	/tmp/construct-p2-reapproval-spec.log	d02f7a1d363612d9e917fca33376b996186518e173e1004d69b98111a04765a9
+reapproval	9a06bad980b1d8a5e1fc4130f3a8047c94a65d57	nix develop -c just verify-canvas	0	/tmp/construct-p2-reapproval-canvas.log	4a6b61c78052bfcd80b2ccfcee3fe6c47119ea0cc89eee9318eaca6fcea23f7b
+reapproval	9a06bad980b1d8a5e1fc4130f3a8047c94a65d57	nix develop -c just verify	0	/tmp/construct-p2-reapproval-verify.log	a87bba54ebe7300adf4c0f499d6d0b02ecbe1f8c213bb62865953f31c9ee5bc2
+t1a	4a52c101849c8edb7dab7caab6456329edbbfd98	nix develop -c vasco spec check --require-specs	0	/tmp/construct-p2-t1a-spec.log	d02f7a1d363612d9e917fca33376b996186518e173e1004d69b98111a04765a9
+t1a	4a52c101849c8edb7dab7caab6456329edbbfd98	nix develop -c just verify-canvas	0	/tmp/construct-p2-t1a-canvas.log	cd82ff688cde3e25fd7f6ff2b811bbe608df0580c21cc5f75754ddc274b3ca15
+t1a	4a52c101849c8edb7dab7caab6456329edbbfd98	nix develop -c just verify	0	/tmp/construct-p2-t1a-verify.log	1602a96c6a18135fb51fc5145be3a4adfd5fdd9c063b3568c2ba6ec6fccef4ca
+t1a	4a52c101849c8edb7dab7caab6456329edbbfd98	nix develop -c node_modules/.bin/biome check . --error-on-warnings --max-diagnostics=none	0	/tmp/construct-p2-t1a-biome.log	76fae5966906e4e1f49306dca18b9a0afb7ccdfe05820948a1a0d8d1e036bcf5
+t1b	682e5be5fb3ab40210e1ce299914370b9027f6bf	nix develop -c vasco spec check --require-specs	0	/tmp/construct-p2-t1b-spec.log	d02f7a1d363612d9e917fca33376b996186518e173e1004d69b98111a04765a9
+t1b	682e5be5fb3ab40210e1ce299914370b9027f6bf	nix develop -c just verify-canvas	0	/tmp/construct-p2-t1b-canvas.log	d190dd360ab66e085d40287e176de366492995350927aa5f78aeeec429dd678a
+t1b	682e5be5fb3ab40210e1ce299914370b9027f6bf	nix develop -c just verify	0	/tmp/construct-p2-t1b-verify.log	0bfa8411ce35b0a768d6963f3923a091296dbf6d197dfc43e5f9a282f09b2665
+t2	0343231ce80e5f5d83dd77a45cb2d599799ced77	nix develop -c vasco spec check --require-specs	0	/tmp/construct-p2-t2-spec.log	d02f7a1d363612d9e917fca33376b996186518e173e1004d69b98111a04765a9
+t2	0343231ce80e5f5d83dd77a45cb2d599799ced77	nix develop -c just verify-canvas	0	/tmp/construct-p2-t2-canvas.log	c927ebc99ebfe3de2780c910dbbb2e999ccaf967f3cb1ebf1b18b40f701b11df
+t2	0343231ce80e5f5d83dd77a45cb2d599799ced77	nix develop -c just verify	0	/tmp/construct-p2-t2-verify.log	408789acd4990a4ab03d16fd904fc02cafc062bc5ac0f12e80705a1fc2d9c191
+t3a	776136a89796dec98702fcbe1eb9b8c01315e1eb	nix develop -c vasco spec check --require-specs	0	/tmp/construct-p2-t3a-spec.log	d02f7a1d363612d9e917fca33376b996186518e173e1004d69b98111a04765a9
+t3a	776136a89796dec98702fcbe1eb9b8c01315e1eb	nix develop -c just verify-canvas	0	/tmp/construct-p2-t3a-canvas.log	baff8e86ea0bd32efefca0b0574312c29af7feadbac7dc29ce8ff661ba07124b
+t3a	776136a89796dec98702fcbe1eb9b8c01315e1eb	nix develop -c just verify	0	/tmp/construct-p2-t3a-verify.log	e41345e9d177d266225cbfba491264c46ace41ea99e209ad98d94b865e2668fa
+t3b	54377c39fc6f991157ebe39e4352dd4074ba670e	nix develop -c vasco spec check --require-specs	0	/tmp/construct-p2-t3b-spec.log	d02f7a1d363612d9e917fca33376b996186518e173e1004d69b98111a04765a9
+t3b	54377c39fc6f991157ebe39e4352dd4074ba670e	nix develop -c just verify-canvas	0	/tmp/construct-p2-t3b-canvas.log	d52a9893acadfc288537999ca28f3cfa6e768ed6f1acbcd6aa93c8b889f157ba
+t3b	54377c39fc6f991157ebe39e4352dd4074ba670e	nix develop -c just verify	0	/tmp/construct-p2-t3b-verify.log	ff6caa6780447f0d89ba05e7694a87ee6b19b5970d1c3309e2bdc0b570e20509
+t4	c9202a22c5f16736c9abf24dd32e4e1ab6240caa	nix develop -c vasco spec check --require-specs	0	/tmp/construct-p2-t4-spec.log	d02f7a1d363612d9e917fca33376b996186518e173e1004d69b98111a04765a9
+t4	c9202a22c5f16736c9abf24dd32e4e1ab6240caa	nix develop -c just verify-canvas	0	/tmp/construct-p2-t4-canvas.log	51d423f8c8999e5b9cec565ecd70f6bde32f8d345098d31ca344b47cd0e969d1
+t4	c9202a22c5f16736c9abf24dd32e4e1ab6240caa	nix develop -c just verify	0	/tmp/construct-p2-t4-verify.log	4770d74ac8b8b7afd2f14bba8ccd3015c703b395a91ad80a85576cb34f111495
+t4	c9202a22c5f16736c9abf24dd32e4e1ab6240caa	nix develop -c node_modules/.bin/biome check . --error-on-warnings --max-diagnostics=none	0	/tmp/construct-p2-t4-biome.log	74cf8c7bce47136f25102a3fcd1b2a53c6b06e9dd90a2419e5dc0309f1cfad66
+t5	703695e894dbbf61a5dbdd1daf813c110ca64dea	nix develop -c vasco spec check --require-specs	0	/tmp/construct-p2-t5-spec.log	d02f7a1d363612d9e917fca33376b996186518e173e1004d69b98111a04765a9
+t5	703695e894dbbf61a5dbdd1daf813c110ca64dea	nix develop -c just verify-canvas	0	/tmp/construct-p2-t5-canvas.log	fcad874090e60445ab6362e17d4a60f65e1ef2d8fc8b91e3d0ddaaabcb575f36
+t5	703695e894dbbf61a5dbdd1daf813c110ca64dea	nix develop -c just verify	0	/tmp/construct-p2-t5-verify.log	e090efaf148fb101757a39c698405f70f07962e2f142db1f945023d5cfaa4967
+t5	703695e894dbbf61a5dbdd1daf813c110ca64dea	nix develop -c node_modules/.bin/biome check . --error-on-warnings --max-diagnostics=none	0	/tmp/construct-p2-t5-biome.log	a7446dcd2dde7ea3308c63c68f9e1d6edb2a0299ac05837ce01d94a41bff18cd
+t6	b4393036378a7a12348981e85b2596d2b0aa5792	nix develop -c vasco spec check --require-specs	0	/tmp/construct-p2-t6-spec.log	d02f7a1d363612d9e917fca33376b996186518e173e1004d69b98111a04765a9
+t6	b4393036378a7a12348981e85b2596d2b0aa5792	nix develop -c just verify-canvas	0	/tmp/construct-p2-t6-canvas.log	e654292e41e08d3365dcf8205e7476f0f9bf6d9485a96e38d1b411438a52025f
+t6	b4393036378a7a12348981e85b2596d2b0aa5792	nix develop -c just verify	0	/tmp/construct-p2-t6-verify.log	f62be42814d0d729d115c7b942847ff6cb77b2f03c6a18a0015c9f7acf9f37b5
+t6	b4393036378a7a12348981e85b2596d2b0aa5792	nix develop -c node_modules/.bin/biome check . --error-on-warnings --max-diagnostics=none	0	/tmp/construct-p2-t6-biome.log	ab288306c00a6da30231393c19cd487a0263909e2459643b715fd9b933729c44
+t7	d9f901342bcb3cc13e3e19f4774d52860539fe07	nix develop -c vasco spec check --require-specs	0	/tmp/construct-p2-t7-spec.log	d02f7a1d363612d9e917fca33376b996186518e173e1004d69b98111a04765a9
+t7	d9f901342bcb3cc13e3e19f4774d52860539fe07	nix develop -c just verify-canvas	0	/tmp/construct-p2-t7-canvas.log	697331099499637a0e558accae32fc41db032bedc954ba61392e7b329aeb4391
+t7	d9f901342bcb3cc13e3e19f4774d52860539fe07	nix develop -c just verify	0	/tmp/construct-p2-t7-verify.log	7eadaf45013c50e5c5552b6cc72723f2a89a73eb604feb37489774729220aad6
+t7	d9f901342bcb3cc13e3e19f4774d52860539fe07	nix develop -c node_modules/.bin/biome check . --error-on-warnings --max-diagnostics=none	0	/tmp/construct-p2-t7-biome.log	222fdf536fa8bfef1d6320a8318017dff1d7ee3a70abdfc685d26191540d3aa7
+t8	69731712f31db4146b2cee222e529153378806af	nix develop -c vasco spec check --require-specs	0	/tmp/construct-p2-t8-spec.log	d02f7a1d363612d9e917fca33376b996186518e173e1004d69b98111a04765a9
+t8	69731712f31db4146b2cee222e529153378806af	nix develop -c just verify-canvas	0	/tmp/construct-p2-t8-canvas.log	a81bc8938fa2f7911b6f16938db30ddf0651af23cf9d75cd8b8764c64c49ba88
+t8	69731712f31db4146b2cee222e529153378806af	nix develop -c just verify	0	/tmp/construct-p2-t8-verify.log	d4e74e3ab6524c85cf0f820a4ff5b18ecf9713a60b976f469c56fd07287c4d8a
+t8	69731712f31db4146b2cee222e529153378806af	nix develop -c node_modules/.bin/biome check . --error-on-warnings --max-diagnostics=none	0	/tmp/construct-p2-t8-biome.log	596920bacf740dc3316d61ff09dc5925668851677f1d87b90531febbb8477cc9
+t9	1ca54876303343e5fecdb18086379619e2fa6d18	nix develop -c vasco spec check --require-specs	0	/tmp/construct-p2-t9-spec.log	d02f7a1d363612d9e917fca33376b996186518e173e1004d69b98111a04765a9
+t9	1ca54876303343e5fecdb18086379619e2fa6d18	nix develop -c just verify-canvas	0	/tmp/construct-p2-t9-canvas.log	d18fe537e33efbb45298b8079df7d7a419813deffbdd94a8222410bcc7a9dd56
+t9	1ca54876303343e5fecdb18086379619e2fa6d18	nix develop -c just verify	0	/tmp/construct-p2-t9-verify.log	81b11da09e6175f3fbc4fbfa7453915793a61558f46d3e77928542df52f141e6
+t9	1ca54876303343e5fecdb18086379619e2fa6d18	nix develop -c node_modules/.bin/biome check . --error-on-warnings --max-diagnostics=none	0	/tmp/construct-p2-t9-biome.log	bc04683bbd1f3e6bd49c5bbb580cfe0bc33ab895cb328c5b19510ee1487ac887
+t10	e05a22c2ad4b61f27075c1f73cd1b38d0cfe1a46	nix develop -c vasco spec check --require-specs	0	/tmp/construct-p2-t10-spec.log	d02f7a1d363612d9e917fca33376b996186518e173e1004d69b98111a04765a9
+t10	e05a22c2ad4b61f27075c1f73cd1b38d0cfe1a46	nix develop -c just verify-canvas	0	/tmp/construct-p2-t10-canvas.log	e3a48eada0151dbbf92e7e6c2ec473ef4993ad25d3d7bcbfb99bc8b084b64190
+t10	e05a22c2ad4b61f27075c1f73cd1b38d0cfe1a46	nix develop -c just verify	0	/tmp/construct-p2-t10-verify.log	a6e8763be58122b4d9ef6f8028605f9e8504ddb28ee50df98d03dd196ee12038
+t10	e05a22c2ad4b61f27075c1f73cd1b38d0cfe1a46	nix develop -c node_modules/.bin/biome check . --error-on-warnings --max-diagnostics=none	0	/tmp/construct-p2-t10-biome.log	8fdbaf578a3e20d4676ff61aed1eb39107b29abbcfaf9a64fac8b32fad997a61

@@ -13,6 +13,7 @@ import {
   type JsonRecord,
   type MountAssignment,
   record,
+  scriptLength,
   selectFixture,
 } from '@construct/core';
 import { acceptsArg, argTargets } from '@construct/core/arg-targets';
@@ -48,6 +49,7 @@ export interface DocumentOptions {
   readonly reuseInteractive?: boolean;
   readonly runtimeControls?: boolean;
   readonly canvasAssignment?: boolean;
+  readonly flowRole?: 'nonterminal' | 'terminal';
   readonly keyboard?: RendererKeyboard;
   readonly onScrollApplied?: (generation: number, requestId: string, position: ScrollPosition) => void;
 }
@@ -75,6 +77,7 @@ type Generation = {
   globals: JsonRecord;
   binding?: FrameBinding;
   rawRun?: Promise<void>;
+  rawScript?: Promise<unknown>;
   mountWork?: Promise<void>;
   operation?: Promise<unknown>;
   teardown?: Promise<void>;
@@ -243,15 +246,30 @@ export function createDocumentSession(options: DocumentOptions) {
   function compose(assignment: CanvasMountAssignment) {
     const story = Object.hasOwn(stories, assignment.story) ? stories[assignment.story] : undefined;
     if (!story) fail('InvalidTarget', `Unknown Story: ${assignment.story}`);
-    if (assignment.playMode === 'controlled' && !isScriptPlay(Reflect.get(story.input as object, 'play')))
-      fail('InvalidMode', 'Script-controlled mount requires a typed Script play');
-    // CSF factory inputs are erased only at this adapter boundary.
-    return composeStory(
+    // Use actual portable composition to determine whether play exists.
+    // In pinned CSF 4, story play takes precedence over component meta play.
+    const rawPlay = Reflect.get(story.input as object, 'play') ?? Reflect.get(story.meta.input as object, 'play');
+    const composed = composeStory(
       story.input as StoryAnnotationsOrFn<ReactRenderer, Args>,
       story.meta.input as Meta<Args>,
       undefined,
       assignment.story,
     );
+    if (options.flowRole) {
+      if (!composed.tags.includes('scene')) fail('InvalidFlowScene', 'Flow member must be a Scene');
+      const length = scriptLength(rawPlay);
+      if (options.flowRole === 'nonterminal' && (!composed.play || length === null || length === 0))
+        fail('InvalidFlowScript', 'Nonterminal Flow Scene requires a nonempty typed Script');
+      if (options.flowRole === 'terminal' && composed.play && length === null)
+        fail('InvalidFlowScript', 'Terminal Flow Scene cannot contain arbitrary play');
+      // This exact negative admission carries no generation, loaders or
+      // acquisitions. Host may close it and explicitly admit normal mode.
+      if (options.flowRole === 'terminal' && !composed.play && assignment.playMode === 'controlled')
+        fail('FlowTerminalNoPlay', 'Terminal has no play; normal mount required');
+    }
+    if (assignment.playMode === 'controlled' && !isScriptPlay(rawPlay))
+      fail('InvalidMode', 'Script-controlled mount requires a typed Script play');
+    return composed;
   }
 
   async function mountGeneration(assignment: CanvasMountAssignment): Promise<Generation> {
@@ -287,6 +305,7 @@ export function createDocumentSession(options: DocumentOptions) {
         fixture: assignment.fixture,
         selection: assignment.selection,
         selectionOverrides: assignment.selectionOverrides,
+        requireScene: !!options.flowRole,
         signal: g.controller.signal,
         onFrame: (binding) => {
           g.binding = binding;
@@ -305,6 +324,10 @@ export function createDocumentSession(options: DocumentOptions) {
         await env.awaitIdle(root, () => g.binding?.frame, undefined, g.controller.signal);
         aborted(g);
         if (g.error !== undefined) throw g.error;
+        if (options.flowRole === 'nonterminal' && (!g.binding?.script || g.binding.script.state().total === 0))
+          fail('InvalidFlowScript', 'Nonterminal Flow did not bind its actual typed Script');
+        if (assignment.playMode === 'controlled' && !g.binding?.script)
+          fail('InvalidMode', 'Controlled mount did not bind a typed Script');
         g.status = 'ready';
         options.emit({ ...envelope, type: 'ready', generation: g.id, state: state(g) });
       } finally {
@@ -338,6 +361,7 @@ export function createDocumentSession(options: DocumentOptions) {
           'cancel generation work',
         );
         if (g.rawRun) await env.drive(Promise.allSettled([g.rawRun]), 'settle raw lifecycle');
+        if (g.rawScript) await env.drive(Promise.allSettled([g.rawScript]), 'settle raw Script');
         await env.drive(empty.load(), 'portable story teardown');
         // Also handles a Frame created before a hook could register cleanup.
         if (g.binding) await env.drive(g.binding.frame.dispose(), 'Frame teardown');
@@ -562,8 +586,32 @@ export function createDocumentSession(options: DocumentOptions) {
           case 'stepScript': {
             if (g.assignment.playMode !== 'controlled' || !g.binding.script)
               fail('InvalidMode', 'Manual Script requires controlled mode');
-            g.operation = request.type === 'runScript' ? g.binding.script.run() : g.binding.script.step();
-            await env.drive(g.operation, 'Script command');
+            const command = new AbortController();
+            const raw =
+              request.type === 'runScript'
+                ? g.binding.script.run(command.signal)
+                : g.binding.script.step(command.signal);
+            g.rawScript = raw;
+            // A timed-out step must not continue into a successor or
+            // publish a late cursor. Settle cooperative abort under the
+            // same bounded driver; uncooperative work fails the slot.
+            g.operation = (async () => {
+              try {
+                await env.drive(raw, 'Script command');
+              } catch (error) {
+                command.abort();
+                try {
+                  await env.drive(Promise.allSettled([raw]), 'cancel Script command');
+                } catch (failure) {
+                  renderError(g, failure);
+                  failed = true;
+                  g.status = 'failed';
+                  throw failure;
+                }
+                throw error;
+              }
+            })();
+            await g.operation;
             break;
           }
           case 'setSetting':

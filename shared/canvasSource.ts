@@ -200,6 +200,7 @@ export function projectCanvas(
       options: VariantOptionsData,
       descriptor?: SourceText,
       problem?: ReturnType<typeof diagnostic>,
+      flowRole?: 'nonterminal' | 'terminal',
     ): IndexedMember {
       const assignment: MountAssignment = {
         story: opaqueId('story', story.ref),
@@ -219,6 +220,7 @@ export function projectCanvas(
         descriptor: descriptor?.sha256 ?? null,
         annotation: story.annotation,
         problem: problem ?? null,
+        ...(flowRole ? { flowRole } : {}),
       });
       return {
         id: entryId(id, key),
@@ -257,6 +259,13 @@ export function projectCanvas(
         const story = storyFor(relative, entry.story);
         if (entry.kind === 'frame') {
           const key: IndexedMember['key'] = ['frame', section.title, entry.title];
+          const flowIndex = section.flow?.indexOf(entry.title) ?? -1;
+          const flowRole =
+            flowIndex < 0
+              ? undefined
+              : flowIndex === section.flow!.length - 1
+                ? ('terminal' as const)
+                : ('nonterminal' as const);
           const m = member(
             key,
             entry.title,
@@ -265,6 +274,9 @@ export function projectCanvas(
             (entry.theme as 'light' | 'dark' | undefined) ?? null,
             null,
             entry.fixture === undefined ? {} : { fixture: entry.fixture },
+            undefined,
+            undefined,
+            flowRole,
           );
           result.members.push(m);
           semanticEntries.push({ key, story: story.ref, assignment: m.assignment, device: m.device, theme: m.theme });
