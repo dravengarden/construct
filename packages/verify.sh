@@ -6,6 +6,8 @@ bun install --frozen-lockfile --registry=https://registry.npmjs.org
 bun run typecheck
 bun run build:index
 bun run test:unit
+bun scripts/check-authoring.ts
+../node_modules/.bin/biome lint --config-path biome.authoring.json conformance/example
 
 repo="$(git rev-parse --show-toplevel)"
 chromium="$(nix build --no-link --print-out-paths --impure --expr \

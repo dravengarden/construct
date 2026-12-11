@@ -1,0 +1,64 @@
+{
+  "root": true,
+  "files": { "includes": ["**", "!**/node_modules", "!**/dist", "!**/drafts"] },
+  "formatter": { "indentStyle": "space", "indentWidth": 2, "lineWidth": 120 },
+  "javascript": { "formatter": { "quoteStyle": "single" } },
+  "linter": { "enabled": true, "rules": { "recommended": false } },
+  "overrides": [
+    {
+      "includes": ["**/*.view.*"],
+      "linter": {
+        "rules": {
+          "style": {
+            "noRestrictedGlobals": {
+              "level": "error",
+              "options": {
+                "deniedGlobals": {
+                  "fetch": "Fetch in a Service, not a View.",
+                  "WebSocket": "Sockets belong to Services.",
+                  "EventSource": "Subscriptions belong to Services.",
+                  "localStorage": "Storage belongs to Services.",
+                  "sessionStorage": "Storage belongs to Services."
+                }
+              }
+            },
+            "noRestrictedImports": {
+              "level": "error",
+              "options": {
+                "paths": {
+                  "effect": "Views receive props.",
+                  "@effect/atom-react": "Only Connectors bind Atoms.",
+                  "@construct/react": "Only Connectors bind the runtime.",
+                  "axios": "API clients belong to Services."
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "includes": ["**/*.domain.ts", "**/*.service.ts", "**/*.model.ts"],
+      "linter": {
+        "rules": {
+          "style": {
+            "noRestrictedImports": {
+              "level": "error",
+              "options": {
+                "paths": {
+                  "react": "This layer is framework agnostic.",
+                  "react-dom": "This layer is framework agnostic.",
+                  "@effect/atom-react": "Connectors bind Atoms.",
+                  "@construct/react": "Connectors bind the runtime.",
+                  "vue": "This layer is framework agnostic.",
+                  "svelte": "This layer is framework agnostic.",
+                  "solid-js": "This layer is framework agnostic."
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  ]
+}

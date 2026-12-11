@@ -2,7 +2,7 @@ import { useConstructResult } from '@construct/react';
 import { useAtom } from '@effect/atom-react';
 import { AsyncResult } from 'effect/reactivity';
 import { marker, selection, tasks } from './task.model';
-import { TaskListView } from './task.view';
+import { SceneView, TaskListView } from './task.view';
 
 export function TaskListConnector({ title }: { title: string }) {
   const result = useConstructResult(tasks);
@@ -20,5 +20,13 @@ export function TaskListConnector({ title }: { title: string }) {
       failed={AsyncResult.isFailure(result)}
       onIncrement={() => setSelected((n) => n + 1)}
     />
+  );
+}
+
+export function ScreenConnector({ title }: { title: string }) {
+  return (
+    <SceneView title={title}>
+      <TaskListConnector title="Review queue" />
+    </SceneView>
   );
 }

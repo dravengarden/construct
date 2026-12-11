@@ -2,10 +2,10 @@ import { emptyFixture, fixtureAnnotation, scene, scriptPlay, seed, step } from '
 import type { StoryContext } from '@storybook/react';
 import preview, { after, before, decorate, loader } from '../.storybook/preview';
 import { pause, recordTrace } from '../trace';
-import { TaskListConnector } from './task.connector';
+import { ScreenConnector, TaskListConnector } from './task.connector';
 import { alternatives, Base, failures, latency, marker } from './task.fixtures';
 import { selection } from './task.model';
-import { SceneView, TaskBadgeView } from './task.view';
+import { TaskBadgeView } from './task.view';
 
 const meta = preview.meta({
   title: 'Construct/Task',
@@ -48,11 +48,7 @@ export const BaseOverview = meta.story({
     loaders: [loader('story')],
   }),
   args: { title: 'Overview tasks' },
-  render: ({ title }) => (
-    <SceneView title={title}>
-      <TaskListConnector title="Review queue" />
-    </SceneView>
-  ),
+  render: ({ title }) => <ScreenConnector title={title} />,
   beforeEach: before('story'),
   afterEach: after('story'),
   decorators: [decorate('story')],
@@ -75,11 +71,7 @@ export const Second = meta.story({
     loaders: [loader('story')],
   }),
   args: { title: 'Second story' },
-  render: ({ title }) => (
-    <SceneView title={title}>
-      <TaskListConnector title="Review queue" />
-    </SceneView>
-  ),
+  render: ({ title }) => <ScreenConnector title={title} />,
   beforeEach: before('story'),
   afterEach: after('story'),
   decorators: [decorate('story')],
