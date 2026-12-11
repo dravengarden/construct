@@ -39,6 +39,7 @@ the owning specs.
 
 - [ADR: Review architecture boundaries](decisions/adr-5bc001-review-boundaries.md) — Read before revisiting the original publication-only architecture, review ownership, feedback, or routing decisions.
 - [ADR: Construct format](decisions/adr-5bc002-construct-format.md) — Read before changing Construct's story, Fixture, Canvas, runtime, or renderer format boundaries.
+- [ADR: Construct dev topology](decisions/adr-5bc003-construct-dev-topology.md) — Read before changing the owner-run Construct dev process, Canvas registry, routing, or Host admission topology.
 
 ## specs/domains
 

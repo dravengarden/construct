@@ -43,12 +43,14 @@ The legacy review JSONC, external Storybook publications, addon build
 identity and v1 behavior remain intact. The agent chat owns decisions and
 feedback; Construct owns neither worktrees nor publication/build orchestration.
 Host-to-story interaction stays direct, not a service relay, and the
-service never executes adopter code. Existing service registry/socket,
-reserved routing origins and activation ownership remain unchanged.
+service never executes adopter code or writes adopter worktrees. The
+existing registry/socket, reserved Host and activation ownership remain
+in force. [ADR-5bc003](adr-5bc003-construct-dev-topology.md) supersedes
+only the new-format renderer topology and routing, not the P1 format.
 
-P2 records the topology supersession and integrates the dev/Canvas/Variant
-and control consumers, after gathering the target-device admission
-evidence. P3 adds the product Snapshot and interaction-test workflows;
+The P2 topology decision is approved; its real route integration and
+target-device admission evidence remain pending. P3 adds the product
+Snapshot and interaction-test workflows;
 P1 conformance references do not certify that product. P4 covers adoption
 and legacy retirement.
 

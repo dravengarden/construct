@@ -3,43 +3,61 @@ import { defineSpecConfig } from 'vasco/dsl';
 export default defineSpecConfig({
   version: 1,
   visibility: 'private',
+  // Reserve the P2 Canvas domain target here; its requirements land at closure.
   areas: {
     host: {
+      // Covers host/src/canvas/** and the Canvas/preview parent documents.
       paths: ['host/**', 'brand/**', 'packages/construct-react/**'],
       specs: [
         'specs/architecture/review-system.md',
         'specs/architecture/construct-format.md',
         'specs/ui/host-experience.md',
         'specs/domains/story-bar.md',
+        'specs/domains/construct-canvas.md',
       ],
       requireSpec: true,
     },
     service: {
+      // Includes the Canvas registry, route reader, verifier and previews.
       paths: ['service/**'],
-      specs: ['specs/domains/reviews.md', 'specs/domains/story-bar.md', 'specs/architecture/review-system.md'],
+      specs: [
+        'specs/domains/reviews.md',
+        'specs/domains/story-bar.md',
+        'specs/architecture/review-system.md',
+        'specs/domains/construct-canvas.md',
+      ],
       requireSpec: true,
     },
     cli: {
-      paths: ['cli/**', 'skills/**', 'knowledge/**'],
-      specs: ['specs/domains/reviews.md', 'specs/domains/story-bar.md', 'specs/architecture/construct-format.md'],
+      // cli/** covers the owner-side Canvas commands and worktree writer.
+      paths: ['cli/**', 'skills/**', 'knowledge/**', 'packages/scripts/dev-vite.ts'],
+      specs: [
+        'specs/domains/reviews.md',
+        'specs/domains/story-bar.md',
+        'specs/architecture/construct-format.md',
+        'specs/domains/construct-canvas.md',
+      ],
       requireSpec: true,
     },
     desktop: {
       paths: ['desktop/**'],
-      specs: ['specs/architecture/review-system.md'],
+      specs: ['specs/architecture/review-system.md', 'specs/domains/construct-canvas.md'],
       requireSpec: false,
     },
     shared: {
+      // Includes shared/canvas*.ts and the core Canvas/bridge contracts.
       paths: ['shared/**', 'schema/**', 'packages/construct-core/**', 'packages/device-catalogue/**'],
       specs: [
         'specs/architecture/review-system.md',
         'specs/architecture/construct-format.md',
         'specs/domains/reviews.md',
         'specs/domains/story-bar.md',
+        'specs/domains/construct-canvas.md',
       ],
       requireSpec: true,
     },
     tooling: {
+      // Covers tests/canvas-p2/**, the dev/index scripts and verify-canvas.
       paths: [
         'tools/**',
         'tests/**',
@@ -54,6 +72,7 @@ export default defineSpecConfig({
         'specs/architecture/review-system.md',
         'specs/architecture/construct-format.md',
         'specs/domains/reviews.md',
+        'specs/domains/construct-canvas.md',
       ],
       requireSpec: false,
     },
