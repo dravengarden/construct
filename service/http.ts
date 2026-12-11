@@ -11,7 +11,7 @@ import { type CanvasNavigateTarget, canvasIdSchema } from '../shared/canvasNavig
 import { LIMITS } from '../shared/limits';
 import type { ServerEvent } from '../shared/types';
 import { storyBarResult } from './bars';
-import type { CanvasRegistry } from './canvas-registry';
+import { type CanvasRegistry, CanvasRegistryError } from './canvas-registry';
 import type { ReviewRegistry } from './reviews';
 import type { SnapshotService } from './snapshots';
 import { acceptHostBatch, type Telemetry } from './telemetry';
@@ -271,6 +271,24 @@ export function createFetchHandler(deps: AppDeps): (req: Request) => Promise<Res
       return deps.canvases
         ? json({ canvases: deps.canvases.list() })
         : err(404, 'not_found', 'Canvas registry unavailable');
+    }
+    const capabilityMatch = /^\/api\/canvases\/([^/]+)\/layout-capability$/.exec(p);
+    if (req.method === 'POST' && capabilityMatch) {
+      let id: string;
+      try {
+        id = decodeURIComponent(capabilityMatch[1]!);
+      } catch {
+        return err(400, 'invalid', 'Invalid Canvas id');
+      }
+      if (!canvasIdSchema.safeParse(id).success) return err(400, 'invalid', 'Invalid Canvas id');
+      if (!deps.canvases) return err(404, 'not_found', 'Canvas registry unavailable');
+      try {
+        return json(await deps.canvases.layoutCapability(id));
+      } catch (error) {
+        return error instanceof CanvasRegistryError
+          ? err(409, error.code, error.message)
+          : err(503, 'unavailable', 'Dev route unavailable');
+      }
     }
     if (req.method === 'GET' && p.startsWith('/api/canvases/')) {
       let id: string;

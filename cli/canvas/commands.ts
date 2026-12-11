@@ -1,7 +1,10 @@
+import { decodeLayoutMutation, MUTATION_BYTES } from '../../packages/construct-core/src/layout-contract';
 import { canvasIdSchema } from '../../shared/canvasNavigation';
 import { CanvasInputError, canvasId } from '../../shared/canvasPaths';
 import { diagnostic } from '../../shared/canvasSource';
+import { findControl, layoutError, submitControl } from './control';
 import { layoutPositions } from './layout';
+import { WorktreeMutationLock } from './lock';
 import { readLayout, resolveCanvas } from './static';
 import { Worktree } from './worktree';
 
@@ -69,9 +72,41 @@ export async function layoutCanvas(file: string, flags: Map<string, string | tru
     if (flags.has('edit') || flags.has('repair')) {
       if (!json || (flags.has('edit') && flags.has('repair')) || (flags.has('repair') && !flags.has('confirm')))
         throw new CanvasInputError('InvalidMutation', relative, 'Use --edit --json or --repair --confirm --json');
-      // The library is not an offline writer. T3a connects the owner-local
-      // control socket to the serving registered dev's single writer.
-      throw new CanvasInputError('Offline', relative, 'No serving registered dev writer available', true);
+      const descriptor = await findControl(new WorktreeMutationLock(tree));
+      if (!descriptor)
+        throw new CanvasInputError('Offline', relative, 'No serving registered dev writer available', true);
+      const chunks: Uint8Array[] = [];
+      let size = 0;
+      const reader = Bun.stdin.stream().getReader();
+      try {
+        for (;;) {
+          const next = await reader.read();
+          if (next.done) break;
+          size += next.value.byteLength;
+          if (size > MUTATION_BYTES) throw new CanvasInputError('OverLimit', relative, 'Layout stdin exceeds 64 KiB');
+          chunks.push(next.value);
+        }
+      } finally {
+        await reader.cancel().catch(() => undefined);
+        reader.releaseLock();
+      }
+      const input: unknown = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(Buffer.concat(chunks)));
+      if (!input || typeof input !== 'object' || Array.isArray(input))
+        throw new CanvasInputError('InvalidMutation', relative, 'Expected bounded layout JSON object');
+      const type = flags.has('repair') ? 'repair' : 'edit';
+      const id = canvasId(tree, relative);
+      const value = { type, canvasId: id, ...input, ...(type === 'repair' ? { confirmed: true } : {}) };
+      const mutation = decodeLayoutMutation(value);
+      if (
+        !mutation ||
+        mutation.type !== type ||
+        mutation.canvasId !== id ||
+        (type === 'repair' && Reflect.get(input, 'confirmed') === false)
+      )
+        throw new CanvasInputError('InvalidMutation', relative, 'Invalid layout mutation for this Canvas');
+      const result = await submitControl(descriptor, mutation);
+      io.out(JSON.stringify(result, null, 2));
+      return 0;
     }
     const layout = readLayout(tree, relative);
     const canvas = resolveCanvas(tree, relative, 'offline', layout);
@@ -89,7 +124,7 @@ export async function layoutCanvas(file: string, flags: Map<string, string | tru
   } catch (error) {
     const result = {
       kind: 'canvas-layout',
-      error: { code: error instanceof CanvasInputError ? error.code : 'InvalidInput', ...diagnostic(error, file) },
+      error: { ...layoutError(error), ...diagnostic(error, file) },
     };
     io.out(json ? JSON.stringify(result, null, 2) : result.error.message);
     return error instanceof CanvasInputError && error.operational ? 1 : 2;

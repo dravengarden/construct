@@ -19,6 +19,7 @@ import {
 import { type BarResult, barCatalog } from '../shared/storyBar';
 import { FetchError, fetchStorybookJson } from '../shared/storybookFetch';
 import type { Board, ReviewDetail, ReviewSummary } from '../shared/types';
+import type { OwnerDevAdapters } from './canvas/dev';
 
 type TelemetryReport = TelemetrySummary & { dir: string };
 
@@ -34,6 +35,7 @@ const USAGE = `construct — review a Storybook on real device frames.
 Review files are JSONC; see \`construct example\`.
 
 Usage:
+  construct dev                           start owner-run worktree renderer (X1 route contract)
   construct example                       print an annotated review file
   construct bar-catalog                   print the Story Bar authoring schema
   construct check <file> [--offline]      validate a review file (and its boards/stories
@@ -304,7 +306,11 @@ export function parseServeOptions(
   };
 }
 
-export async function runCli(argv: string[], io = { out: console.log, cwd: process.cwd() }): Promise<number> {
+export async function runCli(
+  argv: string[],
+  io = { out: console.log, cwd: process.cwd() },
+  adapters?: { dev?: OwnerDevAdapters },
+): Promise<number> {
   const [cmd, ...rest] = argv;
   const { positional, flags } = parseArgs(rest);
   const sockPath = process.env.CONSTRUCT_SOCKET || process.env.STORYBOOK_CANVAS_SOCKET || DEFAULT_SOCKET;
@@ -320,6 +326,38 @@ export async function runCli(argv: string[], io = { out: console.log, cwd: proce
     case 'example':
       io.out(EXAMPLE);
       return 0;
+    case 'dev': {
+      if (!adapters?.dev)
+        throw new CliError(
+          'X1Pending: verified conditional route adapter delivery required; no hostname-only fallback',
+          1,
+        );
+      const { startOwnerDev } = await import('./canvas/dev');
+      const dev = await startOwnerDev(io.cwd, adapters.dev);
+      io.out(
+        JSON.stringify({
+          status: 'ready',
+          origin: dev.origin,
+          incarnation: dev.incarnation,
+          sessionId: dev.sessionId,
+          writeFence: dev.writeFence,
+          endpoint: dev.endpoint,
+          controlSocket: dev.controlSocket,
+        }),
+      );
+      const stop = () => {
+        void dev.stop().catch(() => undefined);
+      };
+      process.on('SIGTERM', stop);
+      process.on('SIGINT', stop);
+      try {
+        await dev.done;
+      } finally {
+        process.off('SIGTERM', stop);
+        process.off('SIGINT', stop);
+      }
+      return 0;
+    }
     case 'serve': {
       const { serve } = await import('../service/main');
       serve(parseServeOptions(flags));

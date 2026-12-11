@@ -153,6 +153,14 @@ stdenvNoCC.mkDerivation {
       cp -R "packages/$package/package.json" "packages/$package/src" "$format/$package/"
     done
     cp -R packages/conformance packages/scripts packages/dist "$format/"
+    # Owner-run Vite loads these locked workspace modules at runtime.
+    # Keep workspace-relative symlinks inside the delivered format tree.
+    cp -R packages/node_modules "$format/node_modules"
+    for package in construct-core construct-react device-catalogue; do
+      if [ -d "packages/$package/node_modules" ]; then
+        cp -R "packages/$package/node_modules" "$format/$package/node_modules"
+      fi
+    done
   '';
   # The CLI runs inside arbitrary repositories: never autoload their
   # bunfig.toml / .env / tsconfig / package.json (flags above).

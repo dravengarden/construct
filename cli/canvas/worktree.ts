@@ -1,5 +1,7 @@
 // Linux owner-side filesystem boundary. Every actual source open and mutation
 // is relative to a held directory descriptor, not a re-resolved absolute path.
+
+import { dlopen, FFIType, ptr } from 'bun:ffi';
 import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -85,6 +87,12 @@ export function sourceText(bytes: Uint8Array, relative: string) {
     throw new CanvasInputError('InvalidUtf8', relative, 'Expected UTF-8 source text');
   }
 }
+function loadRename() {
+  return dlopen('libc.so.6', {
+    renameat2: { args: [FFIType.i32, FFIType.ptr, FFIType.i32, FFIType.ptr, FFIType.u32], returns: FFIType.i32 },
+  });
+}
+let renameLib: ReturnType<typeof loadRename> | undefined;
 export class DirectoryHandle {
   constructor(
     readonly fd: number,
@@ -194,6 +202,17 @@ export class DirectoryHandle {
   }
   rename(temp: string, name: string) {
     fs.renameSync(this.child(temp), this.child(name));
+  }
+  renameLayout(temp: string, name: string) {
+    // Actual layout commit is the directory-relative Linux syscall. The
+    // admitted transaction keeps its flock through this synchronous call.
+    this.child(temp);
+    this.child(name);
+    renameLib ??= loadRename();
+    const from = Buffer.from(`${temp}\0`),
+      to = Buffer.from(`${name}\0`);
+    if (renameLib.symbols.renameat2(this.fd, ptr(from), this.fd, ptr(to), 0) !== 0)
+      throw new CanvasInputError('RenameFailed', name, 'Contained atomic layout rename failed', true);
   }
   remove(name: string) {
     try {
@@ -329,7 +348,7 @@ export class Worktree implements WorktreeIdentity {
         const relative = dir ? `${dir}/${entry.name}` : entry.name;
         if (entry.isDirectory()) walk(relative);
         else if (entry.isFile() && relative.endsWith('.canvas.ts')) {
-          this.read(relative);
+          safePath(relative);
           canvases.push(relative);
           if (canvases.length > MAX_CANVASES)
             throw new CanvasInputError('OverLimit', relative, 'Worktree exceeds 128 Canvases');

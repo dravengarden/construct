@@ -7,6 +7,7 @@ import {
   type Frame,
   type FrameEnvironment,
   initialSelection,
+  isProvisionedEnvironment,
   MissingService,
   type PlayMode,
   RenderCause,
@@ -79,6 +80,9 @@ export function useConstructResult<A, E>(atom: Atom.Atom<AsyncResult.AsyncResult
   return result;
 }
 
+// The P2 renderer discovers the one actual preview hook associated with its
+// provisioned environment; it never constructs a second app runtime.
+const documentLifecycles = new WeakMap<FrameEnvironment, unknown>();
 // One instance per document; no ambient Registry, no second runtime wrapper.
 export function reactLifecycle<R, E>(
   app: Application<R, E>,
@@ -209,6 +213,16 @@ export function reactLifecycle<R, E>(
       phases.clear();
     };
   }
-  return { begin, beforeEach, decorator, beforeAll, nativeDriver, current: () => current };
+  const lifecycle = { begin, beforeEach, decorator, beforeAll, nativeDriver, current: () => current };
+  if (isProvisionedEnvironment(env)) {
+    if (documentLifecycles.has(env)) throw new Error('More than one Construct preview lifecycle in a document');
+    documentLifecycles.set(env, lifecycle);
+  }
+  return lifecycle;
 }
 export type ReactLifecycle = ReturnType<typeof reactLifecycle>;
+export function documentLifecycle(env: FrameEnvironment): ReactLifecycle {
+  const lifecycle = documentLifecycles.get(env);
+  if (!lifecycle) throw new Error('Preview did not bind its actual Construct lifecycle to the document environment');
+  return lifecycle as ReactLifecycle;
+}

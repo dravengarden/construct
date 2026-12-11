@@ -15,6 +15,7 @@ import {
   publicCanvasSchema,
   type RouteReceipt,
 } from '../packages/construct-core/src/registry-contract';
+import { monotonicMs, signLayoutCapability } from '../shared/canvasCapabilities';
 import { CanvasInputError, hashData, type WorktreeIdentity, worktreeId } from '../shared/canvasPaths';
 import type { ServerEvent } from '../shared/types';
 import { boundedDevFetch, type DevFetcher, verifyDevIndex } from './canvas-index';
@@ -103,7 +104,7 @@ export class CanvasRegistry {
   constructor(file: string, opts: RegistryOptions = {}) {
     this.routes = opts.routes ?? pendingX1;
     this.fetcher = opts.fetcher ?? boundedDevFetch;
-    this.now = opts.now ?? (() => performance.now());
+    this.now = opts.now ?? monotonicMs;
     this.localTest = opts.localTest === true;
     this.emit = opts.emit ?? (() => undefined);
     this.db = new Database(file, { create: true, strict: true });
@@ -437,6 +438,35 @@ export class CanvasRegistry {
           return grant;
         }
       }
+    });
+  }
+  layoutCapability(id: string) {
+    return this.exclusive(async () => {
+      const canvas = this.detail(id);
+      const session = canvas?.sessionId ? this.sessions.get(canvas.sessionId) : undefined;
+      if (!session?.writeReady) return refusal('offline', 'Canvas has no current write-ready session');
+      await this.refresh(session);
+      const current = this.detail(id);
+      if (current?.sessionId !== session.sessionId || !current.writeReady)
+        return refusal('offline', 'Canvas is not currently writable');
+      const now = this.now();
+      const expiresAt = Math.floor(Math.min(session.expiresAt, now + 5000));
+      if (expiresAt <= now) return refusal('stale', 'Lease expires before capability');
+      const payload = {
+        sessionId: session.sessionId,
+        incarnation: session.route.incarnation,
+        writeFence: session.writeFence,
+        canvasId: id,
+        expiresAt,
+      };
+      return {
+        canvasId: id,
+        sessionId: session.sessionId,
+        writeFence: session.writeFence,
+        origin: session.route.origin,
+        capability: signLayoutCapability(session.lease, payload),
+        expiresInMs: Math.floor(expiresAt - now),
+      };
     });
   }
   list() {

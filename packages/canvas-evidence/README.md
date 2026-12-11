@@ -95,3 +95,33 @@ also runs the existing review/socket/HTTP tests.
   fixed-Host opaque navigation links. Native deep-link allowlist tests are
   included in the desktop source; native Mac build/acceptance remains
   separate (not run on Hawk).
+
+## T3a — owner dev / serving writer
+
+Reproduce: `nix develop -c bun test tests/canvas-p2/dev.test.ts`.
+The separate owner process runs the actual CLI entry with an explicitly
+injected local X1 target-contract transport. The pinned Vite 8.4.2 plugin
+serves real P1 CSF/React graph entry modules, fixed versioned endpoints and
+exact Host frame-ancestors policy. The production command remains fail-closed
+pending the delivered X1 adapter, with no route activation in the gate.
+
+The targeted run passed 6 integration tests / 77 assertions: real loopback
+Vite and agent socket registration, route refusal/retirement/conditional
+cleanup, two independent worktrees, short-lived signed Host capabilities
+using the shared kernel monotone clock, owner-local socket and actual CLI
+CAS/repair, expired grant before admission, old HTTP and owner socket
+rejection during successor fence handoff, and actual delayed syscall entry
+after valid admission. The service writes only its temporary SQLite state.
+
+The amended positive interleavings used a 2000 ms grant and strace's 3500 ms
+delay on the real directory-relative rename syscall. The recorded local
+commit returned after 3508.783 ms, rollback after 3506.946 ms, with the
+successor pending until the old transaction settled. Successor write fence
+was 2 in both cases; observed persisted SHA-256 values were
+`3158f11993b35666035b67ff79aa4eedc6b60995d7b1cc9a90a008994f812889`
+and `94562d158a926eb2ec48d0d5f13806baf9d4731d35a5eb4497c27fb33003113e`
+respectively. A retirement before admission left the original bytes,
+and a later valid successor write produced
+`51923e83948e59202c3281140ff2ee51b5260dbd58469c8933f274ef00f7911a`.
+T3b adds actual browser runtime receipts; no renderer-valid or physical
+device claim is made from these transport/write tests.

@@ -206,7 +206,7 @@ export class LayoutWriter {
         // One admission, one prepared replacement. No await or re-use of the
         // grant after this point. Expiry governs admission, not rename time;
         // this same flock is held through completion OR rollback.
-        parent.rename(replacement, name);
+        parent.renameLayout(replacement, name);
         renamed = true;
         this.hooks.renamed?.();
         parent.flush();
@@ -223,7 +223,7 @@ export class LayoutWriter {
         if (renamed) {
           // Restore prior exact bytes (or absence) before releasing the lock.
           if (backup) {
-            parent.rename(backup, name);
+            parent.renameLayout(backup, name);
             backup = undefined;
           } else parent.remove(name);
           parent.flush();

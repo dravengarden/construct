@@ -158,7 +158,7 @@ type Waiter = {
   readonly reject: (error: unknown) => void;
 };
 
-export function installEnvironment(input: EnvironmentOptions) {
+function createEnvironment(input: EnvironmentOptions) {
   const options = validateEnvironment(input);
   let origin = realNow();
   let closed = false;
@@ -461,4 +461,36 @@ export function installEnvironment(input: EnvironmentOptions) {
     },
   };
 }
-export type FrameEnvironment = ReturnType<typeof installEnvironment>;
+export type FrameEnvironment = ReturnType<typeof createEnvironment>;
+
+// P2's entry owns the document prelude and installs it before importing
+// adopter modules. A native-preview prelude may obtain that exact same
+// environment, but cannot install a second clock or change the boot.
+let provisioned: FrameEnvironment | undefined;
+function environmentKey(options: ReturnType<typeof validateEnvironment>) {
+  return JSON.stringify([
+    options.mode,
+    options.epoch,
+    options.locale,
+    options.timeZone,
+    options.theme,
+    options.viewport ? [options.viewport.width, options.viewport.height, options.viewport.dpr] : null,
+    [...new Set(options.animations ?? [])].sort(),
+  ]);
+}
+export function provisionDocumentEnvironment(input: EnvironmentOptions): FrameEnvironment {
+  if (provisioned) invalid('Document environment already provisioned');
+  provisioned = createEnvironment(input);
+  return provisioned;
+}
+export function isProvisionedEnvironment(env: FrameEnvironment) {
+  return provisioned === env;
+}
+export function installEnvironment(input: EnvironmentOptions): FrameEnvironment {
+  if (provisioned) {
+    if (environmentKey(validateEnvironment(input)) !== environmentKey(provisioned.options))
+      invalid('Preview prelude differs from validated document boot');
+    return provisioned;
+  }
+  return createEnvironment(input);
+}

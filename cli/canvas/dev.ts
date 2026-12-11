@@ -1,0 +1,404 @@
+// Owner-process only. The service owns neither the Vite process nor this
+// writer; route, socket and test adapter dependencies are explicit.
+import fs from 'node:fs';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
+import { pathToFileURL } from 'node:url';
+import { decodeFrameUrl } from '../../packages/construct-core/src/frame-request';
+import { decodeLayoutMutation, MUTATION_BYTES } from '../../packages/construct-core/src/layout-contract';
+import {
+  type CommitGrant,
+  type DevLease,
+  httpsOriginSchema,
+  leaseSchema,
+  localTestOriginSchema,
+  type RouteClaim,
+  type RouteReceipt,
+} from '../../packages/construct-core/src/registry-contract';
+import type { DevViteOptions, startDevVite } from '../../packages/scripts/dev-vite';
+import { type ConditionalRouteClient, sameRoute } from '../../service/canvas-routes';
+import { monotonicMs, verifyLayoutCapability } from '../../shared/canvasCapabilities';
+import { CanvasInputError } from '../../shared/canvasPaths';
+import {
+  type ControlDescriptor,
+  clearControl,
+  controlSocketPath,
+  layoutError,
+  publishControl,
+  startOwnerControl,
+} from './control';
+import { DevIndexStore } from './dev-index';
+import { LayoutWriter, type LayoutWriterHooks, type LeaseWindow } from './layout';
+import { WorktreeMutationLock } from './lock';
+import { Worktree } from './worktree';
+
+export interface OwnerDevAdapters {
+  routes: ConditionalRouteClient;
+  origin(endpoint: RouteClaim['endpoint'], incarnation: string): string | Promise<string>;
+  agent(request: unknown): Promise<unknown>;
+  hostOrigin: string;
+  formatRoot?: string;
+  testStateRoot?: string;
+  writerHooks?: LayoutWriterHooks;
+}
+export interface OwnerDev {
+  incarnation: string;
+  endpoint: RouteClaim['endpoint'];
+  origin: string;
+  sessionId: string;
+  writeFence: number;
+  controlSocket: string;
+  stop(): Promise<void>;
+  done: Promise<void>;
+}
+function errorResponse(error: unknown, status = 409, headers: HeadersInit = {}) {
+  return Response.json({ error: layoutError(error) }, { status, headers });
+}
+function currentFence(lease: DevLease) {
+  return { sessionId: lease.sessionId, incarnation: lease.incarnation, writeFence: lease.writeFence };
+}
+function credential(lease: DevLease) {
+  return { sessionId: lease.sessionId, incarnation: lease.incarnation, lease: lease.lease };
+}
+function formatDirectory(explicit?: string) {
+  const executable = path.dirname(process.execPath);
+  const candidates = explicit
+    ? [explicit]
+    : [
+        path.resolve(import.meta.dir, '../../packages'),
+        path.resolve(executable, '../packages'),
+        path.resolve(executable, '../share/construct/packages'),
+      ];
+  for (const candidate of candidates) {
+    const root = path.resolve(candidate);
+    if (
+      fs.existsSync(path.join(root, 'scripts/dev-vite.ts')) &&
+      fs.existsSync(path.join(root, 'node_modules/vite/package.json'))
+    ) {
+      const pinned = JSON.parse(fs.readFileSync(path.join(root, 'node_modules/vite/package.json'), 'utf8')) as {
+        version?: string;
+      };
+      if (pinned.version !== '8.4.2')
+        throw new CanvasInputError('DevDependency', root, 'Pinned Vite 8.4.2 required', true);
+      return root;
+    }
+  }
+  throw new CanvasInputError(
+    'DevDependency',
+    '.',
+    'Pinned format workspace is not installed; no automatic dependency installation',
+    true,
+  );
+}
+export async function startOwnerDev(cwd: string, adapters: OwnerDevAdapters): Promise<OwnerDev> {
+  if (
+    !httpsOriginSchema.safeParse(adapters.hostOrigin).success &&
+    !localTestOriginSchema.safeParse(adapters.hostOrigin).success
+  )
+    throw new CanvasInputError('InvalidHost', '.', 'Expected exact configured Host origin');
+  const tree = Worktree.select(cwd);
+  const incarnation = crypto.randomUUID();
+  const lock = new WorktreeMutationLock(tree, adapters.testStateRoot);
+  const indexes = new DevIndexStore(tree, incarnation);
+  const cacheDir = fs.mkdtempSync(path.join(tmpdir(), 'construct-vite-'));
+  let vite: Awaited<ReturnType<typeof startDevVite>> | undefined;
+  let route: RouteReceipt | undefined;
+  let lease: LeaseWindow | undefined;
+  let descriptor: ControlDescriptor | undefined;
+  let control: Awaited<ReturnType<typeof startOwnerControl>> | undefined;
+  let heartbeat: ReturnType<typeof setInterval> | undefined;
+  let renewing = false,
+    stopping = false,
+    startupReady = false;
+  let renewTail: Promise<unknown> = Promise.resolve();
+  let shutdown: Promise<void> | undefined;
+  const inFlight = new Set<Promise<unknown>>();
+  let resolveDone!: () => void, rejectDone!: (error: unknown) => void;
+  const done = new Promise<void>((resolve, reject) => {
+    resolveDone = resolve;
+    rejectDone = reject;
+  });
+  // The startup path awaits shutdown itself; avoid an unobserved rejection
+  // if startup fails before a caller can attach the done waiter.
+  void done.catch(() => undefined);
+
+  const active = () => (!stopping && lease && performance.now() < lease.expiresAt ? lease : undefined);
+  const acceptLease = (value: unknown, started: number) => {
+    const parsed = leaseSchema.parse(value);
+    if (
+      parsed.incarnation !== incarnation ||
+      parsed.validForMs <= 0 ||
+      (lease &&
+        (parsed.sessionId !== lease.value.sessionId ||
+          parsed.lease !== lease.value.lease ||
+          parsed.writeFence !== lease.value.writeFence))
+    )
+      throw new CanvasInputError('StaleLease', tree.root, 'Registry returned different or expired lease', true);
+    lease = { value: parsed, expiresAt: started + parsed.validForMs };
+    return lease;
+  };
+  function renew(installedFence?: number) {
+    const next = renewTail.then(async () => {
+      if (!lease || stopping) throw new Error('No current lease');
+      const started = performance.now();
+      const value = await adapters.agent({
+        op: 'dev-renew',
+        ...credential(lease.value),
+        ...(installedFence === undefined ? {} : { installedFence }),
+      });
+      if (stopping) throw new Error('Dev stopping');
+      return acceptLease(value, started);
+    });
+    renewTail = next.catch(() => undefined);
+    return next;
+  }
+  function startHeartbeat() {
+    heartbeat = setInterval(() => {
+      if (renewing || stopping) return;
+      renewing = true;
+      void renew()
+        .catch(() => {
+          if (startupReady) return stop();
+          // Startup still owns its lock/route cleanup. Abort further
+          // acquisition if a pending lease is retired during fence handoff.
+          stopping = true;
+        })
+        .finally(() => {
+          renewing = false;
+        })
+        .catch(() => undefined);
+    }, 5000);
+  }
+  const writer = new LayoutWriter(
+    tree,
+    lock,
+    {
+      current: active,
+      async authorize(request) {
+        if (!active()) return;
+        try {
+          return (await adapters.agent(request)) as CommitGrant;
+        } catch {
+          return;
+        }
+      },
+    },
+    adapters.writerHooks,
+  );
+  function write(mutation: unknown) {
+    const accepted = decodeLayoutMutation(mutation);
+    if (!accepted || !active()?.value.writeReady)
+      throw new CanvasInputError('StaleLease', tree.root, 'No current registered writer or invalid mutation', true);
+    const canvas = indexes.scan().canvases.find((c) => c.id === accepted.canvasId);
+    if (canvas?.status !== 'static-only')
+      throw new CanvasInputError('InvalidCanvas', tree.root, 'Canvas not currently indexed', true);
+    const operation = writer.write(canvas.path, accepted);
+    inFlight.add(operation);
+    void operation.finally(() => inFlight.delete(operation)).catch(() => undefined);
+    return operation;
+  }
+  const cors = { 'access-control-allow-origin': adapters.hostOrigin, vary: 'Origin', 'cache-control': 'no-store' };
+  async function layout(request: Request) {
+    if (request.headers.get('origin') !== adapters.hostOrigin)
+      return errorResponse(new CanvasInputError('Origin', '.', 'Exact Host origin required'), 403);
+    if (request.method === 'OPTIONS') {
+      if (request.headers.get('access-control-request-method') !== 'POST')
+        return new Response(null, { status: 403, headers: cors });
+      return new Response(null, {
+        status: 204,
+        headers: {
+          ...cors,
+          'access-control-allow-methods': 'POST',
+          'access-control-allow-headers': 'content-type, authorization',
+        },
+      });
+    }
+    if (
+      request.method !== 'POST' ||
+      !request.headers.get('content-type')?.startsWith('application/json') ||
+      new URL(request.url).search
+    )
+      return errorResponse(new CanvasInputError('InvalidMutation', '.', 'Expected direct JSON POST'), 400, cors);
+    try {
+      const current = active();
+      const token = request.headers.get('authorization')?.match(/^Bearer (.+)$/)?.[1];
+      if (!current?.value.writeReady || !token)
+        throw new CanvasInputError('StaleLease', '.', 'Current layout capability required', true);
+      const bytes = await request.arrayBuffer();
+      if (bytes.byteLength > MUTATION_BYTES) throw new CanvasInputError('OverLimit', '.', 'Request exceeds 64 KiB');
+      const mutation = decodeLayoutMutation(JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(bytes)));
+      if (!mutation) throw new CanvasInputError('InvalidMutation', '.', 'Invalid bounded layout mutation');
+      if (
+        !verifyLayoutCapability(
+          current.value.lease,
+          token,
+          { ...currentFence(current.value), canvasId: mutation.canvasId },
+          monotonicMs(),
+        )
+      )
+        throw new CanvasInputError('StaleCapability', '.', 'Expired or mismatched layout capability', true);
+      return Response.json(await write(mutation), { headers: cors });
+    } catch (error) {
+      return errorResponse(error, error instanceof CanvasInputError && !error.operational ? 400 : 409, cors);
+    }
+  }
+  async function frame(url: URL): ReturnType<DevViteOptions['frame']> {
+    const current = active();
+    if (!current || !route || !sameRoute(await adapters.routes.read(route.origin), route)) return;
+    const request = await decodeFrameUrl(url);
+    if (!request || !active() || request.address.sessionId !== current.value.sessionId) return;
+    const canvas = indexes.scan().canvases.find((c) => c.id === request.address.canvasId);
+    const member = canvas?.members.find((m) => m.id === request.address.memberId);
+    if (
+      canvas?.status !== 'static-only' ||
+      member?.status !== 'static-only' ||
+      member.variant !== null ||
+      member.graphId !== request.address.graphId ||
+      member.graphRevision !== request.address.graphRevision ||
+      member.sourceRevision !== request.address.sourceRevision
+    )
+      return;
+    // T4 admits scoped Variant module graphs. Base graphs already use the
+    // actual P1 Story/preview; unavailable Variant graphs are not rendered
+    // as an incorrect base fallback.
+    return {
+      config: {
+        boot: request.boot,
+        identity: request.identity,
+        memberId: member.id,
+        storyId: member.assignment.story,
+        story: member.story,
+        assignmentId: request.address.assignmentId,
+        hostOrigin: adapters.hostOrigin,
+      },
+      previewPath: member.preview,
+      storyPath: member.story.module,
+    };
+  }
+  function stop() {
+    if (shutdown) return shutdown;
+    stopping = true;
+    if (heartbeat) clearInterval(heartbeat);
+    const retiring = lease;
+    lease = undefined;
+    shutdown = (async () => {
+      const errors: unknown[] = [];
+      await renewTail;
+      if (retiring)
+        try {
+          await adapters.agent({ op: 'dev-unregister', ...credential(retiring.value) });
+        } catch {
+          /* stale/offline registry cannot grant new writes */
+        }
+      await Promise.allSettled([...inFlight]);
+      if (descriptor)
+        try {
+          await clearControl(lock, descriptor);
+        } catch (error) {
+          errors.push(error);
+        }
+      if (control)
+        try {
+          await control.close();
+        } catch (error) {
+          errors.push(error);
+        }
+      if (vite)
+        try {
+          await vite.close();
+        } catch (error) {
+          errors.push(error);
+        }
+      if (route)
+        try {
+          await adapters.routes.remove({
+            origin: route.origin,
+            ownerUid: route.ownerUid,
+            incarnation: route.incarnation,
+            routeId: route.routeId,
+          });
+          if (sameRoute(await adapters.routes.read(route.origin), route))
+            throw new Error('Conditional route retirement not verified');
+        } catch (error) {
+          errors.push(error);
+        }
+      fs.rmSync(cacheDir, { recursive: true, force: true });
+      tree.close();
+      if (errors.length) throw new AggregateError(errors, 'Dev cleanup incomplete');
+    })();
+    shutdown.then(resolveDone, rejectDone);
+    return shutdown;
+  }
+  try {
+    // Initial static index is bounded before a listener or route is acquired.
+    indexes.scan();
+    const formatRoot = formatDirectory(adapters.formatRoot);
+    const module = (await import(pathToFileURL(path.join(formatRoot, 'scripts/dev-vite.ts')).href)) as {
+      startDevVite: typeof startDevVite;
+    };
+    vite = await module.startDevVite({
+      root: tree.root,
+      formatRoot,
+      cacheDir,
+      hostOrigin: adapters.hostOrigin,
+      identity: () => ({ protocol: 2, ownerUid: tree.ownerUid, incarnation, endpoint: vite?.endpoint }),
+      index: () => indexes.scan(),
+      frame,
+      layout,
+    });
+    const endpoint = vite.endpoint;
+    const claim: RouteClaim = {
+      ownerUid: tree.ownerUid,
+      incarnation,
+      endpoint,
+      origin: await adapters.origin(endpoint, incarnation),
+      operationId: crypto.randomUUID(),
+    };
+    route = await adapters.routes.create(claim);
+    if (
+      !sameRoute(await adapters.routes.read(route.origin), route) ||
+      route.ownerUid !== claim.ownerUid ||
+      route.incarnation !== incarnation ||
+      route.endpoint.host !== endpoint.host ||
+      route.endpoint.port !== endpoint.port ||
+      route.origin !== claim.origin
+    )
+      throw new CanvasInputError('Route', '.', 'Conditional route read-back mismatch', true);
+    vite.allowOrigin(route.origin);
+    const started = performance.now();
+    const initial = acceptLease(
+      await adapters.agent({ op: 'dev-register', worktree: tree.root, incarnation, route }),
+      started,
+    );
+    startHeartbeat();
+    const fence = currentFence(initial.value);
+    await lock.installFence(fence, async () => {
+      try {
+        const current = await renew();
+        return current.value.writeFence === fence.writeFence;
+      } catch {
+        return false;
+      }
+    });
+    const ready = await renew(fence.writeFence);
+    if (!ready.value.writeReady) throw new Error('Registry did not accept installed fence');
+    descriptor = { ...fence, socketPath: controlSocketPath(lock, incarnation) };
+    control = await startOwnerControl(descriptor, tree.ownerUid, write);
+    await publishControl(lock, descriptor);
+    if (stopping) throw new Error('Lease retired during startup');
+    startupReady = true;
+    return {
+      incarnation,
+      endpoint,
+      origin: route.origin,
+      sessionId: fence.sessionId,
+      writeFence: fence.writeFence,
+      controlSocket: descriptor.socketPath,
+      stop,
+      done,
+    };
+  } catch (error) {
+    await stop().catch(() => undefined);
+    throw error;
+  }
+}
