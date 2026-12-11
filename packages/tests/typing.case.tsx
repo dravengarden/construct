@@ -9,7 +9,8 @@ import {
   tracked,
   valueFixture,
 } from '@construct/core';
-import { frame } from '@construct/core/canvas';
+import { canvas, frame, section, variants } from '@construct/core/canvas';
+import { defineVariant } from '@construct/core/variant';
 import { definePreview } from '@storybook/react-vite';
 import { Context, Effect } from 'effect';
 import { Atom } from 'effect/reactivity';
@@ -85,3 +86,36 @@ frame('State', indexedStory, { device: 'iphone18Pro', theme: 'dark' });
 frame('Invalid', indexedStory, { device: 'not-a-device' });
 // @ts-expect-error a framework component is not a Story reference
 frame('Invalid', Count, { device: 'iphone18Pro' });
+
+const first = frame('First', indexedStory, { device: 'iphone18Pro' });
+const second = frame('Second', indexedStory, { device: 'desktop-1280' });
+canvas({
+  title: 'Flow',
+  sections: [
+    section('Old', [first]),
+    section('Sequence', [first, second, variants(indexedStory, './drafts/a/*.variant.tsx')], {
+      flow: ['First', 'Second'],
+    }),
+  ],
+});
+// @ts-expect-error a Flow cannot name an unknown Frame
+section('Wrong', [first, second], { flow: ['First', 'Missing'] });
+// @ts-expect-error a Flow needs at least two members
+section('Short', [first], { flow: ['First'] });
+defineVariant(indexedStory, {
+  args: { count: 4 },
+  fixture: 'large',
+  modules: [
+    { from: '../a.ts', to: './a/a.ts' },
+    { from: '../b.ts', to: './a/b.ts' },
+  ],
+});
+defineVariant(indexedStory, { selection: [{ slot: 'data', fixture: 'empty' }] });
+// @ts-expect-error native Story args cannot be widened to unrelated types
+defineVariant(indexedStory, { args: { count: 'bad' } });
+// @ts-expect-error unknown native Story arg
+defineVariant(indexedStory, { args: { unexpected: true } });
+// @ts-expect-error mutually exclusive fixture inputs
+defineVariant(indexedStory, { fixture: 'a', selection: [] });
+// @ts-expect-error not a native Story
+defineVariant(Count, { fixture: 'a' });

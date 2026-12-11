@@ -294,7 +294,8 @@ export function frameGeometry(id: DeviceId, orientation: Orientation, shell: She
   };
 }
 
-export type KeyboardLayout = 'ios-en' | 'ios-zh' | 'ipad-docked' | 'ipad-floating' | 'hardware' | 'none';
+export const KEYBOARD_LAYOUTS = ['ios-en', 'ios-zh', 'ipad-docked', 'ipad-floating', 'hardware', 'none'] as const;
+export type KeyboardLayout = (typeof KEYBOARD_LAYOUTS)[number];
 export const ACCESSORY_HEIGHT = 44;
 export function defaultKeyboardLayout(id: DeviceId): KeyboardLayout {
   const kind = deviceFor(id).kind;

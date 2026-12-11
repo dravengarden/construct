@@ -1,7 +1,9 @@
 import { withGlobal } from '@sinonjs/fake-timers';
 import { type Clock, Duration, Effect, Schema } from 'effect';
 
-export const EPOCH = Date.UTC(2026, 5, 2, 12);
+import { EPOCH } from './render-constants';
+
+export { EPOCH } from './render-constants';
 export type FrameMode = 'canvas' | 'capture';
 export type Theme = 'light' | 'dark';
 export interface EnvironmentOptions {

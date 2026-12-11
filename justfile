@@ -33,8 +33,12 @@ spec-check:
 verify-format:
     bash packages/verify.sh
 
+# Local Canvas contracts and integration; real route/device acceptance is separate.
+verify-canvas:
+    bash packages/verify-canvas.sh
+
 # Gate: required before every commit.
-verify: spec-check typecheck lint test build verify-format
+verify: spec-check typecheck lint test build verify-format verify-canvas
     nix build .#default --no-link
     nix flake check
 

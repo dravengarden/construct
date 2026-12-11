@@ -10,7 +10,13 @@
     "./bridge": "./src/bridge.ts",
     "./canvas": "./src/canvas.ts",
     "./indexer": "./src/indexer.ts",
-    "./authoring": "./src/authoring.ts"
+    "./authoring": "./src/authoring.ts",
+    "./variant": "./src/variant.ts",
+    "./wire": "./src/wire.ts",
+    "./identity": "./src/identity.ts",
+    "./layout-contract": "./src/layout-contract.ts",
+    "./registry-contract": "./src/registry-contract.ts",
+    "./canvas-bridge": "./src/canvas-bridge.ts"
   },
   "dependencies": {
     "effect": "4.2.1",

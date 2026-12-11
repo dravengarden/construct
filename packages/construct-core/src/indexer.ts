@@ -1,6 +1,8 @@
 import { isDeviceId } from '@construct/device-catalogue';
 import ts from 'typescript';
 import { type Bar, validateConstructBar } from './bar';
+import { variantOptionsSchema } from './variant';
+import { boundedJson } from './wire';
 
 type Location = { line: number; column: number };
 export class SourceSyntaxError extends Error {
@@ -116,15 +118,16 @@ export function indexCanvas(path: string, source: string) {
     const ref = imports.get(node.text);
     return ref?.module === '@construct/core/canvas' ? ref.exported : undefined;
   };
-  const call = (node: ts.Node, name: string, count: number) => {
+  const call = (node: ts.Node, name: string, count: number | readonly number[]) => {
+    const counts = typeof count === 'number' ? [count] : count;
     if (
       !ts.isCallExpression(node) ||
       helper(node.expression) !== name ||
-      node.arguments.length !== count ||
+      !counts.includes(node.arguments.length) ||
       node.typeArguments?.length ||
       node.questionDotToken
     )
-      return r.fail(node, `Expected ${name}() with ${count} literal argument(s)`);
+      return r.fail(node, `Expected ${name}() with ${counts.join(' or ')} literal argument(s)`);
     return node.arguments;
   };
   const story = (node: ts.Node) => {
@@ -139,7 +142,7 @@ export function indexCanvas(path: string, source: string) {
   return {
     title: r.string(r.need(document, 'title', root)),
     sections: r.array(r.need(document, 'sections', root)).map((node) => {
-      const [titleNode, children] = call(node, 'section', 2);
+      const [titleNode, children, optionsNode] = call(node, 'section', [2, 3]);
       const title = r.string(titleNode!);
       if (sectionNames.has(title)) r.fail(titleNode!, 'Duplicate section title');
       sectionNames.add(title);
@@ -179,7 +182,20 @@ export function indexCanvas(path: string, source: string) {
           at: r.at(entry),
         };
       });
-      return { title, entries, at: r.at(node) };
+      let flow: string[] | undefined;
+      if (optionsNode) {
+        const options = r.properties(optionsNode, ['flow']);
+        const members = r.array(r.need(options, 'flow', optionsNode));
+        if (members.length < 2) r.fail(optionsNode, 'Flow requires at least two Frames');
+        const seen = new Set<string>();
+        flow = members.map((member) => {
+          const name = r.string(member);
+          if (!frameNames.has(name) || seen.has(name)) r.fail(member, 'Unknown or duplicate Flow Frame');
+          seen.add(name);
+          return name;
+        });
+      }
+      return { title, entries, ...(flow ? { flow } : {}), at: r.at(node) };
     }),
   };
 }
@@ -208,6 +224,62 @@ function literalJson(r: Reader, node: ts.Expression, depth = 0): unknown {
   if (ts.isObjectLiteralExpression(node))
     return Object.fromEntries([...r.properties(node)].map(([name, value]) => [name, literalJson(r, value, depth + 1)]));
   return r.fail(node, 'Expected literal JSON (no expressions, templates, spreads or references)');
+}
+
+// Parse descriptor metadata only; even the named Story import stays opaque.
+export function indexVariant(path: string, source: string) {
+  const r = new Reader(path, source);
+  const imports = new Map<string, ImportRef>();
+  let root: ts.Expression | undefined;
+  for (const statement of r.file.statements) {
+    if (ts.isImportDeclaration(statement) && !root) {
+      const clause = statement.importClause;
+      if (
+        !clause ||
+        clause.isTypeOnly ||
+        clause.name ||
+        !clause.namedBindings ||
+        !ts.isNamedImports(clause.namedBindings) ||
+        statement.attributes
+      )
+        return r.fail(statement, 'Only named value imports are supported');
+      const module = r.string(statement.moduleSpecifier);
+      if (module !== '@construct/core/variant' && !storyModule.test(module))
+        r.fail(statement, 'Expected core Variant or relative .stories import');
+      for (const item of clause.namedBindings.elements) {
+        const exported = item.propertyName?.text ?? item.name.text;
+        if (
+          item.isTypeOnly ||
+          imports.has(item.name.text) ||
+          (module === '@construct/core/variant' && exported !== 'defineVariant')
+        )
+          r.fail(item, 'Invalid or duplicate Variant import');
+        imports.set(item.name.text, { module, exported, local: item.name.text });
+      }
+    } else if (ts.isExportAssignment(statement) && !statement.isExportEquals && !root) root = statement.expression;
+    else r.fail(statement, 'Only named imports and one default defineVariant() are supported');
+  }
+  if (
+    !root ||
+    !ts.isCallExpression(root) ||
+    !ts.isIdentifier(root.expression) ||
+    root.arguments.length !== 2 ||
+    root.typeArguments?.length ||
+    root.questionDotToken
+  )
+    return r.fail(root ?? r.file, 'Expected literal defineVariant(StoryRef, options)');
+  const helper = imports.get(root.expression.text);
+  if (helper?.module !== '@construct/core/variant' || helper.exported !== 'defineVariant')
+    r.fail(root, 'Expected imported defineVariant');
+  const [ref, options] = root.arguments;
+  if (!ref || !ts.isIdentifier(ref)) return r.fail(root, 'Expected named Story reference');
+  const story = imports.get(ref.text);
+  if (!story || !storyModule.test(story.module)) return r.fail(ref, 'Expected relative .stories import');
+  const value = literalJson(r, options!);
+  if (!boundedJson(value)) r.fail(options!, 'Variant options exceed JSON bounds');
+  const parsed = variantOptionsSchema.safeParse(value);
+  if (!parsed.success) return r.fail(options!, parsed.error.issues.map((issue) => issue.message).join('; '));
+  return { story, options: parsed.data, at: r.at(root) };
 }
 function namedImports(r: Reader) {
   const result = new Map<string, ImportRef>();
