@@ -1,0 +1,764 @@
+# Construct P2: worktree Canvas and parallel design
+
+## Context and scope
+
+Child of approved chg-r4vyjb (`b30686f`, `sha256:330b584233d69ec57051981a8a0dd4810b463c30a5c61654ed7701d53e323814`).
+Base is closed P1 chg-nsbkf8 (`bfee0fe`, `sha256:174dfac3c0efce4182ebc1f56cba3527d3d653bd329787b87d0e6d415797ac75`;
+see [Construct format](../../architecture/construct-format.md) and [P1 evidence](../../../packages/evidence/README.md)).
+Follow only the parent's P2 Migration row and S1 (c), (e), (f) obligations ([results](../../../spike/s1/RESULTS.md)).
+Deliver the real Canvas tool and user-owned dev topology, not another format or renderer. This package is a Draft; the decisions
+below are proposed for digest approval, not authorization to implement, deploy, or activate a route.
+
+## Decisions and phase boundaries
+
+- Keep resolved decisions 1–5 and validated 6/9: actual CSF 4 and Vite React renderer, Scene helper, one iframe per live Frame,
+  one AppRuntime per app. Reuse P1 verified Fixture construction, loader closures, deterministic environment, Script runner,
+  portable lifecycle, closed AST and versioned v2 bridge; preserve P1 conformance and immutable references.
+- Validate decisions 7/8 in P2 with a real owner-run process, separate hardened service, registration/route lifecycle and
+  committed sidecar drag/write persistence. The Host/service never start adopter processes or mount/evaluate adopter modules;
+  only the owner-run renderer graph executes them. Use a generated literal-glob dev module and scoped graph invalidation,
+  not global alias mutations or a parallel mockup/Story format.
+- Retain P1 remount/reset for arg updates and declared input changes; no in-place parity claim. P2 adds the actual Host consumer,
+  generic new-format settings/actions, focus/keyboard/applied overlap and per-Variant checks deferred by P1
+  (req-5bc002, req-5bc00b/c/f/g, req-cp1007/8).
+- Preserve published Storybooks, JSONC reviews, v1 bridge equality, legacy extraction, geometry, UI and CLI semantics through P4.
+  Use existing Host chrome, pan/zoom/focus/page, touch dock, adaptive degradation and resilience; add no feedback, voting,
+  approval state, build orchestration or MCP. The desktop shell remains a fixed-Host thin shell.
+- Internal bounded preview thumbnails are P2 admission/read-only aids, not product Snapshots or verdicts. P3 owns Snapshot
+  runner/CLI, canonical browser/CI acceptance for Snapshots, visual diff, interaction-test workflow, chromeless capture URL/control
+  API and `construct-test`. No video output. P4 owns Matrix adoption and legacy retirement; Vue/Svelte/Solid are Later.
+- Cross-project boundary: Construct implements the local dev/registry/route adapter and tests using a fake route registry,
+  separate local processes and temp worktrees. Columbus owns the external Hawk route contract/enablement and any publisher/addon
+  changes; Cowboy owns adoption. Actual route creation/exposure/activation on Hawk, routing or service configuration changes in
+  Columbus, deployment and external repo edits need separate explicit owner authorization and corresponding repo workflow.
+  P2 must validate the real authorized route/socket path and physical target devices before closure; local doubles do not
+  discharge those acceptance obligations. Never initiate authentication, grant permissions or activate routes in the gate.
+
+## Owner decisions to confirm in review
+
+| Question | Recommended proposed answer (used for this draft unless amended) |
+|---|---|
+| Q1 — Is non-remount in-place update a P2 obligation? The parent requires evidence before claiming it, but assigns no phase for a new supported update path. | No. Keep P1 explicit reset/ACK lifecycle; a future in-place path requires a separate approved parity change. Do not add that optional optimization to P2 by inference. |
+| Q2 — How should an args/Fixture-only winner be promoted? The parent allows input-only Variants but describes module replacement, not an automatic CSF source rewrite. | Require an explicit source replacement that materializes the selected inputs, validate it, then promote. Otherwise return InputPromotionRequired with a repair plan and delete nothing. Do not silently drop a winning input or implement a general story codemod. |
+| Q3 — Does a Flow require branching or cross-Scene transient state? The parent specifies Script transitions but no graph syntax. | Linear literal Flow membership within a Section, advance only on successful typed Script completion, fresh Frame runtime per Scene; no implicit state transfer or branching DSL. |
+| Q4 — What are the target-device latency/memory envelopes and available physical targets? The parent gives provisional caps and pan policy, not absolute cold/settle or memory SLAs. | Retain the S1/current Host pan threshold; use preliminary real desktop/tablet/phone measurements including physical iOS/WKWebView to agree per-target envelopes/caps before final acceptance runs. Arrange those devices and owner-authorized route acceptance; do not substitute emulation for them. |
+
+These are reviewable decisions, not permission to widen the phase. Q1 is deliberately excluded absent an approved amendment;
+Q2–Q4 have the conservative contracts below. Any different answer affecting requirements or verification changes this Draft's digest.
+
+## Task breakdown
+
+| Task | Depends on | Implementation boundary (one executor per task) | Requirement coverage |
+|---|---|---|---|
+| T1 | P1 | Shared Canvas/Flow AST and stable identity, safe CLI worktree resolver, layout schema/revision/writer library (serving dev only in product); establish local `just verify-canvas`. | req-cp1006, req-cp2001, req-cp2003, req-5bc006, req-5bc008 |
+| T2 | T1 | Service SQLite Canvas/dev registration, agent socket lifecycle and route verification adapter, bounded AST/index/Bar data, events and source-aware CLI lookup/open; bounded desktop link allowlist only; no live route activation. | req-5bc001, req-5bc003, req-5bc004, req-5bc006, req-5bc007, req-5bc008, req-5bc009, req-5bc00d, req-cp2001, req-cp2002 |
+| T3 | T1–T2 | User-owned `construct dev`, locked Vite renderer/plugin and route/register lifecycle, fixed renderer/index/layout endpoints, local CLI layout control and end-to-end two-process local integration. | req-cp2002, req-cp2003, req-5bc001, req-5bc003, req-5bc008 |
+| T4 | T3 | Literal Variant descriptor/discovery, generated lazy globs, multi-module scoped Vite graph/cache/watch invalidation, per-Variant typecheck/lint and local statuses. | req-cp2004, req-cp1008, req-5bc009 |
+| T5 | T4 | `construct promote` plan/apply, path/revision preflight, relocation and rollback, cleanup scoped to selected brief. | req-cp2005, req-5bc008 |
+| T6 | T2–T4 | Real Host registered Canvas selection, sections/frames, layout drag and offline view, bounded preview thumbnails, focus/page routing and last-good state. | req-5bc003, req-5bc004, req-5bc006, req-5bc007, req-5bc009, req-5bc00f, req-cp2003, req-cp2006 |
+| T7 | T3,T6 | Bounded real Host iframe pool, exact v2 transport/identity/admission, document vs Frame disposal and reuse, off-gesture scheduling, resilience. | req-5bc002, req-5bc00f, req-cp2006 |
+| T8 | T7 | Typed P2 settings/actions bindings in Core/React, v2 reports/ACKs, Fixture/preset switcher and Host Story Bar inline/overflow store. | req-5bc002, req-5bc00b, req-5bc00c, req-5bc00g |
+| T9 | T7–T8 | Shared catalogue geometry in the actual stage/renderer, focus/keyboard dispatch and applied overlap; real touch input. | req-cp1007, req-5bc002, req-5bc003, req-5bc00f, req-5bc00g |
+| T10 | T4,T8–T9 | Variant comparison with common Fixture/preset/device/theme selection and correlated scroll sync in the real Host. | req-cp2007, req-5bc00b, req-5bc00c, req-5bc00f, req-5bc00g |
+| T11 | T1,T7–T8,T10 | Script-controlled Frame/Flow UI, step/run/reset and linear Scene transition coordinator. | req-cp2007, req-cp1006, req-5bc002, req-5bc00g |
+| T12 | T2–T11 | Actual Host performance/admission and route/socket/sidecar acceptance harness, physical target receipts after separate owner gates. | req-cp2002, req-cp2003, req-cp2006, req-cp2008, req-5bc003, req-5bc004, req-5bc009, req-5bc00f |
+| T13 | T1–T12 | `construct-design` skill, knowledge/link gate, area map, ADR lineage, reproducible package delivery and final integration evidence. | req-5bc001, req-5bc005, req-cp2008 |
+
+Register new Canvas/dev paths and the Canvas domain spec in the area map when introduced. Add
+`specs/decisions/adr-5bc003-construct-dev-topology.md` and update only the topology/routing supersession of ADR-5bc001/002;
+retain no-service-execution, no service worktree writes, chat ownership, legacy publication and fixed Host boundaries.
+At closure place ADDED req-cp2001–req-cp2008 in `specs/domains/construct-canvas.md` and MODIFIED blocks at their original
+Living Spec paths (the baselines below are from closed P1). No REMOVED delta. Leave req-cp1001–1005/1009, req-5bc00a/e/h/j
+and the parent's proposal body unchanged: extend their consumers, keep their guarantees, and preserve the existing error/backoff policy.
+The child refines req-cx0001–0008, does not stamp or close the parent.
+
+## Delta
+
+### MODIFIED req-5bc001 @ sha256:72ad89266678: Product and ownership boundary
+
+Construct reviews published stories and owns a typed CSF 4 extension, Canvas format, renderer libraries and indexer. Agent chat owns
+design decisions and feedback; Construct owns no worktrees, publication or build orchestration. Repo owns Host, review service, CLI,
+desktop, format packages and Nix packaging; Columbus owns publisher, Apple-device addon, Hawk routing/activation; Cowboy its adoption.
+
+- Legacy Variants are stories; tweaks are args. The review file selects existing stories. New Canvases reference real CSF 4
+  Stories/Scenes and Variant globs, not a parallel story or mockup format.
+- Host/service do not spawn builds or dev servers or relay Host-to-story interaction; the service never executes adopter code.
+  Published/external Storybook delivery is unchanged. The owner-run per-worktree `construct dev` is the new-format renderer
+  process, not a service-owned build system; register it over the agent socket and frame only its verified route (req-cp2002).
+- Verified-by: `check:verify`
+
+### MODIFIED req-5bc002 @ sha256:6df03433200b: Per-document bridge
+
+The Host embeds the story document in a sandboxed iframe. Each load starts a fresh MessageChannel addressed to the exact
+renderer/Storybook origin. Ignore stale ports and validate against the source's shared protocol. Legacy v1 waits for compatible ready
+before state patches; settings/args are replayable, one-shot actions are not. Show applied values; unbridged publications remain
+viewable in plain mode with a republish hint. Keep `shared/protocol.ts` v1 byte-identical to the addon, never send v2 to v1.
+
+New-format frames use the explicit versioned `BRIDGE_PROTOCOL = 2` module: `updateArgs`, `setFixture`, `setLatency`, `injectFailure`,
+`runScript`, `stepScript`, `resetScript`, `awaitIdle`, `freeze`, structured render/Effect Cause errors and `dispose`. Closed bounded
+JSON schemas validate both directions (retain the 64 KiB message bound), exact origin/source, document identity, request correlation
+and Frame generation; reject unknown/malformed/oversized messages. Causes are bounded data, not live Layer/service/atom objects.
+The real Host verifies the current registered session/Canvas/member source and graph revisions and assignment identity before
+creating a channel.
+The renderer accepts init only from the configured exact Host origin and its parent window (not a same-origin harness assumption);
+the iframe is sandboxed, reads its own renderer origin, and has no Host DOM/IPC or top-navigation privilege. P2 hello reports
+`identity: { sessionId, canvasId, sourceRevision, graphId, graphRevision, bootId }` and a closed features list
+(mountFrame, runtimeControls, keyboard, scrollSync); bootId identifies the validated document environment. Match the registered
+entry before ready and admit only reported features; ready also matches the actual assignment. A new index/layout revision alone
+does not retire an unchanged member source/graph assignment. The local P1 harness still
+exercises the base protocol; no new-format traffic to v1 and no implicit fallback to unbridged live Canvas controls.
+
+P2 adds correlated generation-scoped commands `setSetting { key, value }` (validated scalar), `invokeAction { action }` (one-shot,
+no arbitrary payload), `setKeyboard { layout, heightOverride }` (catalogue layout, null or bounded CSS px), and
+`setScroll { surface, x, y }` (named surface, finite fractions in [0,1]). Extend P1 ready/applied state with `argTargets`,
+`runtime: { settings, actions, appliedSettings }` (req-5bc00b), `focus: { editable }`,
+`keyboard: { layout, height, overlap, viewport: { width, height } }` (CSS px); scroll command ACK includes actual
+`scroll: { surface, x, y }`. Keep existing args/Fixture/Script/clock fields. Observational reports are
+`runtimeState { state }`, `focus { editable }`, `outsidePress {}` and `scroll { surface, x, y, cause, requestId? }`,
+each with matching document/generation and positive monotone per-generation seq. Scroll cause is user or applied; requestId is
+required only for applied. Reject invalid descriptor/value combinations or unknown fields on both endpoints. No input text,
+selectors, DOM handles or executable bindings on the wire. Serialize commands, acknowledge actual normalized state after
+bounded completion/idle; reports never echo or satisfy a pending request instead of its correlated ACK (req-5bc00b/c, req-cp1007/2007).
+
+For same-graph interactive reuse only, `mountFrame { assignment }` with the last announced generation and request id is a special
+admitted command after its successful frame-dispose ACK and no closing/replacement work. Validate the new assignment against the
+same document graph and boot environment, announce a fresh generation before loaders; applied ACK refers to the successor ready.
+Any different graph/revision or unresettable environment requires document close then a new document (req-cp1005/2006).
+
+After compatible v2 handshake, allocate a Frame generation from a separate monotonic per-document counter on every mount, including
+same-document remounts; announce before loaders, never reuse. Ready requires lifecycle completion and observed idle. Ordinary commands require matching ready generation
+and at most one in-flight command; reject stale/not-ready/busy requests with typed results, without queueing across generations.
+Validate replacement inputs first, then atomically retire admission to the old generation, cancel/await its work and unmount before
+starting the successor. Only the correlated transition can acknowledge applied inputs with the successor's ready generation; other
+late replies/events cannot publish; failed successor has no applied ACK. For a fresh document, retire admission and return
+remount-required with requested inputs (not applied); admit only dispose, no successor in the old document. The Host awaits document
+close, mounts the registered fresh document, and reports applied inputs only on its matching ready (one correlated transition).
+
+`dispose(scope: "frame" | "document")` is admitted even during loading, command execution or replacement. Frame scope targets the
+last announced generation (stale once a successor is announced); document scope targets exact document identity independent of
+generation. Dispose supersedes in-flight work/cancels pending successor mounts and awaits teardown (req-cp1005). Frame ACK covers only
+that generation's story/Frame cleanup; document ACK also covers beforeAll's async release and document cleanup. Only document ACK
+permits clean navigation/removal. Repeated disposal of the same scope/identity joins/returns its result, never disposes a successor.
+Keep the port until document ACK is sent; deadline/failure means failed slot, not successful cleanup or safe reuse.
+- Verified-by: `test:tests/host-logic.test.ts::posts init to the exact publication origin and queues args until ready`
+- Verified-by: `test:tests/host-logic.test.ts::a reload creates a new channel, closes the old port, and ignores it`
+- Verified-by: `check:verify`
+
+### MODIFIED req-5bc003 @ sha256:990864a8640c: Publication identity and routing
+
+The addon supplies the manifest and document build identity for legacy publications. The Host uses that build's device geometry.
+New-format Frame geometry comes from the shared Construct device catalogue, also used by the renderer and tests, not a separately
+maintained Host table. The service reads bounded Storybook metadata and captures previews through headless Chrome, not as a relay for
+interactive frames.
+
+The reserved Host is `construct.columbus.stormbird.xyz`, with HTTPS origin `https://construct.columbus.stormbird.xyz`. By default, the
+two former origins, `https://storybook-canvas.columbus.stormbird.xyz` and `https://storybook-review.columbus.stormbird.xyz`, are
+legacyOrigins that redirect to the reserved Host, preserving the request path and query. The legacy external routing contract permits framing
+only the static preview's iframe.html by this Host. The P2 dev route is separately bound to an active registered owner process
+and fixed renderer/index/layout endpoints; permit framing the renderer document only by this Host, with exact registered origin
+and path admission, and only the required Host-to-dev layout connection (req-cp2002/3). Keep legacy publication routing intact.
+Never use a suffix wildcard as authority to admit a dev server; constrain new-format routes to the verified active registry,
+including CSP/connect policy and revocation. Routing activation and external gateway changes require explicit owner approval.
+- Verified-by: `check:verify`
+
+### MODIFIED req-5bc004 @ sha256:041aadf8beca: Thin desktop shell
+
+The macOS shell is Construct, with Tauri identifier
+`xyz.stormbird.construct`. It hosts the remote Host on its fixed origin
+`https://construct.columbus.stormbird.xyz`, opens other destinations
+externally, maps supported `construct://` deep links to the Host, and grants
+no remote IPC. Continue accepting `storybook-canvas://` deep links through
+the same mapping and parameter allowlist. Keep native menus from taking
+app shortcuts unnecessarily. Build and sign only on the Mac.
+
+For new-format open links, extend the same bounded allowlist with the opaque `canvas` id and optional `frame` id and existing
+device/orientation/shell fields. Both schemes map only to the fixed Host; no dev origin, filesystem path, arbitrary redirect, action,
+or credential in a deep link. Preserve legacy query mappings and external navigation policy; no new desktop renderer or IPC.
+- Verified-by: `check:verify`
+
+### MODIFIED req-5bc005 @ sha256:acd3fcb97d7a: Reproducible delivery
+
+Use the pinned Nix shell and locked dependencies. The Linux package ships Host assets, compiled CLI/service, schema, skills and
+Construct knowledge. Verify the local gate before committing; Hawk deployment builds run on Hawk, never OVH. Native desktop acceptance
+is separate from the Linux gate.
+
+- The package.json name and Nix pname are `construct`. Flake outputs `packages.x86_64-linux.construct` and
+  `packages.x86_64-linux.default` designate the same package. Install Host assets, schema, skills and knowledge under `share/construct`;
+  ship `skills/construct/SKILL.md`, name `construct`, `skills/construct-author/SKILL.md`, name `construct-author`,
+  and `skills/construct-design/SKILL.md`, name `construct-design`.
+- The canonical binary is `construct`. Also ship a `storybook-canvas` compatibility wrapper (retained in P2) that prints one deprecation
+  line to stderr and execs Construct with the original arguments.
+- Keep `nixosModules.default`. The NixOS module uses `services.construct` with the same option set, with a renamed-option module from
+  `services.storybook-canvas` to `services.construct`. The systemd unit is `construct.service`; StateDirectory and RuntimeDirectory are
+  both `construct`.
+- Before service start, copy prior state from `/var/lib/storybook-canvas` into an empty `/var/lib/construct` as in the previous
+  migration. Preserve migration from `/var/lib/storybook-review` when there is no Canvas state to copy. Never overwrite nonempty
+  destination state; retain the old directories for rollback.
+- Verify the locked format packages, builds, lint/import graph, native and portable conformance, deterministic browser references and
+  knowledge gate in `just verify`; retain `verify-format` and add `verify-canvas` for local source/registry/dev/Host/Variant conformance.
+  Ship the locked P2 dev/renderer/index/CLI assets and check installed layout; keep Nix package builds reproducible/offline.
+- `construct-design` teaches brief -> parallel private drafts -> check/dev Canvas -> feedback/selection in chat -> explicit promote
+  plan/apply -> recheck, alongside `construct-author` and official Storybook skills. Gate its links and executable examples. No
+  automatic winner, external route activation, adoption, product Snapshot or recording workflow.
+- Verified-by: `check:verify`
+
+### MODIFIED req-5bc006 @ sha256:a0d6e10e2a54: Agent-owned review definition
+
+A JSONC file at an agent-chosen path defines a review with stable id, title,
+bare HTTPS Storybook origin, and optional description and boards. Boards
+select CSF files or titles, variants select stories in author order; omitted
+boards include all boards, drafts first. Validate syntax and shape with
+repairable line/column or JSON-path diagnostics and resolve references
+against the Storybook index. The published schema and CLI example must agree.
+The schema id is `construct/review.schema.json`, with the installed schema
+under `share/construct`. Existing review files need no content migration.
+
+Alongside legacy JSONC reviews, a Canvas is a real `*.canvas.ts` document and optional sibling `*.canvas.layout.json`, identified
+by its canonical worktree-relative path. Sections/Frames and literal Variant/Flow membership are semantic code (req-cp1006);
+layout positions are separate committed data. Use the safe consuming CLI resolver and bounded AST/index diagnostics
+(req-cp2001/3), not execution of source or a second mutable review manifest. Legacy schema/example and review id rules are unchanged.
+
+- Verified-by: `test:tests/reviewConfig.test.ts::resolves titles, files, variant order, and notes; drafts first when omitted`
+- Verified-by: `test:tests/reviewConfig.test.ts::gives AI-repairable errors: paths, unknown keys with suggestions, and hints`
+- Verified-by: `test:tests/example.test.ts::the JSON schema parses and lists the same top-level keys`
+- Verified-by: `check:verify`
+
+### MODIFIED req-5bc007 @ sha256:57ae05052b84: Durable registry and last good view
+
+Register the absolute file path in the service's SQLite registry. Reject
+another active file claiming the same id or an id change in a registered
+file. Re-read review files and Storybook metadata; report ok, invalid,
+missing or unreachable without discarding the last good resolution.
+Unregister hides the review. Comments, pins and verdicts are not stored.
+
+Keep Canvas/dev sources in the service-owned registry alongside, not replacing, reviews. Give each canonical owner/worktree and
+Canvas path a stable opaque id, each dev run a fresh incarnation, and index/semantic/member source/graph/layout states distinct
+verified revisions (req-cp2001).
+Register/renew/unregister only the attested owner session (req-cp2002); forbid active collisions or stale incarnation updates.
+Source events carry identities/revisions so clients discard retired results. Retain bounded last-good index/layout/preview when a
+source is invalid, missing, offline or unreachable, with explicit status; without a current reachable registered dev it is read-only.
+Restart never treats a saved origin as a live lease; re-registration is required. No worktree database or design verdict storage.
+
+- Verified-by: `test:tests/service.test.ts::rejects a second file claiming a registered id`
+- Verified-by: `test:tests/service.test.ts::an unreachable Storybook is reported; a new build reloads`
+- Verified-by: `check:verify`
+
+### MODIFIED req-5bc008 @ sha256:3dbfc6df2788: Separate reviewer and agent surfaces
+
+The reviewer uses the same-origin HTTP API and event stream; enforce origin,
+fetch metadata and CSRF checks. Agent registration, unregistration and
+navigation use the Unix socket with kernel-attested peer uid admission,
+not a client-supplied identity. The `construct` CLI exposes check,
+register, list, show, open and unregister; open returns a shareable HTTPS
+URL and a `construct://` deep link and can navigate already-open Hosts.
+Keep validation failures machine-readable.
+
+The default agent socket is `/run/construct/agent.sock`.
+`CONSTRUCT_SOCKET` overrides this path, with `STORYBOOK_CANVAS_SOCKET`
+honored as a fallback.
+
+P2 adds closed dev-register/dev-renew/dev-unregister agent-socket operations with peer-uid/session authorization (req-cp2002).
+`construct dev` runs as the owning user; `construct check <canvas.ts>` uses safe path/AST resolution and per-Variant checks.
+Use explicit `construct list --canvas`, `show --canvas <id-or-path>` and `open --canvas <id-or-path>` source selectors;
+resolve paths locally and send only registered ids. Legacy invocations/output remain unchanged; dev unregisters only its
+current owner session. New links carry opaque Canvas/Frame ids, never arbitrary origin/path (req-5bc004).
+`construct layout <canvas.ts> --edit --json` submits a bounded revisioned JSON edit from stdin to that serving dev's owner-only
+local control endpoint; Host drag edits go directly to its authorized HTTP endpoint.
+`construct promote <variant>` plans and explicitly applies chosen source replacement (req-cp2005). Machine-readable JSON diagnostics,
+0 success / 1 operational error / 2 invalid input or usage, including missing/offline/conflict; preserve legacy commands and exit codes.
+The service is neither writer nor relay for layout, interactive commands or promotion; no live dev means no layout mutation.
+
+- Verified-by: `test:tests/service.test.ts::refuses cross-origin, cross-site, and token-less requests`
+- Verified-by: `test:tests/service.test.ts::rejects peers outside the uid allowlist`
+- Verified-by: `test:tests/service.test.ts::CLI: check, register, list, show, open (navigates), unregister`
+- Verified-by: `check:verify`
+
+### MODIFIED req-5bc009 @ sha256:1836ef6d7003: Device and build consistency
+
+Use per-variant explicit device choices, then story declarations, then
+board defaults. Snapshot capture and canvas layout use the same device
+selection. Cache snapshots by build, story, device and appearance, and report
+source changes (including index changes without a new build id) so the Host
+can refresh in place.
+
+New-format named Frames use their declared catalogue device unless explicitly changed by the reviewer; comparison members use
+one group device (req-cp2007), with shared orientation/shell/theme controls. The actual renderer, Host geometry and bounded
+preview capture use one normalized assignment. Member source/graph revision plus story/export, Variant, args, Fixture/presets,
+device/orientation/shell/DPR/appearance and play mode identify previews and live assignments (req-cp2006). Never reuse an image or
+live document as current for a different identity; a prior image may remain labelled stale until the matching successor is ready.
+Invalidate affected caches on source/draft/index change without losing navigation or unrelated last-good views. These are internal
+preview thumbnails only, not P3 Snapshot artifacts or verification verdicts.
+
+- Verified-by: `test:tests/canvas.test.ts::canvas cells follow each variant`
+- Verified-by: `test:tests/service.test.ts::pollStorybooks detects /index.json changes even when buildId stays constant`
+- Verified-by: `check:verify`
+
+### MODIFIED req-5bc00b @ sha256:2ab5af0a85f4: Story-owned static declaration
+
+Legacy business controls travel in `parameters.review.bar`, a static JSON array (atomic parameter replacement); false disables it and
+absence selects compatibility controls. New-format CSF 4 uses the same schema in typed literal `parameters.construct.bar` (req-cp1001);
+false explicitly disables, omitted inherits or remains absent. The first element is the single Bar root; types are Select, Segmented, Toggle, Stepper,
+Action, ActionMenu and Divider.
+
+The shared schema is authoritative: strict type-specific fields, unique element ids, one mount per node, no cycles, at most 64 elements,
+depth 3 and 16 KiB per story. ActionMenu contains only Actions; bindings reference one args/settings key, actions reference runtime
+actions. No serialized Layer/atom or arbitrary expressions/event handlers/json-render actions. Legacy service/Host validate, only a
+reconstructed spec reaches json-render. New-format declarations are validated/indexed by the static parser; the v2 ready/report
+state exposes actual allowed arg targets, Fixture/latency/data/failure alternatives, Script and runtime setting/action targets.
+
+Add optional typed `controls` bindings to the existing Fixture/Scene helper's per-level non-serialized loader closure, not
+a new serialized annotation or arbitrary top-level field. Each named setting binds a typed read/write of the current Frame Model
+or standalone atom; actions bind typed tracked Frame operations. No additional runtime/Layer binding, arbitrary selector, global
+store or Live fallback. Preview/meta/story/extend later declarations replace the same whole binding in its namespace.
+Setting schema is closed (key, label, select with scalar options, boolean, finite number with optional min/max/positive step,
+or bounded text, optional grouping); action schema is key/label and optional group/enabled. Keys use Bar identifiers, unique per
+namespace; at most 64 settings, 64 actions, 64 options/setting, label <= 256 chars, with protocol bounds. Use closed setting
+descriptors `{ key, label, type, options?, min?, max?, step?, group? }` with type-specific fields, and action descriptors
+`{ key, label, group?, enabled? }`. Arg targets derive from actual CSF argTypes/args using the data-only arg type/control
+vocabulary (not the v1 envelope); only usable compatible controls enable. Report validated descriptors and applied values;
+typed callbacks/atoms never leave the renderer. Missing/invalid targets are disabled or diagnosed, never fabricated by metadata.
+
+Source: `shared/storyBar.ts`.
+- Verified-by: `test:tests/story-bar.test.ts::accepts an array, absent and disabled`
+- Verified-by: `test:tests/story-bar.test.ts::creates the complete flat json-render spec`
+- Verified-by: `check:verify`
+
+### MODIFIED req-5bc00c @ sha256:5a6a2e049db6: Generation-scoped applied state
+
+Legacy inline/overflow controls share one controlled store per generation. Bridge reports update applied state without echo. Only user
+writes produce patches, revalidated against live targets and option/range constraints. Require matching origin/build/story/generation
+and runtime/story reports before enabling a control; missing targets stay disabled. Serialize settings updates until acknowledged;
+discard pending changes and confirmations on generation change. Actions are not replayable.
+
+For v2 the real Host uses one controlled store shared by inline/overflow, scoped to registered session/source/graph,
+story, document and ready Frame generation (req-5bc002). Join matching static Bar and actual arg/runtime/Fixture/Script reports;
+revalidate live targets, types, options/ranges/step and enabled state at dispatch on both endpoints. Only explicit writes send
+commands. Keep one active command and bounded current-generation pending writes, coalescing only value edits, never actions;
+serialize through ACKs. Reports and confirmed applied values never echo. Reject wrong origin/identity, stale sequence/receipt,
+unknown/disabled target, invalid value or busy generation.
+Do not label requested values applied until correlated success; on failure report actual state/error, not a fabricated rollback.
+
+Settings writes use the typed binding in the ready Frame and await bounded work/idle; actions execute once, with request receipt
+deduplication, never replayed on retry or replacement. Retain P1 remount/reset for args/Fixture changes (req-cp1002/1005):
+only declared inputs carry, not transient setting writes, pending confirmations, action or Script progress. New ready reports reset
+the store. Fixture switcher addresses the reported slot and named choice/preset; no implicit overlapping Layers or fallback.
+Keep complete legacy behavior.
+
+Source: `host/src/storyBarModel.ts`.
+- Verified-by: `test:tests/story-bar.test.ts::reports do not echo, typed writes queue, and a new generation drops pending writes`
+- Verified-by: `test:tests/story-bar.test.ts::stepper validates the live range and clamps to a valid step`
+- Verified-by: `check:verify`
+
+### MODIFIED req-5bc00d @ sha256:c67d27a455a2: Build-specific extraction
+
+For legacy publications, extract declarations separately from snapshot scheduling, with bounded headless evaluation. Verify document
+build identity, limit payloads in the page to 16 KiB/story and 512 KiB/build and cache validated results by build. Transient errors or
+mismatched builds retry, rather than poisoning the cache. The Host fetches the immutable build/story-specific bar; registry updates
+notify interested Hosts. The CLI check distinguishes unavailable extraction from validity; bar-catalog prints authoring rules.
+
+For new-format CSF 4, read supplied source ASTs: literal `definePreview({...})`, `preview.meta({...})`, `meta.story({...})` and
+`Story.extend({...})` inputs, direct Bar annotations or recognized Fixture/Scene helper spreads per req-cp1001. Read literal
+name/Bar fields without evaluating Layer/atom expressions; resolve helper identity syntactically from its named import. Reject
+computed/dynamic metadata and ambiguous/overwriting parameter spreads with locations. Apply preview/meta/story/extend precedence,
+atomic Bar replacement, schema/bounds and absence/false distinctions. Name/Bar projection must equal both native and portable
+effective annotations; no adopter execution/headless evaluation. Legacy extraction/cache and routing are unchanged.
+
+P2 uses that same non-executing parser on explicitly supplied, bounded preview/story texts for each validated dev source
+revision (req-cp2001/2). The CLI resolves permitted paths only at the consumer boundary, not in the semantic AST reader.
+The service validates the registered index/Bar projection before publishing it, associates it with the exact session/source and
+affected graph revision, distinguishes invalid/missing/unavailable and last-good stale data, and rejects mismatched or late
+results. The Host enables no control on stale metadata; no separate headless evaluation of new-format annotations.
+
+Source: `service/bars.ts`, `cli/main.ts` (legacy).
+- Verified-by: `test:tests/story-bar.test.ts::failed extraction is not cached and retries after backoff without crossing builds`
+- Verified-by: `test:tests/story-bar.test.ts::preview bounds the per-story and total payload before CDP`
+- Verified-by: `check:verify`
+
+### MODIFIED req-5bc00f @ sha256:e37078740322: Canvas and staged views
+
+Canvas provides a pannable/zoomable overview of variant/device snapshots, with selected live frames on desktop. Focus stages the chosen
+device below the controls; page mode fills desktop tabs in review mode and emulates mobile device geometry. Raw-story links open without
+review mode. Keep navigation and appearance stable through republish; live and snapshot schemes match the Host unless overridden by the
+app.
+
+Phones and tablets support touch navigation, bounded live frame budgets and a compact phone dock. Use real input on touch hosts, rather
+than emulating a keyboard or finger. Keep the reviewed app responsive during pan and zoom. Legacy device emulation uses addon geometry
+and applied keyboard overlap, not competing layout rules. Support orientation, safe areas and browser/PWA/native shell modes. The
+legacy virtual keyboard follows editable focus or the reviewer's explicit mode; draw bridge-applied overlap, with native shell
+geometry resizing the frame. New-format stages use the shared catalogue and live focus/keyboard/applied overlap (req-cp1007).
+
+Open registered Canvas documents in the existing dotted/glass Host, with semantic Sections/Frames, committed positions and
+local Variant status tiles; drag persists only at gesture end via the serving dev, offline is last-good read-only (req-cp2003).
+Every new-format live Frame is an iframe; use the bounded pool, thumbnails, off-gesture admission/swaps and explicit teardown
+(req-cp2006/8). Keep focus/page navigation and selected appearance/device stable across revisions; use explicit comparison and
+Flow controls (req-cp2007), not a new design surface or another feedback tool.
+
+Source: `host/src/Canvas.tsx`, `host/src/DeviceStage.tsx`, `host/src/keyboard.ts`, `host/src/capability.ts`.
+- Verified-by: `check:verify`
+
+### MODIFIED req-5bc00g @ sha256:49c6ee099f42: Unified Story Bar and dock
+
+Show story controls only in bridged focus/page views. Focus uses a separate
+top-centre capsule; desktop/tablet page mode attaches an inline bar to the
+single draggable dock. Both dock rows share persisted position, collapse,
+opacity and shadow. Compact phones and stories with only overflow controls
+use a Story button, not a second surface.
+
+Reserve overflow width first; choose visible non-danger controls by pin
+and priority, then render in declaration order. Collapse below 160 px.
+Overflow presents full labels and confirmation for confirmed actions;
+danger actions stay menu-only. Anchored pickers close on outside press,
+including the iframe; the frame is inert while a picker is open.
+Absent declarations retain up to two compatible runtime settings inline
+and the full legacy editor; false disables the bar.
+
+New-format uses the same bridged focus/page story-owned Bar layout and compatibility behavior, joined to v2 live targets
+(req-5bc00b/c). Absent retains up to two compatible runtime settings and full editor; false disables the story-owned business Bar
+and compatibility editor. Construct-owned Frame controls (Fixture/preset/device, Script/Flow progress and run/step/reset) remain
+available when supported, in the same existing chrome/dock/overflow, not a competing bar. Expose only valid reported fixture slot
+choices and typed Script state; pending/mixed/failed values are explicit, not optimistic applied controls. Preserve overflow
+priority, danger confirmation, inert frame during anchored picker, compact touch dock and legacy false/absence semantics.
+
+- Verified-by: `test:tests/story-bar.test.ts::layout reserves overflow and admits visible pinned controls before priority`
+- Verified-by: `test:tests/story-bar.test.ts::default bar uses two compatible settings and the inline renderer mounts`
+- Verified-by: `check:verify`
+
+### MODIFIED req-cp1006 @ sha256:e7aea3d5710d: Closed Canvas syntax and AST index (req-cx0001)
+
+One `*.canvas.ts` module contains only named value imports (aliases allowed) from the core Canvas DSL and relative `*.stories` modules
+plus one top-level `export default canvas({ title: String, sections: [Section, ...] })`. Section = `section(String, [Entry, ...])`
+or `section(String, [Entry, ...], { flow: [String, String, ...] })`. Entry = `frame(String, StoryRef, { device: DeviceId,
+fixture?: String, theme?: Theme })` or `variants(StoryRef, "./drafts/<brief>/*.variant.tsx")`. Strings (not templates), arrays and objects are literals; StoryRef is a named Story import, DeviceId
+a catalogue key, Theme 'light' or 'dark' (omit to inherit). The glob's brief is a nonempty literal name
+(letters/digits/underscore/hyphen). Bind helper calls to their named core imports, including aliases. No other statements,
+default/namespace/side-effect imports, spreads, computed keys/properties, dynamic expressions/calls, unknown fields, duplicates or
+malformed syntax. Require unique section titles, named frame titles and Variant groups (StoryRef + glob) within each section. The optional literal
+flow array is an ordered list of at least two distinct named Frame titles in that same Section (no Variant entries or unknown
+titles); actual Scene/typed Script eligibility is verified by the renderer (req-cp2007). Existing two-argument sections are valid.
+Return JSON references (original module specifier/export name), sections, options, literal globs, optional flow membership and
+1-based source locations with repairable diagnostics. Use only AST parsing
+of supplied source text; compiled indexer neither resolves nor opens/evaluates adopter story modules. Value DSL type-checks the same
+documents for renderer consumption; only renderer evaluates them. Keep `*.canvas.layout.json` out of the semantic AST; no layout
+writing, path resolution, glob expansion or Variant graph building in this indexer; those belong to the separate authorized
+consumer boundary in req-cp2001/3/4.
+- Verified-by: `check:verify`
+
+### MODIFIED req-cp1007 @ sha256:0500f476ed8f: Shared device catalogue (req-cx0003, req-cx0008)
+
+Port current device geometry and keyboard data to one framework-agnostic catalogue package: validated ids, viewport/orientation,
+safe areas, browser/PWA/native shell dimensions and pure keyboard geometry/overlap calculations. New renderer, Host-facing
+calculation helpers and test fixtures consume the same source, no competing presets. P2 actual new-format focus/keyboard uses the
+v2 commands/reports (req-5bc002). Observe editable focus without transmitting text; follow focus or explicit reviewer layout
+from the catalogue (ios-en, ios-zh, ipad-docked, ipad-floating, hardware, none). Derive requested height/accessory from assigned
+geometry before keyboard resize and bounded override (null or finite CSS px within assigned viewport), apply one viewport/overlap
+rule, then ACK effective layout/height, viewport and measured finite overlap within the current viewport. Host draws the
+bridge-applied overlap, not a predicted duplicate table. Native shell resizes the actual frame once using catalogue base geometry
+(zero additional overlay); browser/PWA use the applied overlap and safe areas. Real touch hosts
+use real keyboard/focus/input/viewport, not synthetic finger or key emulation. Device/orientation/shell/boot environment change
+requires a fresh document with declared inputs retained. Reject invalid layout/device/height and stale reports. Preserve legacy
+manifest geometry and v1 keyboard path; do not edit/replace the external addon in P2.
+- Verified-by: `check:verify`
+
+### MODIFIED req-cp1008 @ sha256:c85836b90b42: Enforced authoring layers (req-cx0002, req-cx0006)
+
+Domain (`*.domain.ts`) contains Schema/pure functions and no UI/upper layer; Service (`*.service.ts`) imports Domain; Model
+(`*.model.ts`) imports Service tags and Domain, never Live or a UI framework. Connector (`*.connector.tsx`) imports Model, View and
+Domain and is the thin atom-to-props bridge. View (`*.view.tsx`) has layer edges to View and Domain types only. It may keep ephemeral
+open/focus/IME state (useState), refs (useRef), ids (useId) and observers, not domain state, data effects, API clients or
+fetch/WebSocket/EventSource/localStorage. Live modules are entry-only, Fixtures story/canvas/test-only; Scenes require scene() and
+Connector-only render. No production import of drafts; exclude drafts from production builds/default typecheck.
+`construct check` checks each Variant separately against its selected Story and scoped module graph, including replacement
+types/exports and private draft DAG (req-cp2004); no cross-Variant imports or default build of draft globs.
+Enforce this DAG/purity using Biome overrides and an import-graph checker covering resolved aliases, reexports, type imports and
+relevant script blocks in .vue/.svelte files. Gate authoring examples and adopter-shaped fixtures, not a rewrite of the existing Host or
+Matrix.
+- Verified-by: `check:verify`
+
+### ADDED req-cp2001: Worktree-scoped Canvas identity and safe resolution (req-cx0001, req-cx0008)
+
+Select one canonical Git worktree root in the owning user's process; resolve explicit CLI paths relative to its cwd, accepting
+absolute paths only inside that root. Normalize source identities to canonical worktree-relative paths (case-sensitive, no
+URL or shell interpretation). Validate every Canvas, sibling layout, Story source, literal glob, descriptor and override
+destination at its consuming boundary: component-wise containment, existing regular source files, permitted suffixes, no
+dependency/generated/.git paths or cross-worktree/symlink escapes. Do not follow directory symlinks in discovery or write paths.
+Use race-safe directory-relative handles or equivalent containment checks at actual open/rename; fail closed when unavailable.
+A missing layout destination must have a valid contained parent; writes are limited to the derived sidecar or explicit promotion
+plan. No arbitrary path from a Host message, unvalidated module alias, subprocess shell interpolation or service file-write API.
+
+Discover sorted `*.canvas.ts` paths in the worktree, excluding dependency/build/cache/.git/drafts trees. Resolve a relative
+Story ref to its explicit permitted source suffix (or exactly one matching .stories.ts/.tsx file for an extensionless ref);
+reject ambiguity. Literal Variant glob is relative to the Canvas directory, enumerates only direct matching descriptors.
+Bound input and output:
+at most 128 Canvases/worktree, 512 semantic entries/Canvas, 128 Variant descriptors/group, 1 MiB/file and 5 MiB per index/source
+response, 64 KiB mutation request. Reject over-limit input with typed repairable diagnostics; no silent truncation as valid.
+The P1 parser still takes only supplied text and emits original refs/locations, never resolves/imports Story modules.
+The CLI/dev resolves permitted references and reads explicitly identified text for static annotation/descriptor checks; only the
+renderer evaluates the verified story graph. Service parses bounded supplied text, not arbitrary filesystem paths or imports.
+
+Registry identity separates stable opaque Canvas id (owner uid + canonical worktree + relative Canvas path) from fresh dev
+incarnation, monotone index revision of the registered manifest, Canvas semantic revision of the indexed document/member keys,
+per-member sourceRevision (its declared Story/ref/inputs/metadata digest), scoped graph revision and layout byte revision.
+Section/Frame/member ids derive from stable semantic tuples (req-cp2003), not array index, title slug collision, port or absolute
+path in a URL. Reorder alone keeps identity, rename creates a new semantic key; unrelated index/layout changes keep unaffected
+member source/graph identity and do not expire their previews or live documents. Reject ambiguity rather than first-match selection.
+- Verified-by: `check:verify`
+
+### ADDED req-cp2002: Owner-run dev process and registered route lifecycle (req-cx0008)
+
+`construct dev` starts one pinned Vite server with the serve-only Construct renderer plugin in the selected worktree as its
+owning user. Listen on loopback, use actual P1 CSF/React adapter and local graph, no automatic dependency installation/build
+or second runtime. Host and hardened service never spawn it, evaluate adopter modules, relax home write protection, memory/task
+bounds, or become a proxy for commands. Service owns its registry, bounded indexes/previews and Host assets.
+
+Use distinct closed `dev-register`, `dev-renew` and `dev-unregister` operations on the existing agent socket. Bind owner to
+kernel peer uid (allowlist and canonical worktree ownership), not request identity. Registration supplies worktree, fresh
+incarnation, loopback endpoint, exact routed HTTPS origin and verifiable route receipt. Independently verify the configured
+read-only route registry maps that origin to this owner-run endpoint and the fixed renderer identity endpoint proves this
+incarnation; an unverified/unreachable/mismatched route is not live. No registration by arbitrary origin string or suffix.
+At most one active incarnation per owner/worktree and one per route origin; re-register same identity idempotently, reject
+conflicting active claims. Return an opaque session lease bound to uid/incarnation; renew every 5 seconds with 20-second
+server-monotonic expiry (inject clock in tests). Only the current owner/lease renews or unregisters; stale session/revision
+updates cannot revive or replace a source. On service restart saved sessions are offline until verified registration. Losing
+route/lease revokes live admission and layout capability; keep bounded last-good readonly data.
+
+The user process requests its per-server `hawk route` through a narrow adapter to the approved external contract. Probe only
+the fixed identity/index endpoints of a route verified against the trusted registry before registering it as live. Ready means
+bind + verified route + accepted initial bounded index response; individual invalid/missing Canvas records are local statuses,
+not denial of valid sibling Canvases. Handle failure/stop by retiring the session, ceasing new work and releasing
+only its own route/control resources. A crash expires the lease; no service process killing, arbitrary route deletion or
+automatic resurrection. Route removal/activation policy belongs to Columbus; if its authorized contract cannot prove the
+mapping or revocation, require a separate approved integration change, not weaker checks.
+
+Expose fixed versioned dev endpoints: GET `/__construct/v2/identity`, GET `/__construct/v2/index` (bounded source/index/layout
+snapshot), GET `/__construct/v2/frame/<graph-id>` (registered graph only, closed validated boot environment and opaque assignment
+identity, not a filesystem path) and POST `/__construct/v2/layout`. The renderer entry is internal Host/preview delivery, not
+a product capture URL/API. Except the verified registration probe above, the service fetches only the current registered origin
+and allowed read endpoints with bounded deadlines/bytes, no redirects or arbitrary source URLs. It parses supplied Canvas and
+explicitly identified preview/story/descriptor text using non-executing AST
+readers, validates projection/revision and publishes closed status/metadata; it does not serve adopter source to the Host API.
+Publish the separate semantic/member/graph/layout revisions; invalid Variant source is a local member status, not a failed entire Canvas. Legacy
+review registry/API/route remain unchanged. Source and geometry changes notify the Host via its existing event stream.
+
+Reviewer API remains exact same-origin/CSRF/fetch-metadata checked; layout is a direct narrow Host-to-dev request with exact
+Host origin/CORS, method/body schema and short-lived unforgeable capability bound to current session and Canvas (obtained via
+the authenticated reviewer API, revocable/expiring no later than lease). No credentials in URLs, logs or last-good DB data.
+CLI layout uses the owner-only local dev control channel and same writer, not a service filesystem operation. Frame routes
+allow only the renderer document to be framed by the fixed Host, never top-level Host navigation to adopter origin.
+No wildcard admission or unregistered redirect; refresh the Host's dev-origin connect/frame policy safely on registry change.
+Keep legacy routing/CSP policy and explicit source admission checks. Test local route double in `just verify`; actual
+authorized route/socket lifecycle and cross-project activation require a separate owner-gated receipt (T12).
+- Verified-by: `check:verify`
+- Verified-by: manual:owner-authorized real dev route and agent socket acceptance receipt (T12)
+
+### ADDED req-cp2003: Committed layout sidecar and single writer (req-cx0001, req-cx0008)
+
+For `name.canvas.ts` derive `name.canvas.layout.json` only as its sibling. Closed JSON schema:
+`{ "version": 1, "positions": [{ "key": LayoutKey, "x": Number, "y": Number }] }`. LayoutKey is a tuple
+`["section", sectionTitle]`, `["frame", sectionTitle, frameTitle]`, or
+`["comparison", sectionTitle, storyModule, storyExport, literalGlob, member]` (canonical worktree-relative Story module,
+literal Canvas-relative glob; member is reserved "base" or canonical relative Variant descriptor path).
+Unique keys, at most 4096 entries within 1 MiB, finite coordinates in logical Canvas px
+(abs <= 1000000). Section coordinates relative to Canvas; member/frame coordinates relative to their Section. Device dimensions,
+pan/zoom, selection and applied runtime state do not live in layout. Missing positions use deterministic semantic-order defaults;
+unmatched prior positions are ignored but retained, not rewritten on read/reorder/temporary errors. Invalid JSON/schema is a
+repairable diagnostic and last-good read-only, not silently reset.
+
+Use one serving dev writer for Host and CLI: `{ canvasId, semanticRevision, layoutRevision, edits }` with bounded closed
+set-position/remove-key edits, exact stable keys; removal is explicit (can clean existing stale entries), no arbitrary file path.
+Host transforms drag pointer to logical positions in memory, submits once on drag end, no writes for pan/zoom or each move.
+`construct layout <canvas.ts> --json` reads current positions/revision; `--edit --json` reads the bounded edit from stdin and
+submits it to the same dev (owner-local). Offline read/check may inspect the sidecar; no offline edit.
+No running dev, stale identity/revision or invalid sidecar means no writes. Use per-Canvas serialized compare-and-swap on
+current semantic revision and exact layout bytes hash (missing sentinel); return conflict/current state for refresh, not last-write-wins.
+Canonically sort by serialized key, indent two spaces and final newline, retain untouched entries, no rewrite for identical bytes.
+Use validated contained parent/regular file, same-directory temp + flush/atomic rename and cleanup; failure leaves prior bytes.
+Report actual persisted revision after success. No service writes, no auto-commit; sidecars are ordinary committed worktree files.
+- Verified-by: `check:verify`
+
+### ADDED req-cp2004: Literal Variant discovery and isolated graph identity (req-cx0004, req-cx0008)
+
+Each agent owns a descriptor `drafts/<brief>/<id>.variant.tsx` relative to the Canvas and private companion tree
+`drafts/<brief>/<id>/` (literal ids use the brief slug grammar). No shared draft module or production import of drafts.
+P2 proposed descriptor is a closed typed value, not a Story format: named import `defineVariant` from the core Variant module,
+named base Story import from relative `*.stories`, one `export default defineVariant(StoryRef, { ... })`. Optional fields:
+literal bounded JSON `args` object (native Story args type), `fixture` string or literal `selection` of P1 slot/Fixture/preset
+choices (mutually exclusive), and `modules` array of literal `{ from: String, to: String }` mappings (default empty).
+At least one nonempty change,
+no unknown fields, spreads, dynamic paths or extra statements. Each descriptor's StoryRef must resolve to its group base
+module/export. Validate AST references and paths without executing, validate actual arg types and selected named Fixture graph at
+render/check; no raw Layer serialization or appended acquisitions. A descriptor is metadata; replacement source files are separate.
+
+Mappings identify canonical existing local source modules outside drafts and regular compatible TS/TSX files inside that
+Variant's own companion tree; no duplicate originals/targets, chains, cycles, dependency/other-Variant/escaping paths.
+The renderer applies only that map within the scoped graph, preserving real ancestors/Connectors unless expressly replaced.
+Generate a dev-only lazy module containing literal `import.meta.glob("./drafts/<brief>/*.variant.tsx")` calls from indexed
+Canvas globs, relative to the indexed Canvas. Discover sorted literal descriptor keys without eager evaluation and reconcile
+with the safe index; never pass a runtime string to Vite glob. Watch additions/removal/rename and regenerate affected modules.
+
+Use explicit graph identity in Vite resolved module and transform/cache keys: current dev incarnation + base/group/Variant identity
++ canonical override digest and graph revision. Propagate scope through reachable local imports (aliases, reexports, supported
+literal lazy imports and local style/asset dependencies); preserve shared package identity inside each iframe, no process-wide
+resolve.alias or scope by iframe alone. If a local edge/isolation cannot be verified, fail that Variant with a location.
+Watch descriptor/replacement and shared source/dependency edges; invalidate affected scoped graphs and revisions (including
+glob keys), not unrelated siblings/base. Shared-source change affects its actual consumers. Reload/reset the affected document
+with awaited teardown, not unsupported in-place HMR of the old Frame. Ignore retired revisions and late builds.
+Missing, invalid, building or failed variants are local status tiles with last-good preview if available; other frames keep working.
+
+`construct check` uses a separate scoped typecheck/import-graph/lint for each Variant and native args/Story/override export
+compatibility, with repairs per file; base/default production build/typecheck excludes all drafts and generated dev globs.
+Test actual multi-module nested replacement, base and two variants concurrently, and edit/add/remove/shared-edge invalidation,
+not only the static S1 example.
+- Verified-by: `check:verify`
+
+### ADDED req-cp2005: Explicit, validated Variant promotion (req-cx0004, req-cx0007)
+
+`construct promote <variant>` resolves one current worktree/Canvas/group/descriptor id (explicit Canvas qualifier if ambiguous).
+The default JSON plan is non-mutating: chosen maps, checked graph revision, byte hashes/modes of inputs and destinations,
+and exact deletion set for that brief's discovered descriptors/private trees. Selection stays in chat; an agent invokes
+`--apply --plan-digest <digest>` only after explicit selection/authorization, no Host winner/approval store.
+Unknown files in the deletion scope, non-owned path, stale map/revision, changed original or conflicting worktree edit abort.
+Preserve unrelated dirty files, other briefs, layouts and Git state; no implicit reset, commit, push or deployment.
+
+Proposed input-promotion guard (Q2): args/Fixture metadata choices are not production source by themselves. Require explicit
+checked source replacement(s) materializing the winning inputs, including Story/Fixture source when needed; if a winner is
+input-only or the winning input changes are not materialized, return InputPromotionRequired with intended values/repair plan
+and delete nothing. No automatic arbitrary CSF source rewrite and no silent loss of the chosen state.
+
+Preflight the resulting production graph in an isolated candidate overlay as the user: relocate mapped replacement bytes to
+original paths, resolve imports in their destination context, reject unmapped private helper dependencies/remaining draft
+imports, run type/authoring checks and verify chosen input materialization. Do not promote on invalid candidate. Serialize
+apply per worktree/brief, revalidate paths/digests before writes; journal touched bytes/modes, use atomic per-file replacement
+and rollback/recovery on partial failure/interruption. Affected dev graph publication observes the transaction boundary;
+no successful revision until completed or rollback/recovery settled. Delete only the reviewed
+descriptor/companion set including the selected draft after successful materialization; never remove unrelated content.
+Return actual result/diagnostics; trigger affected dev graph/index refresh and render the promoted base with no draft dependency.
+- Verified-by: `check:verify`
+
+### ADDED req-cp2006: Real Host pool, lifecycle admission and preview identity (req-cx0004, req-cx0008)
+
+Use real Host Canvas/DeviceStage/focus/page with bounded iframe-element pool. Each slot has independent desired assignment
+and current registration/session + source/graph revision + document id + Frame generation + request identity; states include
+reserved, mounting, ready, retiring and failed. No adopter code in Host, no shared-document Frames. Cap counts live, mounting,
+reserved and retiring slots (no hidden overflow); prioritize focus/selected frames and visible candidates deterministically.
+Prewarm only bounded slots/assets; retain last-good thumbs/placeholders until matching ready. During active pan/pinch/scroll
+gesture coalesce desired changes and defer expensive mount/navigation/swap/HMR/layout work until settle; urgent revoked source
+teardown is not permission to admit another frame. Start with one expensive admission at a time, stagger and adapt only within
+measured envelope (req-cp2008). Bounded pending queue drains after settle without starving focus.
+
+Actual Host owns exact-origin/source v2 channel and applies req-5bc002 / req-cp1005. On retirement invalidate admission
+immediately, cancel/await command work, keep port until appropriate ACK. Same-graph interactive document reuse only after
+successful Frame teardown and verified reset with new generation; different graph/revision/boot environment, capture or unsafe
+globals require awaited document close then new document. Failed/nonsettling cleanup marks slot failed before discarding it,
+never reuses its document or claims finalizers succeeded. No readiness/applied state from stale port/revision/request; reset
+pending controls on replacement. Retain P1 explicit remount for input updates, no in-place assumption.
+Source removal/lease loss/index errors/HMR invalidate only affected assignments; an index-only reorder or unrelated member/layout
+change does not reload a matching document or disable its valid controls. Existing bounded backoff and four automatic
+reloads per frame per minute (req-5bc00h) apply; local status/details/manual retry, do not obscure stage centre or crash siblings.
+
+The service's bounded headless preview facility may request the same registered renderer's internal capture assignment with
+P1 deterministic environment, ready/idle, thumbnail, awaited document cleanup; never execute/import adopter code in service
+or relay live interaction. Only fixed verified source/assignment, bounded jobs/bytes/deadline, no arbitrary navigation, late
+result cannot populate a current cache. Thumbnail identity includes session/source/graph revision, Story/export/Variant,
+normalized declared args/Fixture/preset/play mode and device/orientation/shell/appearance/DPR (req-5bc009). No capture of
+arbitrary transient live state or one-shot replay. Prior preview may remain explicitly stale; missing gets placeholder.
+Use these images for admission/offline read-only Canvas; no baseline update, Snapshot verdict/CLI/diff or external capture API.
+- Verified-by: `check:verify`
+
+### ADDED req-cp2007: Synchronized Variant comparison and Script/Flow playback (req-cx0004, req-cx0005)
+
+A Variant group shows real base Story and discovered alternatives side by side (stable member ids), retaining per-Variant args
+and isolated runtime/graph. One common device (persisted valid group choice, otherwise catalogue desktop default), orientation,
+shell, appearance and Fixture/preset selection; named frame declarations remain authoritative until explicitly overridden.
+Synchronize only compatible reported slot/name/alternative choices across members. Show empty/huge and latency/failure names
+from the actual P1 catalogue/Schema-tagged failure map; one active alternative per slot, replace before acquisition, never synthesize
+or append Layers. Group command validates current targets, fans out correlated ready-generation requests, retains declared desired
+inputs for nonlive members; each applied only on its own ready/ACK. Missing/incompatible/busy/failed member is explicit
+mixed/pending/local error, not silent fallback or a globally successful partial apply. Device/boot changes follow fresh-doc rules.
+No action/Script cursor or transient Model state synchronization.
+
+Sync scroll over v2 on common logical surface keys: document scrolling element by default, optional renderer-owned named
+scroll surface registered to an actual element (no remote selector). Report normalized x/y fractions in [0,1] on user scroll,
+apply/clamp on sibling ready surfaces and ACK actual fraction; no echo loop (correlated applied report + monotonic generation
+sequence), ignore stale/removed/unsupported surface, show unsynced if not common. Restore desired declared selection/scroll
+when re-admitted, never replay one-shots. Keep controls and comparison status in existing Host chrome.
+
+Regular live Frame exposes explicit normal vs Script-controlled mount; normal CSF play once, controlled zero steps at mount.
+Step/run/reset use P1 typed runner, idle waits, correlated command admission and reset remount. Mode switch resets with declared
+inputs; no repeated upstream hooks within a ready controlled generation. Errors/pending/cursor visible; no manual play on
+normal or arbitrary non-Script play. Q1 retains remount/reset on args updates.
+
+Flow (Q3) is a Section's literal ordered list of named Scene Frames (req-cp1006), not a new Story or Script format. Renderer
+validates actual Scenes and nonempty typed Script for each nonterminal member; terminal has typed Script or no play, not
+arbitrary hidden play. Play in one focus/page stage slot; mount first controlled, cursor zero (a terminal without play mounts
+normally and completes on ready). Step executes one typed step; successful
+completion/idle of a member's Script (cursor == total) advances exactly once to the next declared Scene through awaited
+Frame/document teardown and new ready generation. Run completes remaining steps/members in order; terminal completion stops.
+Scene-specific declared inputs/Fixtures seed the new runtime, no implicit transfer of transient state between Scenes.
+Reset cancels/awaits work and returns to first; error/timeout stops on current member with details, no auto advance.
+Source revision/graph change, navigation or dispose cancels transition; drop late receipts, no busy duplicate or replay.
+Show progress/current Scene in existing dock; overview remains a semantic Canvas of Frames, not all Scenes live or a
+recording timeline. No branching DSL, external capture, visual diff or Snapshot verdict in P2.
+- Verified-by: `check:verify`
+
+### ADDED req-cp2008: Target-device admission and operational acceptance (req-cx0008)
+
+P2 closure requires actual real Host receipts, not S1 iframe-pool numbers or desktop emulation. Exercise representative full-screen
+Scenes with async/large Fixtures, real CSF Scripts, multiple scoped Variants, thumbnails/evictions, actual chrome/gesture/input
+and route/socket/sidecar path. Use target desktop and physical tablet/phone, including actual iOS/iPadOS WebKit/WKWebView as
+applicable and the Mac fixed-Host shell when targeted; record device/OS/browser/
+Host build, renderer commit/locks, DPR/orientation, workload, route/session and test method. Build/sign desktop only on Mac.
+Local separate-process harness proves correctness and captures comparable Linux measurements; use explicit owner authorization
+for actual external route and devices, keep them out of automatic local gate.
+
+6/3/2 are provisional maxima (desktop/tablet/phone), never guaranteed. For each tested capacity retain raw cold navigation/
+ready and warm settle durations (distinguish cold vs warmed Vite graph and post-gesture admission), p50/p95/max and deadline/
+failure counts. In at least three independent runs per target exercise sustained pans/pinches with queued HMR/Fixture/device swaps,
+record rAF intervals, p95 and count >50 ms. Current Host bad pan is p95 >34 ms or >=4 intervals >50 ms; retain/adapt two-bad-pan
+step-down and memory/touch/save-data degradation, test its effect. Require no heavy admission/swap start during active gesture,
+valid queue drains after settle, selected stable cap passes pan threshold in repeated runs and app input stays responsive.
+If not, lower cap (including below 2 if required), adjust admission, repeat; do not raise cap beyond evidence.
+
+Record baseline/live/post-disposal heap where available and actual process/device memory with platform-appropriate method,
+at least ten eviction/reassignment cycles; verify bounded live/retiring document count and balanced Frame acquisitions/releases,
+no progressive leaked scopes/queue or unbounded memory growth. Distinguish browser caches and JS heap from process memory; no
+claim of total release merely from GC. Q4: absolute cold/settle and memory ceilings are not specified by the parent; record
+preliminary measured distributions, agree explicit per-target cold/settle p95 limits, real completion deadline, memory ceiling
+and cap with the owner before final independent acceptance runs. Report p95/max/peak against that declared envelope, no valid
+workload deadline failures or progressive leak. Changed envelopes require explicit acceptance and repeat measurements, not a
+post-hoc pass. Missing physical
+or authorized route/write evidence, failed admission or unaccepted envelopes leave P2 acceptance open; do not claim 6/3/2 go or
+close without evidence or a separately approved amendment. Retain raw samples including failures, exact commands, logs/hashes.
+- Verified-by: `check:verify`
+- Verified-by: manual:owner-accepted real Host target-device latency, pan, memory and eviction receipts (T12)
+
+## Verification
+
+Grow `just verify-canvas` inside `just verify` from T1 onward. A local integration gate uses isolated temp worktrees, real
+separate dev/service processes, test socket/route adapter and actual Host/renderer browser endpoints; no live Hawk activation,
+external repository writes or product P3 tests. Keep `verify-format` (strict Biome, locked P1 native/portable and pixel refs)
+and all legacy tests/builds/flake checks passing, including byte-identical v1/addon protocol. These are implementation acceptance
+requirements, not evidence already obtained by drafting.
+
+| Task | Required evidence at P2 closure |
+|---|---|
+| T1 — resolver/AST/layout | Typed and static old Canvas + literal Flow grammar agree with evaluated renderer; unknown/duplicate flow members/fields and dynamic forms reject at locations. Compiled AST sentinel never executed; canonical alias/relative path, worktree collision, missing file, out-of-root/symlink/nonregular/oversize inputs reject with no outside reads/writes. Stable tuple keys over reorder and rename, absent/default/stale positions, invalid sidecar, canonical bytes, CAS conflict/concurrent writers, no-op and injected write failure preserve prior contents. |
+| T2 — registry/socket | Temp SQLite + real agent socket peer uid admission and negative wrong owner/lease/route/identity, two worktrees/canvases with the same title no collision, same-worktree active collision, idempotent registration/renewal, clock-expiry/crash/restart/offline revival only by fresh verified session, revocation and stale revision/event filtering; index-only change preserves unaffected member identity. Bounded source/Bar AST projection without execution, malformed/missing/over-limit source and mismatched route rejected, last-good retained stale. Preserve legacy review/HTTP/CSRF/socket CLI tests. Source-aware open/link/deep-link exact fixed Host allowlist (native test on Mac). |
+| T3 — dev/topology/write path | Real user-owned loopback Vite process renders P1 Scene, registers only after verified route and usable index, no child execution or worktree write by hardened service. Local route adapter permit/refusal/stop/restart/expiry only affects own session and route; two worktrees independent; no authentication in automated gate. Direct exact Host origin/capability layout requests vs owner-only CLI same writer, invalid/stale/unauthenticated requests and offline no-write, drag/write CAS and disk receipt. Verify bounded index/revisions/report path, service-side non-executing parse. |
+| T4 — variants | Typed literal args/Fixture selections and multi-module descriptors; reject ambiguous/missing/dynamic/escaping/cross-Variant maps and incompatible replacement types. Actual lazy generated glob equals discovery; base + two nested multi-module variants concurrently render distinct graphs incl alias/reexport/literal lazy import/style dependency, shared package identity. Add/edit/rename/remove and shared dependency change invalidate affected cache keys and await doc reset; retain unchanged sibling/base keys and last-good on local build failure, never accept late revision. Per-Variant TS/import check and production build/default typecheck excludes drafts. |
+| T5 — promote | Non-mutating plan with exact files/hashes; explicit chosen apply materializes code and winning inputs in base, removes only selected brief's recognized drafts, renders base without draft imports; unrelated dirty files/layout/Git state intact. InputPromotionRequired, unknown/ambiguous id/path/deletion, stale graph/digest, destination conflict, relocation/unmapped import/type error leave bytes unchanged. Inject mid-apply failure/interruption and verify journal rollback/recovery, no partial success or auto commit/push. |
+| T6 — real Canvas | Actual Host opens registered Canvas, matches AST sections/frame/group ids and stored logical positions, pan/zoom/focus/page/navigation stable through revision and deep links. Drag at non-unit zoom saves once on end, reload persisted positions, concurrent conflict refresh, layout-only change keeps live graph/preview identity, no writes for camera/offline/invalid source. Bounded real renderer thumbnail capture cleanup and cache identity vs stale result, last-good/no-live states and local missing/invalid/build status tiles. Legacy publications, review JSONC, UI and navigation unchanged. |
+| T7 — pool/bridge | Real Host + actual iframe renderer: exact verified origin/source/identity handshake, malformed/oversized/unsupported/stale source/doc/gen/request rejected; bounded slots including pending/retiring. Retain thumbs until ready, coalesce during gesture, settle scheduling, no heavy work admission on pan. Same-graph frame ACK then fresh generation; different graph/env/doc ACK then navigation, delayed loader/Script/update/replace/dispose races and async release, failure/no ACK => failed slot not reuse, duplicate dispose joins. Ignore late ready/reports, retain unchanged documents across unrelated index/layout updates, enforce resilience retry cap. Keep P1 teardown and v1 tests. |
+| T8 — live controls | Real typed setting/action on actual Model/atom/Effect, metadata projection and ready target descriptors join; no function/Layer serialization. Valid normalize/ACK, invalid type/range/step/option/unknown/disabled/unsupported and duplicate action request, one-shot executed once, bounded error and actual state on failed operation, stale generation and pending writes reset; no report echo. Args reset vs transient setting state, resourceful Fixture still replaces before acquisition. Same inline/overflow store, absent/false, compatibility controls, danger confirmation/priority/picker behavior and v1 regression. |
+| T9 — device/keyboard | Actual Host and renderer catalogue ids/orientations/safe areas/shell/theme, focus reports without input text, valid auto/manual keyboard layouts and measured applied overlap, native resize no double subtraction, invalid layout/height/stale ACK, real touch input (no synthetic keys), device change close/reset, picker outside press/inert. Existing legacy geometry/keyboard and UI tests pass; physical input receipt in T12. |
+| T10 — comparison | Base/two scoped alternatives with shared compatible slot Fixture/empty/huge/latency/named failure and group device/appearance, actual selected-provider counters, no unselected acquisition; incompatible/failed/busy/offscreen members show pending/mixed, later admit declared state only. Common root/named scroll surface, normalize/clamp, correlation/no feedback, stale/unsupported ignored, sibling runtime independence and no action/Script replay. |
+| T11 — Scripts/flows | Real multi-Scene literal Flow and typed play builder: normal play once vs zero controlled, step/run/reset, only successful member completion advances after idle/teardown/new ready, terminal/no-play handled, fresh runtime and declared inputs, no transient state or hooks replay. Reject invalid Scene/non-Script flow or normal manual run, error/timeout stays current, duplicate/busy/cancellation during transition, navigation/source change/dispose prevents late advance. Existing P1 conformance unchanged. |
+| T12 — acceptance | Real Host with full route/socket/registry/dev path and committed sidecar persistence in owner-authorized disposable worktrees (decisions 7/8); local harness verifies same protocol/hardening without activation. Raw target desktop, physical tablet/phone (actual iOS/iPadOS WebKit/WKWebView included) latency/pan/memory/eviction receipts per req-cp2008, predeclared accepted envelopes and caps <=6/3/2, off-gesture schedule, degraded bad-pan/input/resilience behavior, all cleanup counters and failed-slot evidence. Actual route contract/activation and physical access separately owner-gated; if absent mark acceptance pending, not pass. |
+| T13 — delivery | `construct-design` skill and actual CLI example workflow, all knowledge/skill links incl negative broken link, installed package has all three skills/knowledge/dev assets and frozen offline Nix builds, no P3 tooling. `verify-canvas` and P1/legacy full gate green with no P1 Biome warnings. ADRs record only topology supersession; correct area map and all approved delta baselines/paths at closure. |
+
+Run `nix develop -c vasco spec check --require-specs` and `nix develop -c just verify` before each implementation commit,
+`just verify-canvas` as it grows, and re-run at closure. Retain test traces, byte/reference hashes, actual version/environment/
+device receipts and route/write acceptance results; no simulated evidence for the physical or external gates. Preserve the
+parent approval digest and P1 living requirements outside the MODIFIED set. Do not close this Draft, or start implementation,
+until its exact digest is approved and the approval checkpoint committed.
+- Verified-by: `check:verify`
+- Verified-by: manual:owner-authorized actual route, layout and target-device admission acceptance before P2 closure
