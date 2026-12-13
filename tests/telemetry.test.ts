@@ -1,7 +1,8 @@
 import { describe, expect, test } from 'bun:test';
+import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
-import { acceptHostBatch, summarize, Telemetry } from '../service/telemetry';
+import { acceptHostBatch, POLICY, summarize, Telemetry } from '../service/telemetry';
 import { tmpdir } from './fixtures';
 
 describe('telemetry', () => {
@@ -10,6 +11,7 @@ describe('telemetry', () => {
     const { events, rejected } = acceptHostBatch(
       {
         events: [
+          null,
           {
             t: now,
             level: 'error',
@@ -24,7 +26,7 @@ describe('telemetry', () => {
       },
       now,
     );
-    expect(rejected).toBe(2);
+    expect(rejected).toBe(3);
     expect(events).toHaveLength(2);
     expect(events[0]!.msg).toHaveLength(1000);
     expect(events[0]!.attrs).toEqual({ file: '/a.js', line: 3 });
@@ -54,6 +56,72 @@ describe('telemetry', () => {
     expect(s.perf).toEqual([
       { event: 'perf.frame_load', key: 'phone', n: 5, p50: 300, p90: 1000, p95: 1000, max: 1000 },
     ]);
+  });
+
+  test('real Clio maintenance preserves every event and service across generations', async () => {
+    const dir = tmpdir('construct-clio-');
+    const t = new Telemetry(dir, { clioBin: 'clio' });
+    // Force a real seal on each pass without waiting an hour.
+    fs.writeFileSync(path.join(dir, 'policy.json'), JSON.stringify({ ...POLICY, segment_bytes: 4096 }));
+    const inspect = (command: string) =>
+      JSON.parse(execFileSync('clio', [command, '--dir', dir, '--json'], { encoding: 'utf8' }));
+    const expected: string[] = [];
+    for (let i = 1; i <= 3; i++) {
+      t.record({ level: 'info', source: 'server', event: `server.batch${i}`, msg: 'x'.repeat(4200) });
+      expected.push(`construct/server.batch${i}`);
+      t.flush();
+      const pending = t.maintain();
+      expect(t.maintain()).toBe(pending);
+      t.record({ level: 'info', source: 'host', event: `host.pending${i}` });
+      expected.push(`construct-host/host.pending${i}`);
+      t.flush();
+      const next = path.join(dir, `active-${String(i + 1).padStart(20, '0')}.jsonl`);
+      expect(fs.existsSync(next)).toBe(false);
+      await pending;
+      expect(fs.readFileSync(next, 'utf8').trim().split('\n')).toHaveLength(3);
+      t.record({ level: 'info', source: 'host', event: `host.after${i}` });
+      expected.push(`construct-host/host.after${i}`);
+      t.flush();
+
+      expect(inspect('stats')).toMatchObject({
+        health: { dropped_records: 0, store_errors: 0, segment_count: i + 1 },
+        total_records_in_cold: expected.length - 2,
+      });
+      const query = inspect('query');
+      expect(query).toMatchObject({ coverage: 'complete', truncated: false, sources_tried: [{ status: 'ok' }] });
+      expect(query.records.map((r: { service: string; code: string }) => `${r.service}/${r.code}`).sort()).toEqual(
+        [...expected].sort(),
+      );
+      expect(summarize(dir, 0)).toMatchObject({ partial: false, records: expected.length });
+    }
+    expect(t.dropped).toBe(0);
+  });
+
+  test('a missing active file advances past the last exact 64-bit generation', () => {
+    const dir = tmpdir('construct-generation-');
+    const t = new Telemetry(dir);
+    fs.writeFileSync(path.join(dir, 'seg-00009007199254740993.idx.json'), '{}');
+    const event = { level: 'info', source: 'host', event: 'host.test' } as const;
+    t.record(event);
+    t.flush();
+    const first = path.join(dir, 'active-00009007199254740994.jsonl');
+    fs.unlinkSync(first);
+    t.record(event);
+    t.flush();
+    expect(fs.existsSync(first)).toBe(false);
+    expect(fs.readFileSync(path.join(dir, 'active-00009007199254740995.jsonl'), 'utf8')).toStartWith('{"clio_def"');
+    expect(t.dropped).toBe(0);
+  });
+
+  test('stop during maintenance drains the bounded buffer and counts overflow', async () => {
+    const dir = tmpdir('construct-buffer-');
+    const t = new Telemetry(dir, { clioBin: 'clio' });
+    const pending = t.maintain();
+    for (let i = 0; i < 2003; i++) t.record({ source: 'server', level: 'info', event: 'server.batch' });
+    t.stop();
+    expect(t.dropped).toBe(3);
+    await pending;
+    expect(summarize(dir, 0).records).toBe(2000);
   });
 
   test('compressed Clio segments from before the rename are read too', () => {

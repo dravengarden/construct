@@ -6,9 +6,8 @@
  * Layout (Clio storage format): `policy.json`, `active-<n>.jsonl` written
  * here, `seg-<n>.jsonl.zst` + `seg-<n>.idx.json` produced by `clio maintain`.
  * Each active file starts with resource definitions (`clio_def`) followed by
- * record lines. This writer rotates *before* the policy's limits so `clio
- * maintain` only ever compresses finished files; without Clio it prunes the
- * oldest files itself.
+ * record lines. The writer retires its current file before handing the stream
+ * to Clio. Without Clio it prunes the oldest files itself.
  */
 import { spawn } from 'node:child_process';
 import fs from 'node:fs';
@@ -50,7 +49,7 @@ export const POLICY = {
   zstd_level: 3,
 } as const;
 
-/** This writer rotates at half the policy limits, so maintain never rotates the file being written. */
+/** This writer rotates at half the policy limits. */
 const ROTATE_MS = (POLICY.rotate_seconds * 1000) / 2;
 const ROTATE_BYTES = POLICY.segment_bytes / 2;
 const FLUSH_MS = 1000;
@@ -65,6 +64,8 @@ export interface TelemetryOptions {
 export class Telemetry {
   private buffer: string[] = [];
   private file: string | null = null;
+  private generation = 0n;
+  private maintenance: Promise<void> | null = null;
   private fileOpened = 0;
   private fileBytes = 0;
   private timer: ReturnType<typeof setInterval> | null = null;
@@ -119,63 +120,113 @@ export class Telemetry {
   }
 
   flush(): void {
-    if (!this.buffer.length) return;
+    if (this.maintenance || !this.buffer.length) return;
+    const count = this.buffer.length;
     const chunk = this.buffer.join('');
+    const bytes = Buffer.byteLength(chunk);
     this.buffer = [];
     try {
-      this.ensureFile(Buffer.byteLength(chunk));
-      fs.appendFileSync(this.file!, chunk);
-      this.fileBytes += Buffer.byteLength(chunk);
+      const fd = this.openFile(bytes);
+      try {
+        fs.writeFileSync(fd, chunk);
+        this.fileBytes += bytes;
+      } finally {
+        fs.closeSync(fd);
+      }
     } catch (err) {
-      this.dropped++;
-      this.file = null; // seal; the next batch opens a new file
+      this.dropped += count;
+      this.file = null;
       console.error('telemetry write failed', err instanceof Error ? err.message : err);
     }
   }
 
-  private ensureFile(incoming: number): void {
+  private openFile(incoming: number): number {
     const now = this.now();
-    if (this.file && now - this.fileOpened < ROTATE_MS && this.fileBytes + incoming < ROTATE_BYTES) return;
-    const n = this.nextNumber();
-    this.file = path.join(this.dir, `active-${String(n).padStart(20, '0')}.jsonl`);
-    this.fileOpened = now;
+    if (this.file && now - this.fileOpened < ROTATE_MS && this.fileBytes + incoming < ROTATE_BYTES) {
+      try {
+        // Never recreate a missing file without its definitions.
+        return fs.openSync(this.file, fs.constants.O_WRONLY | fs.constants.O_APPEND);
+      } catch (err) {
+        if ((err as NodeJS.ErrnoException).code !== 'ENOENT') throw err;
+      }
+    }
     const defs = Object.values(RESOURCES)
       .map(
         (r) =>
           `${JSON.stringify({ clio_def: 'res', id: r.id, resource: { attributes: { 'service.name': r.service } } })}\n`,
       )
       .join('');
-    fs.writeFileSync(this.file, defs, { mode: 0o600 });
-    this.fileBytes = Buffer.byteLength(defs);
-  }
-
-  private nextNumber(): number {
-    let max = 0;
-    for (const f of fs.readdirSync(this.dir)) {
-      const m = /^(?:active|seg)-(\d{20})\./.exec(f);
-      if (m) max = Math.max(max, Number(m[1]));
+    for (;;) {
+      this.generation = this.nextNumber();
+      const file = path.join(this.dir, `active-${String(this.generation).padStart(20, '0')}.jsonl`);
+      let fd: number;
+      try {
+        fd = fs.openSync(file, 'wx', 0o600);
+      } catch (err) {
+        if ((err as NodeJS.ErrnoException).code === 'EEXIST') continue;
+        throw err;
+      }
+      try {
+        fs.writeFileSync(fd, defs);
+      } catch (err) {
+        fs.closeSync(fd);
+        throw err;
+      }
+      this.file = file;
+      this.fileOpened = now;
+      this.fileBytes = Buffer.byteLength(defs);
+      return fd;
     }
-    return max + 1;
   }
 
-  /** Compress finished files and apply retention (Clio), or prune raw files when Clio is absent. */
-  async maintain(): Promise<void> {
+  private nextNumber(): bigint {
+    // Retention can remove even the last generation during maintenance.
+    let max = this.generation;
+    for (const f of fs.readdirSync(this.dir)) {
+      const m = /^(?:active|seg)-(\d{1,20})\./.exec(f);
+      if (m) {
+        const n = BigInt(m[1]!);
+        if (n > max) max = n;
+      }
+    }
+    if (max >= 0xffff_ffff_ffff_ffffn) throw new Error('Clio generation exhausted');
+    return max + 1n;
+  }
+
+  /** Concurrent callers share one handoff, including the final buffer drain. */
+  maintain(): Promise<void> {
+    if (this.maintenance) return this.maintenance;
     this.flush();
     const bin = this.opts.clioBin;
-    if (bin) {
-      const ok = await new Promise<boolean>((resolve) => {
-        const child = spawn(bin, ['maintain', '--dir', this.dir], { stdio: ['ignore', 'ignore', 'pipe'] });
-        let err = '';
-        child.stderr.on('data', (d) => {
-          err += String(d);
-        });
-        child.on('error', () => resolve(false));
-        child.on('exit', (code) => {
-          if (code !== 0) console.error('clio maintain failed', code, err.slice(0, 400));
-          resolve(code === 0);
-        });
+    if (bin) this.file = null;
+    this.maintenance = this.runMaintenance(bin)
+      .catch((err) => console.error('telemetry maintenance failed', err))
+      .finally(() => {
+        this.maintenance = null;
+        this.flush();
       });
-      if (ok) return;
+    return this.maintenance;
+  }
+
+  private async runMaintenance(bin?: string | null): Promise<void> {
+    if (bin) {
+      try {
+        await new Promise<void>((resolve, reject) => {
+          const child = spawn(bin, ['maintain', '--dir', this.dir], { stdio: ['ignore', 'ignore', 'pipe'] });
+          let err = '';
+          child.stderr.on('data', (d) => {
+            if (err.length < 400) err += String(d).slice(0, 400 - err.length);
+          });
+          child.once('error', reject);
+          child.once('close', (code) => {
+            if (code === 0) resolve();
+            else reject(new Error(`exit ${code}: ${err}`));
+          });
+        });
+        return;
+      } catch (err) {
+        console.error('clio maintain failed', err instanceof Error ? err.message : err);
+      }
     }
     this.prune();
   }
@@ -221,6 +272,10 @@ export function acceptHostBatch(body: unknown, now = Date.now()): { events: Tele
   const events: TelemetryEvent[] = [];
   let rejected = Math.max(0, list.length - HOST_LIMITS.events);
   for (const raw of list.slice(0, HOST_LIMITS.events)) {
+    if (!raw || typeof raw !== 'object') {
+      rejected++;
+      continue;
+    }
     const r = raw as Record<string, unknown>;
     const ts = typeof r.t === 'number' && Math.abs(r.t - now) < 86_400_000 ? r.t : now;
     if (typeof r.event !== 'string' || !EVENT_RE.test(r.event) || !LEVELS.has(r.level as Level)) {
