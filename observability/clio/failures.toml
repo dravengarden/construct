@@ -1,0 +1,21 @@
+version = 1
+profile = "cel-v1"
+
+[fields]
+event = { attr = "event_name", type = "string" }
+severity = { attr = "level", type = "string" }
+toast = { attr = "attributes.had_toast", type = "bool" }
+
+[reduce]
+records = { op = "count" }
+errors = { op = "count_if", expr = "severity == 'error'" }
+story_errors = { op = "count_if", expr = "event == 'host.story_error'" }
+recoveries = { op = "count_if", expr = "event == 'host.frame_recovered'" }
+with_toast = { op = "count_if", expr = "event == 'host.frame_recovered' && toast" }
+captures = { op = "count_if", expr = "event == 'perf.snapshot_capture' || event == 'server.snapshot_failed'" }
+failed = { op = "count_if", expr = "event == 'server.snapshot_failed'" }
+
+[post]
+error_rate = "records > 0 ? double(errors) / double(records) : 0.0"
+toast_rate = "recoveries > 0 ? double(with_toast) / double(recoveries) : 0.0"
+cdp_failure_rate = "captures > 0 ? double(failed) / double(captures) : 0.0"

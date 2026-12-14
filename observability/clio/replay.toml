@@ -1,0 +1,71 @@
+# Offline recomputation only.
+machine = "construct-offline"
+[storage]
+data_dir = "."
+
+[[compute.rules]]
+version = 1
+id = "http-5xx"
+input = "log"
+service = "construct"
+select = "event == 'perf.http'"
+step_ms = 60000
+lateness_ms = 10000
+windows = { minute = { width_ms = 60000 } }
+reduce = { failures = { op = "count_if", expr = "status >= 500" } }
+when = "minute_failures >= 2"
+clear_when = "minute_failures == 0"
+for = 0
+clear_for = 0
+cooldown = 0
+episode_key = "http-5xx"
+severity = "error"
+actions = []
+
+[compute.rules.fields]
+event = { attr = "event_name", type = "string" }
+status = { attr = "attributes.status", type = "int" }
+
+[[compute.rules]]
+version = 1
+id = "snapshot-errors"
+input = "log"
+service = "construct"
+select = "event == 'perf.snapshot_capture' || event == 'server.snapshot_failed'"
+step_ms = 60000
+lateness_ms = 10000
+windows = { minute = { width_ms = 60000 } }
+reduce = { failures = { op = "count_if", expr = "event == 'server.snapshot_failed'" } }
+when = "minute_failures >= 2"
+clear_when = "minute_failures == 0"
+for = 0
+clear_for = 0
+cooldown = 0
+episode_key = "snapshot-errors"
+severity = "error"
+actions = []
+
+[compute.rules.fields]
+event = { attr = "event_name", type = "string" }
+
+[[compute.rules]]
+version = 1
+id = "story-errors"
+input = "log"
+service = "construct-host"
+select = "event == 'host.story_error' || event == 'host.frame_recovered'"
+step_ms = 60000
+lateness_ms = 10000
+windows = { minute = { width_ms = 60000 } }
+reduce = { failures = { op = "count_if", expr = "event == 'host.story_error'" } }
+when = "minute_failures >= 2"
+clear_when = "minute_failures == 0"
+for = 0
+clear_for = 0
+cooldown = 0
+episode_key = "story-errors"
+severity = "error"
+actions = []
+
+[compute.rules.fields]
+event = { attr = "event_name", type = "string" }

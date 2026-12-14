@@ -9,8 +9,12 @@ import { monotonicMs } from '../../shared/canvasCapabilities';
 
 const [root, socket, routeUrl, hostOrigin, signals, formatRoot] = process.argv.slice(2);
 if (!root || !socket || !routeUrl || !hostOrigin || !signals || !formatRoot) throw new Error('Missing dev worker args');
-const write = (name: string, value: unknown) =>
-  fs.writeFileSync(path.join(signals, name), typeof value === 'string' ? value : JSON.stringify(value));
+// The parent reads immediately on file creation, including during lease renewal.
+const write = (name: string, value: unknown) => {
+  const file = path.join(signals, name);
+  fs.writeFileSync(`${file}.tmp`, typeof value === 'string' ? value : JSON.stringify(value));
+  fs.renameSync(`${file}.tmp`, file);
+};
 write('pid', String(process.pid));
 async function call<T>(endpoint: string, value: unknown): Promise<T> {
   const response = await fetch(`${routeUrl}/${endpoint}`, {

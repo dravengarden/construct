@@ -67,12 +67,16 @@ do not include story contents or sensitive fields. Agents can inspect
 summaries via the CLI. Store telemetry by default at
 `/var/lib/construct/telemetry`, with service names `construct-host` and
 `construct` respectively. Each new LogFs generation starts with both
-service definitions. Buffer events within the existing bound during Clio
+service definitions. Keep the structural event authoritative for queries
+and compute. Mark summaries partial when included records lack a matching
+service definition. Buffer events within the existing bound during Clio
 maintenance and resume in a newer, exclusively created generation.
 The interaction sweep in tools/explore.ts
 exercises visible controls within a finite action budget; a clean sweep
 does not prove unvisited states correct.
 
 - Verified-by: `test:tests/telemetry.test.ts::host batches are validated: closed event names, no secret keys, bounded text`
+- Verified-by: `test:tests/telemetry.test.ts::only the structural event determines the Clio event and query code`
+- Verified-by: `test:tests/telemetry.test.ts::summaries flag orphaned records while preserving their diagnostics`
 - Verified-by: `test:tests/telemetry.test.ts::real Clio maintenance preserves every event and service across generations`
 - Verified-by: `test:tests/explore.test.ts::findings group by message and preserve the shortest path with its context`

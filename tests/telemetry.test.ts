@@ -58,6 +58,29 @@ describe('telemetry', () => {
     ]);
   });
 
+  test('only the structural event determines the Clio event and query code', () => {
+    const dir = tmpdir('construct-event-');
+    const t = new Telemetry(dir);
+    const attrs = { event_name: 'shadow', 'legacy.code': 'shadow', frames: 3 };
+    t.record({ source: 'host', level: 'info', event: 'perf.pan_frame', attrs });
+    t.flush();
+    const file = path.join(dir, 'active-00000000000000000001.jsonl');
+    const row = fs.readFileSync(file, 'utf8').trim().split('\n')[2]!;
+    expect(JSON.parse(row)).toMatchObject({ event_name: 'perf.pan_frame' });
+    expect(JSON.parse(row).attributes).toEqual({ frames: 3 });
+    expect(attrs.event_name).toBe('shadow');
+    const query = JSON.parse(execFileSync('clio', ['query', '--dir', dir, '--json'], { encoding: 'utf8' }));
+    expect(query.records[0].code).toBe('perf.pan_frame');
+  });
+
+  test('summaries flag orphaned records while preserving their diagnostics', () => {
+    const dir = tmpdir('construct-orphan-');
+    const row = { time_unix_nano: 1000000, res: 1, severity_number: 17, event_name: 'server.error', body: 'failed' };
+    fs.writeFileSync(path.join(dir, 'active-00000000000000000001.jsonl'), JSON.stringify(row));
+    expect(summarize(dir, 0)).toMatchObject({ partial: true, records: 1, errors: [{ event: 'server.error' }] });
+    expect(summarize(dir, 2).partial).toBe(false);
+  });
+
   test('real Clio maintenance preserves every event and service across generations', async () => {
     const dir = tmpdir('construct-clio-');
     const t = new Telemetry(dir, { clioBin: 'clio' });

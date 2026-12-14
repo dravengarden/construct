@@ -1,0 +1,21 @@
+version = 1
+profile = "cel-v1"
+select = "event == 'perf.http'"
+group_by = ["route"]
+max_groups = 32
+
+[fields]
+event = { attr = "event_name", type = "string" }
+route = { attr = "attributes.op", type = "string" }
+ms = { attr = "attributes.duration_ms", type = "int" }
+status = { attr = "attributes.status", type = "int" }
+
+[reduce]
+requests = { op = "count" }
+client_errors = { op = "count_if", expr = "status >= 400 && status < 500" }
+server_errors = { op = "count_if", expr = "status >= 500" }
+peak_ms = { op = "max", expr = "ms" }
+latency = { op = "histogram", expr = "ms", bounds = [100, 250, 500, 1000, 5000] }
+
+[post]
+error_rate = "requests > 0 ? double(client_errors + server_errors) / double(requests) : 0.0"

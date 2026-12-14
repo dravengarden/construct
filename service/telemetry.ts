@@ -106,6 +106,11 @@ export class Telemetry {
     }
     const ts = Math.round(e.ts ?? this.now());
     const [sev, text] = SEVERITY[e.level];
+    // Clio projects event_name into query fields and promotes legacy.code to code.
+    // Neither attribute may override the structural event, even in a Host batch.
+    const attributes = { ...e.attrs };
+    delete attributes.event_name;
+    delete attributes['legacy.code'];
     const line: Record<string, unknown> = {
       time_unix_nano: ts * 1_000_000,
       received_unix_nano: this.now() * 1_000_000,
@@ -113,7 +118,7 @@ export class Telemetry {
       severity_text: text,
       event_name: e.event,
       body: e.msg ?? e.event,
-      attributes: e.attrs ?? {},
+      attributes,
       res: RESOURCES[e.source].id,
     };
     this.buffer.push(`${JSON.stringify(line)}\n`);
@@ -351,6 +356,7 @@ function readRows(dir: string, fromMs: number): { rows: Row[]; partial: boolean 
       }
       const ts = Math.floor(Number(o.time_unix_nano) / 1_000_000);
       if (!(ts >= fromMs)) continue;
+      if (!services.has(o.res as number)) partial = true;
       rows.push({
         ts,
         level: Number(o.severity_number) || 0,

@@ -1,0 +1,21 @@
+version = 1
+profile = "cel-v1"
+select = """event == 'perf.navigation' || event == 'perf.host_boot' ||
+event == 'perf.pan_frame' || event == 'perf.frame_load' ||
+event == 'perf.bridge_ready' || event == 'perf.snapshot_capture'"""
+group_by = ["event"]
+max_groups = 6
+
+[fields]
+event = { attr = "event_name", type = "string" }
+ms = { attr = "attributes.duration_ms", type = "int" }
+dom = { attr = "attributes.dom_ms", type = "int", missing = "exclude" }
+frames = { attr = "attributes.frames", type = "int", missing = "exclude" }
+boards = { attr = "attributes.boards", type = "int", missing = "exclude" }
+
+[reduce]
+samples = { op = "count" }
+peak_ms = { op = "max", expr = "ms" }
+peak_dom_ms = { op = "max", expr = "dom" }
+total_frames = { op = "sum", expr = "frames" }
+peak_boards = { op = "max", expr = "boards" }

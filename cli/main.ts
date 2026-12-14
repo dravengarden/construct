@@ -151,7 +151,7 @@ function flag(flags: Map<string, string | true>, name: string): string | undefin
 
 export function agentRequest(socketPath: string, req: unknown): Promise<unknown> {
   return new Promise((resolve, reject) => {
-    const sock = net.connect(socketPath);
+    const sock = new net.Socket();
     let buf = '';
     const canvasCheck = typeof req === 'object' && req !== null && Reflect.get(req, 'op') === 'canvas-check';
     sock.setTimeout(canvasCheck ? 45_000 : 30_000, () => {
@@ -179,6 +179,8 @@ export function agentRequest(socketPath: string, req: unknown): Promise<unknown>
         reject(new CliError('invalid response from the agent socket'));
       }
     });
+    // Install the error handler before a missing local socket can fail.
+    sock.connect(socketPath);
   });
 }
 
