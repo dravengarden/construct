@@ -57,7 +57,13 @@ and the full legacy editor; false disables the bar.
 ### req-5bc00h: Resilient rendering
 
 Show last good views with clear missing/invalid/unreachable notices and
-loading placeholders, not blank screens. Coalesce initial render errors
+loading placeholders, not blank screens. Scale device corners with the
+screen, match placeholder surfaces across shell insets, and keep status
+labels legible within safe bounds. Reserve spinners for pending work.
+Show offline sources in pickers and explain how to restart `construct dev`
+while keeping last-good previews visibly stale and read-only.
+
+Coalesce initial render errors
 and retry with bounded backoff on source changes; enforce a sliding cap
 of four automatic reloads per frame per minute. Persistent errors use a
 compact bottom-right card with summary, expandable details and reload;

@@ -6,6 +6,7 @@ import path from 'node:path';
 import { bootFor } from '../../packages/construct-core/src/admission';
 import { canonicalJson } from '../../packages/construct-core/src/identity';
 import type { PreviewRequest, PreviewResult } from '../../packages/construct-core/src/preview-contract';
+import { deviceFor } from '../../packages/device-catalogue/src';
 import { chromium } from '../../packages/node_modules/playwright';
 import { chromiumArgs, chromiumPath } from '../../packages/scripts/chromium';
 import { CanvasPreviewCache } from '../../service/canvas-previews';
@@ -292,6 +293,13 @@ export const BadCleanup = meta.story({
   fs.writeFileSync(storyPath, original);
   await f.registry.poll();
 
+  // A failed thumbnail must settle even if a live slot later covers it.
+  const phoneId = member().id;
+  await page.route('**/preview', (route) =>
+    route.request().postDataJSON().memberId === phoneId
+      ? route.fulfill({ json: { status: 'unavailable', message: 'Test capture failure' } })
+      : route.continue(),
+  );
   const navigated = page.waitForResponse(
     (r) => r.request().isNavigationRequest() && new URL(r.url()).searchParams.get('canvas') === canvasId,
   );
@@ -322,6 +330,10 @@ export const BadCleanup = meta.story({
     const src = await iframe.getAttribute('src');
     if (src) assert.equal(new URL(src).origin, ready.origin);
   }
+  const phone = page.getByTestId(`canvas-member-${phoneId}`);
+  await phone.getByText('Preview unavailable', { exact: true }).waitFor();
+  assert.equal(await phone.getByRole('progressbar').count(), 0);
+  await page.unroute('**/preview');
   let writes = 0;
   const layoutTraffic: string[] = [];
   page.on('request', (req) => {
@@ -490,6 +502,64 @@ export const BadCleanup = meta.story({
   await page.mouse.up();
   await Bun.sleep(200);
   assert.equal(writes, offlineWrites);
+  await page
+    .getByTestId('canvas-notice')
+    .filter({ hasText: /Dev server is not running.*construct dev/ })
+    .waitFor();
+  assert.equal(await surface.getByRole('progressbar').count(), 0);
+  await page.getByRole('button', { name: 'Choose source' }).click();
+  await page
+    .locator('[data-idx]')
+    .filter({ hasText: 'Example states' })
+    .getByText('Offline', { exact: true })
+    .waitFor();
+  await page.keyboard.press('Escape');
+
+  // Use the declared devices, independent of the preceding page-mode override.
+  await page.evaluate((id) => localStorage.removeItem(`construct-device-choices:${id}`), canvasId);
+  await page.route('**/preview', (route) =>
+    route.fulfill({ json: { status: 'unavailable', message: 'No cached image' } }),
+  );
+  await page.reload();
+  await surface.waitFor();
+  for (const deltaY of [0, -65, 95]) {
+    const prior = await surface.getAttribute('data-zoom');
+    if (deltaY) {
+      await surface.dispatchEvent('wheel', { ctrlKey: true, deltaY, clientX: 240, clientY: 240 });
+      await page.waitForFunction((z) => document.querySelector('[data-zoom]')?.getAttribute('data-zoom') !== z, prior);
+    }
+    const scale = Number(await surface.getAttribute('data-zoom'));
+    for (const m of canvas().members.filter((m) => m.key[0] !== 'comparison')) {
+      const screen = page.getByTestId(`canvas-member-${m.id}`).locator('[data-canvas-screen]');
+      const label = screen.getByTestId('preview-label');
+      assert.equal(await label.textContent(), 'Offline');
+      const metrics = await label.evaluate((el) => {
+        const frame = el.closest('[data-canvas-screen]')!;
+        const box = frame.getBoundingClientRect(),
+          text = el.getBoundingClientRect();
+        return {
+          radius: parseFloat(getComputedStyle(frame).borderTopLeftRadius),
+          width: box.width,
+          font: parseFloat(getComputedStyle(el).fontSize),
+          bottom: box.bottom - text.bottom,
+          inside:
+            text.left >= box.left && text.right <= box.right && text.top >= box.top && el.scrollWidth <= el.clientWidth,
+          uniform:
+            getComputedStyle(frame).backgroundColor ===
+            getComputedStyle(el.parentElement!.parentElement!).backgroundColor,
+        };
+      });
+      const device = deviceFor(m.device);
+      assert.equal(metrics.radius, device.cornerRadius);
+      assert(Math.abs(metrics.width - device.width * scale) < 1);
+      assert(
+        metrics.inside && metrics.bottom >= device.cornerRadius * scale && metrics.uniform,
+        JSON.stringify(metrics),
+      );
+      assert(metrics.font * scale >= 12);
+    }
+  }
+  assert.equal(await surface.getByRole('progressbar').count(), 0);
   const off = await fetch(canvasUrl(f.hostOrigin, { canvas: canvasId }));
   assert(off.headers.get('content-security-policy')?.includes("frame-src 'none'"));
   assert(!off.headers.get('content-security-policy')?.includes(ready.origin));

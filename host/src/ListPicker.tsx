@@ -1,5 +1,6 @@
-import { Box, InputBase, Popover, type PopoverProps, Typography } from '@mui/material';
+import { Box, Chip, InputBase, Popover, type PopoverProps, Typography } from '@mui/material';
 import { type ReactNode, useEffect, useMemo, useRef, useState } from 'react';
+import type { CanvasSummary } from '../../shared/canvasNavigation';
 import { tokens } from './tokens';
 
 export interface PickerItem {
@@ -8,6 +9,16 @@ export interface PickerItem {
   detail?: string;
   group?: string;
   badge?: ReactNode;
+}
+
+export function canvasPickerItem(c: CanvasSummary): PickerItem {
+  return {
+    id: c.id,
+    label: c.title,
+    detail: `${c.status} · ${c.memberCount} frames · ${c.path}`,
+    group: 'Canvases',
+    badge: c.status === 'offline' ? <Chip size="small" label="Offline" sx={{ height: 20 }} /> : undefined,
+  };
 }
 
 /**

@@ -31,7 +31,7 @@ import { DeviceStage } from '../DeviceStage';
 import { Dock, DockButton, DockDivider } from '../Dock';
 import { FrameErrorToast } from '../FrameErrorToast';
 import type { FrameErrorToastState } from '../frameResilience';
-import { ListPicker } from '../ListPicker';
+import { canvasPickerItem, ListPicker } from '../ListPicker';
 import { record as telemetryRecord } from '../telemetry';
 import { useThemeControls } from '../theme';
 import { tokens } from '../tokens';
@@ -40,7 +40,7 @@ import { useStageControls } from './controls-ui';
 import { useStageDevice } from './device-controls';
 import { usePlayback } from './playback';
 import { CanvasPool, type DesiredCanvasFrame, type PoolEvent, type PoolSlotSnapshot } from './pool';
-import { type PreviewInput, Thumbnail, useCanvasPreviews } from './previews';
+import { hasImage, type PreviewInput, Thumbnail, useCanvasPreviews } from './previews';
 import { CanvasSurface, type LayoutDrag, type SurfaceHandle, type VisibleMember } from './Surface';
 import {
   type CanvasView,
@@ -208,6 +208,8 @@ export function CanvasDocument({ policy }: { policy: CanvasDocumentPolicy }) {
           };
         else layoutReceipt.current = null;
       } else layoutReceipt.current = null;
+      if (detail.status === 'offline' && canvasRef.current?.status !== 'offline')
+        setNotice('Dev server is not running. Run construct dev in the owning worktree to restart it.');
       canvasRef.current = detail;
       setCanvas(detail);
       blockedRef.current = false;
@@ -696,24 +698,17 @@ export function CanvasDocument({ policy }: { policy: CanvasDocumentPolicy }) {
   }, [canvas, view.selected, visible, boot, blocked, leaving, assignmentFor]);
   const previews = useCanvasPreviews(policy.canvasId, inputs, gesture || leaving || playback.active);
   const inputByMember = new Map(inputs.map((input) => [input.request.memberId, input]));
-  const render = (member: IndexedMember) => (
+  const placeholder = (member: IndexedMember) =>
+    !slots.some((slot) => slot.memberId === member.id && slot.admitted) && !hasImage(previews[member.id]);
+  const render = (member: IndexedMember, scale: number) => (
     <Box data-live-target={member.id} sx={{ position: 'absolute', inset: 0 }}>
-      <Thumbnail entry={previews[member.id]} input={inputByMember.get(member.id)} />
-      {slots.some((s) => s.memberId === member.id && s.phase === 'mounting') && (
-        <Typography
-          sx={{
-            position: 'absolute',
-            bottom: 8,
-            left: 8,
-            color: tokens.textSecondary,
-            fontSize: 12,
-            bgcolor: tokens.paper,
-            p: 0.5,
-          }}
-        >
-          Connecting
-        </Typography>
-      )}
+      <Thumbnail
+        entry={previews[member.id]}
+        input={inputByMember.get(member.id)!}
+        zoom={scale}
+        offline={canvas?.status === 'offline'}
+        connecting={slots.some((s) => s.memberId === member.id && s.phase === 'mounting')}
+      />
     </Box>
   );
   const choiceForMember = useCallback(
@@ -755,7 +750,7 @@ export function CanvasDocument({ policy }: { policy: CanvasDocumentPolicy }) {
     );
   };
   const items = [
-    ...sources.map((c) => ({ id: c.id, label: c.title, detail: `${c.status} · ${c.path}`, group: 'Canvases' })),
+    ...sources.map(canvasPickerItem),
     ...reviews.map((r) => ({ id: r.id, label: r.title, detail: r.state, group: 'Reviews' })),
   ];
   const tools = (
@@ -834,7 +829,8 @@ export function CanvasDocument({ policy }: { policy: CanvasDocumentPolicy }) {
               dark={stageBoot.theme === 'dark'}
               iframeRef={unusedIframe}
               onFrameLoad={() => undefined}
-              frameContent={render(selected)}
+              placeholder={placeholder(selected)}
+              frameContent={(scale) => render(selected, scale)}
               inert={Boolean(picker) || controls.inert || device.inert || comparison.inert || playback.inert}
               caption={
                 view.mode === 'focus' ? (
@@ -852,6 +848,7 @@ export function CanvasDocument({ policy }: { policy: CanvasDocumentPolicy }) {
             selected={view.selected}
             writable={writable}
             boot={boot}
+            placeholder={placeholder}
             render={render}
             select={select}
             focus={focus}

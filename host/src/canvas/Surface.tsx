@@ -51,7 +51,8 @@ interface Props {
   selected: string | null;
   writable: boolean;
   boot(member: IndexedMember): BootEnvironment;
-  render(member: IndexedMember): ReactNode;
+  render(member: IndexedMember, zoom: number): ReactNode;
+  placeholder(member: IndexedMember): boolean;
   select(id: string): void;
   focus(id: string): void;
   page(id: string): void;
@@ -72,6 +73,7 @@ export const CanvasSurface = forwardRef<SurfaceHandle, Props>(function CanvasSur
     writable,
     boot,
     render,
+    placeholder,
     select,
     focus,
     page,
@@ -537,13 +539,14 @@ export const CanvasSurface = forwardRef<SurfaceHandle, Props>(function CanvasSur
               )}
             </Box>
             <Box
+              data-canvas-screen
               sx={{
                 position: 'absolute',
                 inset: 0,
                 overflow: 'hidden',
-                borderRadius: c.geometry.device.cornerRadius || 4,
-                bgcolor: c.boot.theme === 'dark' ? '#1c1c1e' : '#f2f2f7',
-                border: selected === c.member.id ? `3px solid ${tokens.primary}` : `1px solid ${tokens.divider}`,
+                borderRadius: `${c.geometry.device.cornerRadius}px`,
+                bgcolor: placeholder(c.member) ? tokens.frameBg : c.boot.theme === 'dark' ? '#1c1c1e' : '#f2f2f7',
+                outline: selected === c.member.id ? `3px solid ${tokens.primary}` : `1px solid ${tokens.divider}`,
                 boxShadow: '0 15px 45px rgba(0,0,0,0.32)',
               }}
             >
@@ -557,7 +560,7 @@ export const CanvasSurface = forwardRef<SurfaceHandle, Props>(function CanvasSur
                   overflow: 'hidden',
                 }}
               >
-                {render(c.member)}
+                {render(c.member, camera.z)}
               </Box>
             </Box>
             {selected === c.member.id && (

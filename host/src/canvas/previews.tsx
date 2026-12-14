@@ -4,6 +4,7 @@ import { verifiedReceiptIdentity } from '../../../packages/construct-core/src/ca
 import { matchesAssignment } from '../../../packages/construct-core/src/canvas-client';
 import { canonicalJson, type StoryReference } from '../../../packages/construct-core/src/identity';
 import type { PreviewRequest, PreviewResult } from '../../../packages/construct-core/src/preview-contract';
+import { frameGeometry } from '../../../packages/device-catalogue/src';
 import { api } from '../api';
 import { FrameSkeleton } from '../FrameSkeleton';
 import { tokens } from '../tokens';
@@ -76,47 +77,71 @@ export function useCanvasPreviews(id: string, inputs: PreviewInput[], paused: bo
   }, [id, plan, paused]);
   return entries;
 }
-export function Thumbnail({ entry, input }: { entry?: PreviewEntry; input?: PreviewInput }) {
+export function hasImage(entry?: PreviewEntry) {
+  return !!entry && entry.result.status !== 'unavailable';
+}
+
+export function Thumbnail({
+  entry,
+  input,
+  zoom,
+  offline,
+  connecting,
+}: {
+  entry?: PreviewEntry;
+  input: PreviewInput;
+  zoom: number;
+  offline: boolean;
+  connecting: boolean;
+}) {
   const result = entry?.result;
-  const current = input?.eligible && entry?.key === previewInputKey(input) && result?.status === 'current';
+  const current = input.eligible && entry?.key === previewInputKey(input) && result?.status === 'current';
+  const image = result && result.status !== 'unavailable' ? result.image : null;
+  const loading = !result && input.eligible && !offline;
+  let label: string | null = null;
+  if (connecting && !offline) label = 'Connecting';
+  else if (image && !current) label = 'Stale preview';
+  else if (!image && !loading) label = offline ? 'Offline' : 'Preview unavailable';
+  const { boot } = input.request;
+  const { geometry, device } = frameGeometry(boot.device, boot.orientation, boot.shell);
+  // Keep type at screen size until even the longest word would exceed the safe width.
+  const { safe, viewport } = geometry;
+  const fontSize = Math.min(13 / zoom, (viewport.width - safe.left - safe.right) / 8);
   return (
-    <Box sx={{ position: 'absolute', inset: 0, bgcolor: tokens.stage, overflow: 'hidden' }}>
-      {result && result.status !== 'unavailable' ? (
-        <>
-          <Box
-            component="img"
-            alt=""
-            data-testid="canvas-thumbnail"
-            src={`data:image/png;base64,${result.image.base64}`}
-            data-freshness={current ? 'current' : 'stale'}
-            sx={{ display: 'block', width: '100%', height: '100%', objectFit: 'fill', pointerEvents: 'none' }}
-          />
-          {!current && (
-            <Typography
-              sx={{
-                position: 'absolute',
-                bottom: 6,
-                left: 6,
-                bgcolor: tokens.paper,
-                color: tokens.textSecondary,
-                p: 0.5,
-                borderRadius: 1,
-                fontSize: 12,
-              }}
-            >
-              Stale preview
-            </Typography>
-          )}
-        </>
-      ) : (
-        <>
-          <FrameSkeleton zoom={1} fade={false} />
-          {result?.status === 'unavailable' && (
-            <Typography sx={{ position: 'absolute', inset: 'auto 8px 8px', color: tokens.textSecondary, fontSize: 12 }}>
-              Preview unavailable
-            </Typography>
-          )}
-        </>
+    <Box sx={{ position: 'absolute', inset: 0, bgcolor: tokens.frameBg, overflow: 'hidden' }}>
+      {image && (
+        <Box
+          component="img"
+          alt=""
+          data-testid="canvas-thumbnail"
+          src={`data:image/png;base64,${image.base64}`}
+          data-freshness={current ? 'current' : 'stale'}
+          sx={{ display: 'block', width: '100%', height: '100%', objectFit: 'fill', pointerEvents: 'none' }}
+        />
+      )}
+      {loading && <FrameSkeleton zoom={zoom} />}
+      {label && (
+        <Box
+          style={{
+            left: safe.left,
+            right: safe.right,
+            bottom: Math.max(safe.bottom, device.cornerRadius - geometry.chrome.bottom) + fontSize,
+          }}
+          sx={{ position: 'absolute', display: 'flex', justifyContent: 'center' }}
+        >
+          <Typography
+            data-testid="preview-label"
+            style={{ fontSize }}
+            sx={{
+              textAlign: 'center',
+              lineHeight: 1.35,
+              color: tokens.textSecondary,
+              ...(image && { bgcolor: tokens.paper, padding: '0.25em 0.6em', borderRadius: '0.5em' }),
+            }}
+          >
+            {label}
+          </Typography>
+        </Box>
       )}
     </Box>
   );

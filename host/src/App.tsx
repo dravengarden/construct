@@ -44,7 +44,7 @@ import { FrameErrorToast } from './FrameErrorToast';
 import { FrameSkeleton } from './FrameSkeleton';
 import { type FrameErrorToastState, FrameRecoveryController } from './frameResilience';
 import { defaultLayout, LAYOUTS, requestedHeight } from './keyboard';
-import { dropdownPaperSx, dropdownPlacement, ListPicker } from './ListPicker';
+import { canvasPickerItem, dropdownPaperSx, dropdownPlacement, ListPicker } from './ListPicker';
 import { BoardsPanel } from './Panels';
 import { agentPrompt, ReviewStateBanner, ReviewStatePanel } from './ReviewState';
 import { StoryBar } from './StoryBar';
@@ -776,12 +776,7 @@ export function App() {
           </Box>
         ),
       })),
-      ...canvasSources.map((c) => ({
-        id: c.id,
-        label: c.title,
-        detail: `${c.status} · ${c.memberCount} frames · ${c.path}`,
-        group: 'Canvases',
-      })),
+      ...canvasSources.map(canvasPickerItem),
     ],
     [reviews, canvasSources],
   );

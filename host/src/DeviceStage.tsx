@@ -187,6 +187,7 @@ export function DeviceStage({
   caption,
   glow,
   frameContent,
+  placeholder = false,
   keyboardViewport,
   overlayRoot,
   onGeometry,
@@ -210,7 +211,8 @@ export function DeviceStage({
   /** Ambient light around the frame (any CSS colour). */
   glow?: string;
   /** Construct v2 uses an already-admitted pool element or a read-only thumbnail. */
-  frameContent?: React.ReactNode;
+  frameContent?: (zoom: number) => React.ReactNode;
+  placeholder?: boolean;
   /** v2 native shell's actual correlated viewport, not a second subtraction. */
   keyboardViewport?: { width: number; height: number };
   /** v2 pool is a stable DOM sibling; put the shared art above its iframe. */
@@ -422,10 +424,10 @@ export function DeviceStage({
               height: screen.height,
               overflow: 'hidden',
               borderRadius: mobile ? `${device.cornerRadius}px` : 0,
-              bgcolor: dark ? '#000' : '#fff',
+              bgcolor: placeholder ? tokens.frameBg : dark ? '#000' : '#fff',
             }}
           >
-            {shell === 'browser' && mobile && geometry.chrome.top > 0 && (
+            {!placeholder && shell === 'browser' && mobile && geometry.chrome.top > 0 && (
               <Box
                 sx={{
                   position: 'absolute',
@@ -445,7 +447,7 @@ export function DeviceStage({
                 )}
               </Box>
             )}
-            <StatusBar height={statusHeight} dark={dark} device={device} />
+            {!placeholder && <StatusBar height={statusHeight} dark={dark} device={device} />}
             <Island device={device} landscape={landscape} />
             {frameContent !== undefined ? (
               <Box
@@ -459,7 +461,7 @@ export function DeviceStage({
                   overflow: 'hidden',
                 }}
               >
-                {frameContent}
+                {frameContent(factor)}
               </Box>
             ) : frameUrl ? (
               <iframe
@@ -506,7 +508,7 @@ export function DeviceStage({
                 <FrameSkeleton zoom={factor} fade={loadedKey === frameKey} />
               </Box>
             )}
-            {shell === 'browser' && mobile && geometry.chrome.bottom > 0 && (
+            {!placeholder && shell === 'browser' && mobile && geometry.chrome.bottom > 0 && (
               <Box
                 sx={{
                   position: 'absolute',
