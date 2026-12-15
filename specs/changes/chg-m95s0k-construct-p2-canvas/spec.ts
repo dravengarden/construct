@@ -20,10 +20,10 @@ export default defineSpecChange({
   created: '2026-12-11T02:10:30.583Z',
   refs: ['chg-r4vyjb', 'chg-nsbkf8', 'chg-t5w5eb'],
   approved: {
-    digest: 'sha256:1aa3a25ea6b047ac8277f9c8458803590f12adf0dd474129366840fe70d87f8f',
-    blob: '2dd68b042e23dd78cd75dd4ba940886ca0f5df2a',
-    at: '2026-12-11T04:20:34.551Z',
-    by: 'owner (approval relayed by planner for doc-af3146n9)',
+    digest: 'sha256:d5fe69a0475a7c2c761873a788a28a5adfabe1e95a6a07d3c39605dfe846c6c1',
+    blob: 'd07c460031815b4b8478c7871d394e3cb8600d55',
+    at: '2026-12-15T03:28:32.645Z',
+    by: 'owner (approval relayed by planner on 2026-12-15 for doc-af3146n9)',
   },
   amendments: [
     {
@@ -31,6 +31,12 @@ export default defineSpecChange({
         'Owner selected admission-only expiry semantics (option A) after the verified T1b counterexample: preserve one-use grants and fenced lock handoff without a hard filesystem completion deadline.',
       at: '2026-12-11T03:53:19.349Z',
       priorDigest: 'sha256:637c6a3937b46b717be5f3502d91ed8d6f145045906bc8aec24697867c8faed8',
+    },
+    {
+      reason:
+        'Owner decision on 2026-12-14: limit P2 admission to Hawk Chromium desktop, defer physical-device and Safari/WKWebView measurements to a future change, and propose the desktop envelope for approval.',
+      at: '2026-12-14T11:54:35.473Z',
+      priorDigest: 'sha256:1aa3a25ea6b047ac8277f9c8458803590f12adf0dd474129366840fe70d87f8f',
     },
   ],
 });

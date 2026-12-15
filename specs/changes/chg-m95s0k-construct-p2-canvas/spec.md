@@ -7,8 +7,9 @@ Base is closed P1 chg-nsbkf8 (`bfee0fe`, `sha256:174dfac3c0efce4182ebc1f56cba352
 see [Construct format](../../architecture/construct-format.md) and [P1 evidence](../../../packages/evidence/README.md)).
 Follow only the parent's P2 Migration row and S1 (c), (e), (f) obligations ([results](../../../spike/s1/RESULTS.md)).
 Revised against the eleven planner-accepted findings from design review call-vfwaayg1.
-Deliver the real Canvas tool and user-owned dev topology, not another format or renderer. This package is a Draft; the decisions
-below are proposed for digest approval, not authorization to implement, deploy, or activate a route.
+Deliver the real Canvas tool and user-owned dev topology, not another format or renderer. For P2 closure, the owner decision
+on 2026-12-14 supersedes the parent's physical-device acceptance scope with the Hawk Chromium desktop scope in req-cp2008.
+The amended acceptance scope and proposed envelope require exact digest approval before T13.
 
 ## Decisions and phase boundaries
 
@@ -33,8 +34,8 @@ below are proposed for digest approval, not authorization to implement, deploy, 
   not a discovery at target-device acceptance. Construct's T2/T3a fake adapters model that target contract from the start.
   Columbus owns the external contract/enablement and any publisher/addon changes; Cowboy owns adoption. Actual route
   creation/exposure/activation on Hawk, external configuration changes, deployment and external repo edits need separate
-  owner authorization and corresponding repo workflow. P2 must validate the real authorized route/socket path and physical
-  devices before closure; local doubles do not discharge those obligations. No authentication or activation in the gate.
+  owner authorization and corresponding repo workflow. P2 must validate the real authorized route/socket path and Hawk Chromium
+  desktop admission before closure. Local doubles do not discharge those obligations. No authentication or activation in the gate.
 
 ## Owner decisions to confirm in review
 
@@ -43,7 +44,7 @@ below are proposed for digest approval, not authorization to implement, deploy, 
 | Q1 — Is non-remount in-place update a P2 obligation? The parent requires evidence before claiming it, but assigns no phase for a new supported update path. | No. Keep P1 explicit reset/ACK lifecycle; a future in-place path requires a separate approved parity change. Do not add that optional optimization to P2 by inference. |
 | Q2 — How should an args/Fixture-only winner be promoted? The parent allows input-only Variants but describes module replacement, not an automatic CSF source rewrite. | Require explicit source replacement(s). Before any deletion, actually mount the candidate base with no Variant override or input patch and verify its applied inputs match the current renderer-verified declared winner. Otherwise InputPromotionRequired or unavailable/invalid receipt, no mutation. No generic CSF codemod or static-only success. |
 | Q3 — Does a Flow require branching or cross-Scene transient state? The parent specifies Script transitions but no graph syntax. | Linear literal Flow membership within a Section, advance only on successful typed Script completion, fresh Frame runtime per Scene; no implicit state transfer or branching DSL. |
-| Q4 — What are the target-device latency/memory envelopes and available physical targets? The parent gives provisional caps and pan policy, not absolute cold/settle or memory SLAs. | Arrange actual authorized route and desktop/tablet/phone including physical iOS/WKWebView. T12 returns preliminary measurements and proposed envelopes/caps; separate G-admission owner checkpoint approves them before T13 final runs. Retain current pan threshold, no emulation substitute or self-approval. |
+| Q4 — What desktop acceptance envelope follows from the T12 measurements? | Use the authorized route and actual Host on Hawk Chromium desktop. The owner deferred all physical-device and Safari/WKWebView measurements to a future change on 2026-12-14. The T12 receipts support the proposed req-cp2008 envelope. The separate G-admission owner checkpoint records approval before T13. Retain the current pan threshold. |
 | Q5 — Approve the external route-contract prerequisite? Existing hostname-only Add replaces and Remove deletes without incarnation comparison. | Yes: arrange a separate Columbus change X1 with incarnation-bound conditional create/idempotent reuse/delete and independently verifiable mapping; approve its target interface before T2/T3a and verify delivery before real integration. No fallback to unconditional hostname operations, no Columbus edits in this package. |
 
 These are reviewable decisions, not permission to widen the phase. Q1 is deliberately excluded absent an approved amendment;
@@ -55,12 +56,12 @@ Q2–Q5 have the conservative contracts below. Any different answer affecting re
   in req-5bc003. Its exact target contract is approved before T2/T3a; verified delivery is a prerequisite to completing their
   real adapter integration. Local work may use the target-contract fake while delivery is pending, but cannot claim that
   dependency discharged. No legacy hostname-only create/delete fallback. X1 is outside Construct ownership.
-- **G-route:** separate explicit authorization for actual route/config/activation and physical device access, after X1 delivery
-  and before T12 real-device measurements. Not implied by P2 spec approval; no route activation from a local task gate.
-- **G-admission (Q4):** after T12 preliminary receipts, the planner obtains and records owner approval of the exact per-target
-  envelope document/digest (cold/settle p95, deadline, memory ceiling, cap, devices/workload). T13 is blocked until this
-  non-task checkpoint is recorded. No executor sets or approves its own final thresholds; changed envelopes require a new
-  checkpoint and repeated acceptance, and any contract change requires an approved spec amendment.
+- **G-route:** separate explicit authorization for actual route/config/activation, after X1 delivery and before T12
+  actual Host measurements. Not implied by P2 spec approval. No route activation from a local task gate.
+- **G-admission (Q4):** after T12, the planner records owner approval of the exact amended change digest containing the
+  proposed desktop envelope (cold/settle p95, deadline, memory ceiling, cap and workload). Record that approval as the
+  separate G-admission checkpoint before executing T13. No executor sets or approves its own final thresholds. Changed
+  envelopes require a new checkpoint and repeated acceptance, and any contract change requires an approved spec amendment.
 
 ## Task breakdown
 
@@ -79,8 +80,8 @@ Q2–Q5 have the conservative contracts below. Any different answer affecting re
 | T9 | T7–T8 | Shared catalogue geometry in the actual stage/renderer, focus/keyboard dispatch and applied overlap; real touch input. | req-cp1007, req-5bc002, req-5bc003, req-5bc00f, req-5bc00g |
 | T10 | T4,T8–T9 | Variant comparison preserves declared initial Fixture-only alternatives; explicit common override/clear, device/theme and correlated scroll sync in real Host. | req-cp2007, req-5bc00b, req-5bc00c, req-5bc00f, req-5bc00g |
 | T11 | T1a,T7–T8,T10 | Script-controlled Frame/Flow UI, step/run/reset and linear Scene transition coordinator. | req-cp2007, req-cp1006, req-5bc002, req-5bc00g |
-| T12 | T2–T11, X1 delivery, G-route | Preliminary actual Host/device performance harness and measurements including route/layout; propose per-target envelopes, no final admission verdict or approval. | req-cp2002, req-cp2003, req-cp2006, req-cp2008 |
-| T13 | T12, G-admission | Final independent actual Host/device runs against the approved envelope; real route/socket/sidecar/physical acceptance receipts. | req-cp2002, req-cp2003, req-cp2006, req-cp2008, req-5bc003, req-5bc004, req-5bc009, req-5bc00f |
+| T12 | T2–T11, X1 delivery, G-route | Preliminary actual Host performance harness and Hawk Chromium desktop measurements including route/layout. Propose the desktop envelope for the separate G-admission checkpoint. | req-cp2002, req-cp2003, req-cp2006, req-cp2008 |
+| T13 | T12, G-admission | Final independent Hawk Chromium desktop runs with the actual Host against the approved desktop envelope, including real route/socket/sidecar acceptance receipts. | req-cp2002, req-cp2003, req-cp2006, req-cp2008, req-5bc003, req-5bc004, req-5bc009, req-5bc00f |
 | T14 | T1a–T13 | `construct-design` skill, knowledge/link gate, area map, ADR lineage, reproducible package delivery and final integration evidence. | req-5bc001, req-5bc005, req-cp2008 |
 
 Register new Canvas/dev paths and the Canvas domain spec in the area map when introduced. Add
@@ -790,33 +791,59 @@ recording timeline. No branching DSL, external capture, visual diff or Snapshot 
 
 ### ADDED req-cp2008: Target-device admission and operational acceptance (req-cx0008)
 
-P2 closure requires T13 actual Host receipts, not S1 iframe-pool numbers or desktop emulation. Exercise representative full-screen
+P2 closure requires T13 receipts from the actual fixed-origin Host and Hawk Chromium desktop. Exercise representative full-screen
 Scenes with async/large Fixtures, real CSF Scripts, multiple scoped Variants, thumbnails/evictions, actual chrome/gesture/input
-and route/socket/sidecar path. Use target desktop and physical tablet/phone, including actual iOS/iPadOS WebKit/WKWebView as
-applicable and the Mac fixed-Host shell when targeted; record device/OS/browser/
-Host build, renderer commit/locks, DPR/orientation, workload, route/session and test method. Build/sign desktop only on Mac.
-Local separate-process harness proves correctness and captures comparable Linux measurements; use explicit owner authorization
-for actual external route and devices, keep them out of automatic local gate.
+and the authorized route/socket/sidecar path. Record machine, OS, browser and Host build, renderer commit/locks, DPR/orientation,
+workload, route/session and test method. Local separate-process tests, S1 iframe numbers and desktop emulation do not substitute
+for T13. Keep external route use explicitly owner-authorized and outside the automatic local gate. Build/sign desktop only on Mac.
+
+All physical-device and Safari/WKWebView measurements are deferred to a separately approved future change, including MacBook
+Safari, iPad Safari, iPhone Safari, iOS WKWebView and measurement of the macOS fixed-Host shell. P2 acceptance is limited to
+Hawk Chromium desktop.
 
 6/3/2 are provisional maxima (desktop/tablet/phone), never guaranteed. For each tested capacity retain raw cold navigation/
 ready and warm settle durations (distinguish cold vs warmed Vite graph and post-gesture admission), p50/p95/max and deadline/
-failure counts. In at least three independent runs per target exercise sustained pans/pinches with queued HMR/Fixture/device swaps,
-record rAF intervals, p95 and count >50 ms. Current Host bad pan is p95 >34 ms or >=4 intervals >50 ms; retain/adapt two-bad-pan
-step-down and memory/touch/save-data degradation, test its effect. Require no heavy admission/swap start during active gesture,
+failure counts. In at least three independent Hawk Chromium desktop runs exercise sustained pans/pinches with queued HMR/
+Fixture/device swaps. Record rAF intervals, p95 and count >50 ms. Current Host bad pan is p95 >34 ms or >=4 intervals >50 ms.
+Retain/adapt two-bad-pan step-down and memory/touch/save-data degradation and test its effect. Require no heavy admission/swap start during active gesture,
 valid queue drains after settle, selected stable cap passes pan threshold in repeated runs and app input stays responsive.
 If not, lower cap (including below 2 if required), adjust admission, repeat; do not raise cap beyond evidence.
 
 Record baseline/live/post-disposal heap where available and actual process/device memory with platform-appropriate method,
 at least ten eviction/reassignment cycles; verify bounded live/retiring document count and balanced Frame acquisitions/releases,
 no progressive leaked scopes/queue or unbounded memory growth. Distinguish browser caches and JS heap from process memory; no
-claim of total release merely from GC. Q4: T12 preliminary measurements propose per-target cold/settle p95 limits, deadline,
-memory ceiling and cap; no approval/pass in that task. Separate G-admission owner checkpoint records approved envelope digest;
-only then T13 repeats independent runs and reports p95/max/peak against it, no valid workload deadline failures or progressive
-leak. Changed envelopes require new checkpoint/repeated runs, not post-hoc pass. Missing physical
-or authorized route/write evidence, failed admission or unaccepted envelopes leave P2 acceptance open; do not claim 6/3/2 go or
-close without evidence or a separately approved amendment. Retain raw samples including failures, exact commands, logs/hashes.
+claim of total release merely from GC.
+
+T12a measured the real Host with Chromium 158.0.8127.88 on Hawk at 1920 × 993 CSS pixels and DPR 1. The three independent
+baseline runs recorded cold-ready p95/max of 10.669 s and warm-settle p95/max of 6.032 s from nine valid intervals. The
+supplemental clock run recorded a valid warm settle of 7.588 s. Three baseline cross-document HMR intervals remain in the
+raw observations. The measured settle series uses intervals within one document clock. Aggregate Chromium peak PSS was
+1,064 MiB, with 867–1,031 MiB still resident at the empty-pool checkpoints. One regular pan had four intervals over 50 ms,
+meeting the existing bad-pan rule despite the pooled p95 of 33.3 ms. T13 must verify the stable cap and memory trend.
+
+The cold acceptance archive contains the baseline at
+`acceptance/construct/construct-p2-t12a-live.RvJnPX/desktop-summary.json`
+(`sha256:34f4e1405d28b1856a0964433d22505162d56c015e4323906a45d8f765d269c7`) and the supplemental
+`desktop-clock-check-summary.json` (`sha256:a2f2639d6ff93c855b828fba8bfce09a0ad47013f27038170b7a74fce87a5619`)
+in the same directory.
+
+The proposed Q4 envelope uses the T12a queue workload with async/large Fixtures, real Scripts and scoped Variants.
+
+| Hawk Chromium desktop metric | Proposed limit |
+| --- | --- |
+| Cold ready p95 | 13 s from navigation start to the initial ready set, with a fresh browser profile and Vite cache |
+| Warm settle p95 | 9 s from gesture end to the requested ready set, with a warmed Vite graph |
+| Ready/settle deadline | 24 s per valid workload attempt from its timing origin, retaining the T12a recorder budget |
+| Peak browser memory | 1,280 MiB aggregate Chromium process PSS, measured with CDP process IDs and Linux `/proc/<pid>/smaps_rollup` |
+| Desktop pool | At most six counted slots, subject to repeated pan, memory, eviction and degradation evidence for the stable cap |
+
+The p95 and memory limits provide headroom over the observed maxima. A pass requires the separate G-admission owner checkpoint
+and independent T13 receipts reporting p95/max/peak against that exact approved envelope. Require zero valid workload deadline
+failures and no progressive leak. Preserve failed and incomplete samples, exact commands, logs and hashes. Missing Hawk desktop
+or authorized route/write evidence, failed admission or an unapproved envelope leaves P2 acceptance open. A changed envelope
+requires a new checkpoint and repeated acceptance.
 - Verified-by: `check:verify`
-- Verified-by: manual:owner-accepted real Host target-device latency, pan, memory and eviction receipts (T13 after G-admission)
+- Verified-by: manual:owner-accepted real Host Hawk Chromium desktop latency, pan, memory and eviction receipts (T13 after G-admission)
 
 ## Verification
 
@@ -840,18 +867,18 @@ including byte-identical v1/addon protocol. These are implementation acceptance 
 | T6 — Canvas documents/cache | Real Host read-only/thumbnail Canvas selection and AST section/frame/group ids, logical positions, drag at non-unit zoom writes once on end, reload/conflict persistence, no camera/offline/invalid edits; stable routing/last-good statuses. Canvas response CSP exact registered origin vs offline none, legacy response unchanged. Internal Host-origin headless parent (T3b) captures after ready/idle/freeze, awaits doc cleanup, never direct renderer; failure/no ACK/stale identity yields no current thumbnail. **Cache isolation:** same Story/graph with different globals and locale/timezone/other boot environment yields distinct full-normalized digests and actual applied receipts; no wrong cache hit or dropping unsupported variation. Layout/index-only change preserves unaffected preview identity. Full live gesture/navigation/CSP teardown is T7, not T6. |
 | T7 — pool/CSP/lifecycle | Actual browser Host + real pool/renderer: Host open first before dev registers, event adds source but cannot widen old CSP or admit v2 via legacy wildcard; selection navigates fresh same-origin Canvas doc with exact dev frame/connect policy; only then live frame/direct layout allowed. Route revoked/replaced while live => block writes/admission, await document ACK or explicitly fail/discard, navigate fresh readonly/new policy without old origin; stale cap/port/revision cannot act. Legacy behavior unchanged. Exact origin/source/identity/gen/request, bounded slots incl pending/retiring, malformed/unsupported rejected; live pan/zoom/focus/page stable, thumbs until ready, coalesce gesture and settle scheduling, no heavy admission mid-pan. Same-graph frame ACK then fresh gen, different graph/env doc ACK before nav; actual HMR affected graph switch, delayed loader/Script/update/replace/dispose races, async release, failed/no ACK => no safe reuse, duplicate dispose joins. Preserve unchanged docs on unrelated index/layout, bounded resilience retry. P1/v1 regressions. |
 | T8 — live controls | Real typed setting/action on actual Model/atom/Effect, metadata projection and ready target descriptors join; no function/Layer serialization. Valid normalize/ACK, invalid type/range/step/option/unknown/disabled/unsupported and duplicate action request, one-shot executed once, bounded error and actual state on failed operation, stale generation and pending writes reset; no report echo. Args reset vs transient setting state, resourceful Fixture still replaces before acquisition. Same inline/overflow store, absent/false, compatibility controls, danger confirmation/priority/picker behavior and v1 regression. |
-| T9 — device/keyboard | Actual Host and renderer catalogue ids/orientations/safe areas/shell/theme, focus reports without input text, valid auto/manual keyboard layouts and measured applied overlap, native resize no double subtraction, invalid layout/height/stale ACK, real touch input (no synthetic keys), device change close/reset, picker outside press/inert. Existing legacy geometry/keyboard and UI tests pass; physical input receipt in T13. |
+| T9 — device/keyboard | Actual Host and renderer catalogue ids/orientations/safe areas/shell/theme, focus reports without input text, valid auto/manual keyboard layouts and measured applied overlap, native resize no double subtraction, invalid layout/height/stale ACK, real touch input (no synthetic keys), device change close/reset, picker outside press/inert. Existing legacy geometry/keyboard and UI tests pass. |
 | T10 — comparison | Base/two scoped alternatives including Fixture-only Variant: initial each declared Fixture/preset/args rendered, no implicit common override; explicit compatible group sync applies selected provider only, clear restores each member's original declaration including Fixture-only choice, offscreen re-admit follows declaration+active override. Named empty/huge/latency/failures, group device/appearance, actual selected-provider counters, no unselected acquisition; incompatible/failed/busy/offscreen pending/mixed, no false global success. Common root/named scroll normalize/clamp, correlated/no feedback, stale/unsupported ignored, sibling independence and no action/Script replay. |
 | T11 — Scripts/flows | Real multi-Scene literal Flow and typed play builder: normal play once vs zero controlled, step/run/reset, only successful member completion advances after idle/teardown/new ready, terminal/no-play handled, fresh runtime and declared inputs, no transient state or hooks replay. Reject invalid Scene/non-Script flow or normal manual run, error/timeout stays current, duplicate/busy/cancellation during transition, navigation/source change/dispose prevents late advance. Existing P1 conformance unchanged. |
-| T12 — preliminary measurement | After X1 delivery/G-route, actual Host and physical targets/route/layout measurement setup, representative workload and preliminary raw cold/settle/pan/memory/eviction/degradation receipts per req-cp2008; propose target-specific limits/caps, include failed samples. No acceptance verdict or approval within T12. Hand proposed envelope document/digest to planner for separate G-admission; missing access is pending, never substitute emulation. |
-| T13 — final acceptance | Requires recorded G-admission approved envelope digest. Real Host full authorized route/socket/registry/dev and committed sidecar persistence (decisions 7/8), local gate already passes target fake; actual desktop + physical tablet/phone/iOS/WKWebView receipts independent final runs against fixed cold/settle p95/deadline/memory/caps <=6/3/2, raw pan/long intervals and repeated eviction counters, off-gesture schedule, degraded bad-pan/input/resilience, failed-slot evidence. No changed threshold/self-approval: fail/pending if unmet or missing; new envelope requires separate checkpoint and rerun. |
+| T12 — preliminary measurement | After X1 delivery/G-route, actual Host on Hawk Chromium desktop with authorized route/layout, representative workload and preliminary raw cold/settle/pan/memory/eviction/degradation receipts per req-cp2008. Include failed samples. Submit the proposed desktop envelope in this amendment for the separate G-admission owner checkpoint. T13 owns the final verdict. |
+| T13 — final acceptance | Requires recorded G-admission approval of the change digest covering the desktop envelope. Verify the real Host full authorized route/socket/registry/dev and committed sidecar persistence (decisions 7/8) in addition to the local gate's target fake. Run independent Hawk Chromium desktop trials against the approved cold/settle p95, deadline, memory ceiling and cap. Keep raw pan/long intervals and repeated eviction counters, off-gesture scheduling, degradation on bad pans, responsive input, resilience and failed-slot evidence. Unmet or missing conditions leave acceptance open. A changed envelope requires a separate checkpoint and rerun. |
 | T14 — delivery | `construct-design` skill and actual CLI workflow, all knowledge/skill links incl negative broken link, installed package all three skills/knowledge/dev assets and frozen offline Nix builds, no P3 tooling. `verify-canvas` and P1/legacy full gate green with no P1 Biome warnings. ADRs record only topology supersession; correct area map and approved delta baselines/paths at closure. |
 
 Run `nix develop -c vasco spec check --require-specs` and `nix develop -c just verify` before each implementation commit,
-`just verify-canvas` as it grows, and re-run at closure. Retain test traces, byte/reference hashes, actual version/environment/
-device receipts, X1 verified delivery, G-route and G-admission approvals and route/write acceptance results. Manual checkpoints
-are not automatic task actions; no simulated evidence for physical or external gates. Preserve parent approval digest and P1
-Living Specs outside MODIFIED set. Do not close this Draft, or start implementation, until its exact digest is approved and
-the approval checkpoint committed.
+`just verify-canvas` as it grows, and re-run at closure. Retain test traces, byte/reference hashes, actual version/environment
+and Hawk Chromium desktop receipts, X1 verified delivery, G-route and G-admission approvals and route/write acceptance results.
+Manual checkpoints require actual desktop or external integration evidence as specified. Preserve parent approval digest and P1
+Living Specs outside MODIFIED set. Record and commit the exact amended digest approval checkpoint before T13, remaining T14
+work or closure.
 - Verified-by: `check:verify`
-- Verified-by: manual:owner-authorized X1 delivery, actual route/layout and target-device admission acceptance after G-admission (T13)
+- Verified-by: manual:owner-authorized X1 delivery, actual route/layout and Hawk Chromium desktop admission after G-admission (T13)
