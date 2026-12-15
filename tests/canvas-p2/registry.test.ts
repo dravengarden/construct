@@ -793,6 +793,9 @@ describe('owner-confirmed Canvas removal', () => {
     let cache = open();
     const db = new Database(file);
     try {
+      // synchronous is connection-local. Check the actual purge writer, not the fixture connection.
+      const writer: Database = Reflect.get(cache, 'db');
+      expect(writer.query('PRAGMA synchronous').get()).toEqual({ synchronous: 2 }); // FULL
       const lease = await f.lease();
       await f.registry.request(uid, { op: 'dev-unregister', ...leaseReq(lease) });
       const id = f.registry.list()[0]!.id;

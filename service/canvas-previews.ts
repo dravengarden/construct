@@ -70,7 +70,8 @@ export class CanvasPreviewCache {
     readonly verifier: CanvasVerifier,
   ) {
     this.db = new Database(file, { create: true, strict: true });
-    this.db.exec(`PRAGMA journal_mode=WAL; PRAGMA foreign_keys=ON; PRAGMA synchronous=NORMAL;
+    // The purge must be durable before the separate registry commits removal.
+    this.db.exec(`PRAGMA journal_mode=WAL; PRAGMA foreign_keys=ON; PRAGMA synchronous=FULL;
       CREATE TABLE IF NOT EXISTS previews(key TEXT PRIMARY KEY,canvas_id TEXT NOT NULL,member_id TEXT NOT NULL,receipt TEXT NOT NULL,image BLOB NOT NULL,touched INTEGER NOT NULL);
       CREATE TABLE IF NOT EXISTS requests(key TEXT PRIMARY KEY,effective TEXT NOT NULL REFERENCES previews(key) ON DELETE CASCADE,touched INTEGER NOT NULL);
       CREATE INDEX IF NOT EXISTS preview_last ON previews(canvas_id,member_id,touched);
