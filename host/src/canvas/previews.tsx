@@ -27,6 +27,7 @@ export function useCanvasPreviews(id: string, inputs: PreviewInput[], paused: bo
   const [entries, setEntries] = useState<Record<string, PreviewEntry>>({});
   const cache = useRef(new Map<string, PreviewResult>());
   useEffect(() => {
+    if (!plan.length) cache.current.clear();
     const activeMembers = new Set(plan.map((input) => input.request.memberId));
     setEntries((prior) => Object.fromEntries(Object.entries(prior).filter(([id]) => activeMembers.has(id))));
     if (paused) return;

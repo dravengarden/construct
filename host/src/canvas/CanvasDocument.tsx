@@ -17,13 +17,12 @@ import type { IndexedMember, PublicCanvas } from '../../../packages/construct-co
 import { frameGeometry } from '../../../packages/device-catalogue/src';
 import {
   type CanvasDocumentPolicy,
-  type CanvasSummary,
   canvasDocumentPolicy,
   canvasNavigateSchema,
   canvasUrl,
 } from '../../../shared/canvasNavigation';
 import { hostUrl, type ReviewSummary } from '../../../shared/types';
-import { api, subscribeEvents } from '../api';
+import { ApiError, api, subscribeEvents } from '../api';
 import { Backdrop } from '../Backdrop';
 import { Glass, Pill, ThemePill, ZoomPill } from '../Chrome';
 import { useProfile } from '../capability';
@@ -42,6 +41,7 @@ import { usePlayback } from './playback';
 import { CanvasPool, type DesiredCanvasFrame, type PoolEvent, type PoolSlotSnapshot } from './pool';
 import { hasImage, type PreviewInput, Thumbnail, useCanvasPreviews } from './previews';
 import { CanvasSurface, type LayoutDrag, type SurfaceHandle, type VisibleMember } from './Surface';
+import { useCanvasSources } from './useCanvasSources';
 import {
   type CanvasView,
   catalogueManifest,
@@ -63,7 +63,7 @@ export function CanvasDocument({ policy }: { policy: CanvasDocumentPolicy }) {
   const [view, setView] = useState<CanvasView>(readCanvasView);
   const [deviceChoices, setDeviceChoices] = useState(() => readDeviceChoices(policy.canvasId));
   useEffect(() => writeDeviceChoices(policy.canvasId, deviceChoices), [policy.canvasId, deviceChoices]);
-  const [sources, setSources] = useState<CanvasSummary[]>([]),
+  const [sources, refreshCanvases] = useCanvasSources(),
     [reviews, setReviews] = useState<ReviewSummary[]>([]);
   const [picker, setPicker] = useState<HTMLElement | null>(null);
   const [notice, setNotice] = useState(''),
@@ -181,9 +181,9 @@ export function CanvasDocument({ policy }: { policy: CanvasDocumentPolicy }) {
     [stopAdmission],
   );
   const refreshSources = useCallback(() => {
-    void api.canvases().then(setSources, () => undefined);
+    refreshCanvases();
     void api.reviews().then(setReviews, () => undefined);
-  }, []);
+  }, [refreshCanvases]);
   const refresh = useCallback(async () => {
     const seq = ++refreshSequence.current;
     try {
@@ -217,7 +217,16 @@ export function CanvasDocument({ policy }: { policy: CanvasDocumentPolicy }) {
     } catch (error) {
       if (seq !== refreshSequence.current || leavingRef.current) return;
       stopAdmission();
+      const absent = error instanceof ApiError && error.status === 404 && error.code === 'not_found';
+      if (absent) {
+        canvasRef.current = null;
+        layoutReceipt.current = null;
+        setCanvas(null);
+        setOverrides({});
+        setNotice('');
+      }
       await beforeLeave.current().catch(() => undefined);
+      if (absent || seq !== refreshSequence.current || leavingRef.current) return;
       setNotice(`Canvas unavailable: ${String(error)}`);
       setCanvas((previous) => {
         const next = previous
@@ -233,9 +242,10 @@ export function CanvasDocument({ policy }: { policy: CanvasDocumentPolicy }) {
     refreshSources();
     const unsubscribe = subscribeEvents(
       (event) => {
-        if (event.type === 'canvas-changed') {
+        if (event.type === 'canvas-changed' || event.type === 'canvas-removed') {
           refreshSources();
-          if (event.ids.includes(policy.canvasId)) void refresh();
+          if (event.type === 'canvas-removed' ? event.id === policy.canvasId : event.ids.includes(policy.canvasId))
+            void refresh();
         } else if (event.type === 'canvas-navigate') {
           const target = canvasNavigateSchema.safeParse(event.target),
             seen = `${event.seq}@${event.at}`;
@@ -864,7 +874,9 @@ export function CanvasDocument({ policy }: { policy: CanvasDocumentPolicy }) {
         )
       ) : (
         <Backdrop glow={null}>
-          <Typography sx={{ m: 'auto', color: tokens.textMuted }}>Loading Canvas…</Typography>
+          <Typography sx={{ m: 'auto', color: tokens.textMuted }}>
+            {blocked ? 'Canvas unavailable' : 'Loading Canvas…'}
+          </Typography>
         </Backdrop>
       )}
       <Box

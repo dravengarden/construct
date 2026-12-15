@@ -3,6 +3,7 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
+import { agentRequest } from '../../cli/main';
 import { bootFor } from '../../packages/construct-core/src/admission';
 import { canonicalJson } from '../../packages/construct-core/src/identity';
 import type { PreviewRequest, PreviewResult } from '../../packages/construct-core/src/preview-contract';
@@ -573,6 +574,57 @@ export const BadCleanup = meta.story({
     await reopened.close();
   }
   assert.equal(fs.readFileSync(sidecar, 'utf8'), winner);
+  // One tab receives the invalidation live. A second misses it while its event stream is down.
+  const home = await hostContext.newPage();
+  const listed = home.getByText('Example states', { exact: true });
+  await home.goto(f.hostOrigin, { waitUntil: 'domcontentloaded' });
+  await listed.waitFor();
+  const missed = await hostContext.newPage();
+  const reconnect = Promise.withResolvers<void>();
+  let attempts = 0;
+  await missed.route('**/api/events', async (route) => {
+    if (++attempts === 1) return route.abort();
+    await reconnect.promise;
+    await route.continue();
+  });
+  try {
+    await missed.goto(canvasUrl(f.hostOrigin, { canvas: canvasId }), { waitUntil: 'domcontentloaded' });
+    await missed.getByTestId('construct-canvas-surface').waitFor();
+    // A late invalidation is only a hint. A record present under the id must stay selected.
+    const revalidated = page.waitForResponse(
+      (response) => decodeURIComponent(new URL(response.url()).pathname) === `/api/canvases/${canvasId}`,
+    );
+    f.events.emit({ type: 'canvas-removed', id: canvasId });
+    assert.equal((await revalidated).status(), 200);
+    await surface.waitFor();
+    const target = { op: 'canvas-remove', id: canvasId };
+    const plan = (await agentRequest(f.sockPath, { ...target, dryRun: true })) as {
+      revision: string;
+      eligible: boolean;
+    };
+    assert(plan.eligible);
+    assert.deepEqual(await agentRequest(f.sockPath, { ...target, confirm: true, revision: plan.revision }), {
+      id: canvasId,
+      outcome: 'removed',
+    });
+    await surface.waitFor({ state: 'detached' });
+    await listed.waitFor({ state: 'detached' });
+    assert.equal(await missed.getByTestId('construct-canvas-surface').count(), 1);
+    reconnect.resolve();
+    for (const tab of [page, missed]) {
+      await tab.getByTestId('construct-canvas-surface').waitFor({ state: 'detached' });
+      await tab.getByText('Canvas unavailable', { exact: true }).first().waitFor();
+      assert.equal(await tab.getByTestId('canvas-thumbnail').count(), 0);
+      assert.equal(await tab.locator('iframe').count(), 0);
+    }
+    assert(attempts > 1);
+    assert.equal((await f.previews.get(canvasId, offlineRequest)).status, 'unavailable');
+    assert.equal(fs.readFileSync(sidecar, 'utf8'), winner);
+  } finally {
+    reconnect.resolve();
+    await missed.close();
+    await home.close();
+  }
   assert(!pageErrors.length, pageErrors.join('\n'));
   console.log(
     'T6 actual Host layout receipts',

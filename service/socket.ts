@@ -11,6 +11,7 @@ import {
   type CanvasNavigateTarget,
   canvasCheckRequestSchema,
   canvasLookupSchema,
+  canvasRemoveSchema,
   canvasUrl,
 } from '../shared/canvasNavigation';
 import { CanvasInputError } from '../shared/canvasPaths';
@@ -19,6 +20,7 @@ import { isReviewId, readReviewConfig } from '../shared/reviewConfig';
 import { fetchStorybookJson } from '../shared/storybookFetch';
 import type { ServerEvent } from '../shared/types';
 import { hostUrl, type NavigateTarget, type Shell } from '../shared/types';
+import type { CanvasPreviewCache } from './canvas-previews';
 import { type CanvasRegistry, CanvasRegistryError } from './canvas-registry';
 import type { CanvasVerifier } from './canvas-verifier';
 import { type PeerCred, peerCred } from './peercred';
@@ -28,6 +30,7 @@ import { summarize } from './telemetry';
 export interface SocketDeps {
   registry: ReviewRegistry;
   canvases?: CanvasRegistry;
+  canvasPreviews?: CanvasPreviewCache;
   canvasVerifier?: CanvasVerifier;
   navigateCanvas?: (target: CanvasNavigateTarget) => void;
   hostOrigin: string;
@@ -74,6 +77,19 @@ export async function handleAgentRequest(deps: SocketDeps, actor: string, req: u
       if (error instanceof CanvasRegistryError) return fail(error.code, error.message);
       if (error instanceof CanvasInputError) return fail('invalid', error.message);
       return fail('unavailable', 'Verified dev index/route unavailable');
+    }
+  }
+  if (r.op === 'canvas-remove') {
+    const parsed = canvasRemoveSchema.safeParse(req);
+    if (!parsed.success) return fail('invalid', 'Invalid Canvas removal request');
+    const uid = /^agent:(\d+)$/.exec(actor);
+    if (!uid) return fail('forbidden', 'Attested owner required');
+    if (!deps.canvases || !deps.canvasPreviews) return fail('unavailable', 'Canvas storage unavailable');
+    try {
+      return { ok: true, result: await deps.canvases.remove(Number(uid[1]), parsed.data, deps.canvasPreviews) };
+    } catch (error) {
+      if (error instanceof CanvasRegistryError) return fail(error.code, error.message);
+      return fail('unavailable', 'Canvas removal storage failure');
     }
   }
   if (r.op === 'canvas-check') {

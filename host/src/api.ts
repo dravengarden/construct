@@ -22,6 +22,15 @@ const routeOf = (path: string) =>
     .replace(/^\/api\/canvases\/[^/]+/, '/api/canvases/:id')
     .replace(/^\/api\/bars\/.+/, '/api/bars/*');
 
+export class ApiError extends Error {
+  constructor(
+    readonly status: number,
+    readonly code: string | undefined,
+    message: string,
+  ) {
+    super(message);
+  }
+}
 async function call<T>(path: string, init: RequestInit = {}): Promise<T> {
   let res: Response;
   try {
@@ -37,14 +46,16 @@ async function call<T>(path: string, init: RequestInit = {}): Promise<T> {
   }
   if (!res.ok) {
     record(res.status >= 500 ? 'error' : 'warning', 'host.api_error', { route: routeOf(path), status: res.status });
+    let code: string | undefined;
     let msg = `${res.status}`;
     try {
-      const j = (await res.json()) as { error?: { message?: string } };
+      const j = (await res.json()) as { error?: { code?: string; message?: string } };
+      code = j.error?.code;
       msg = j.error?.message ?? msg;
     } catch {
       /* not JSON */
     }
-    throw new Error(msg);
+    throw new ApiError(res.status, code, msg);
   }
   const type = res.headers.get('content-type') ?? '';
   return (type.includes('json') ? await res.json() : await res.text()) as T;

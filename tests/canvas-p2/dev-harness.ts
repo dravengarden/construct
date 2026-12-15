@@ -169,6 +169,7 @@ export async function devHarness(options?: {
     canvases: registry,
     hostOrigin: effectiveHostOrigin,
     canvasVerifier: verifier,
+    canvasPreviews: previews,
     emit: (e) => events.emit(e),
     allowedUids: [uid],
   });

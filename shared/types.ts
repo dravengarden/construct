@@ -94,6 +94,7 @@ export type ServerEvent =
   | { type: 'review-changed' | 'review_updated'; ids: string[] }
   | { type: 'navigate'; target: NavigateTarget; seq: number; at: number }
   | { type: 'canvas-navigate'; target: CanvasNavigateTarget; seq: number; at: number }
+  | { type: 'canvas-removed'; id: string }
   | { type: 'canvas-changed'; ids: string[]; sessionId: string; incarnation: string; indexRevision: number }
   | {
       type: 'snapshot-ready';

@@ -1,10 +1,12 @@
+import { Database } from 'bun:sqlite';
 import { describe, expect, test } from 'bun:test';
 import { once } from 'node:events';
 import fs from 'node:fs';
 import path from 'node:path';
 import { resolveCanvas } from '../../cli/canvas/static';
 import { agentRequest, runCli } from '../../cli/main';
-import { canonicalJson } from '../../packages/construct-core/src/identity';
+import { admissionFor, bootFor } from '../../packages/construct-core/src/admission';
+import { assignmentIdentity, canonicalJson } from '../../packages/construct-core/src/identity';
 import { canonicalLayout, INDEX_BYTES } from '../../packages/construct-core/src/layout-contract';
 import {
   type DevIndex,
@@ -15,6 +17,7 @@ import {
   type RouteRetire,
 } from '../../packages/construct-core/src/registry-contract';
 import { boundedDevFetch, type DevReadEndpoint } from '../../service/canvas-index';
+import { CanvasPreviewCache } from '../../service/canvas-previews';
 import { CanvasRegistry } from '../../service/canvas-registry';
 import {
   ConditionalRouteFake,
@@ -23,13 +26,14 @@ import {
   ROUTE_TTL_MS,
   routeOperationId,
 } from '../../service/canvas-routes';
+import { CanvasVerifier } from '../../service/canvas-verifier';
 import { HawkRouteError } from '../../service/hawk-routes';
 import { createFetchHandler, EventHub } from '../../service/http';
 import { ReviewRegistry } from '../../service/reviews';
 import { startAgentSocket } from '../../service/socket';
 import { ReviewStore } from '../../service/store';
 import { canvasNavigateSchema, canvasUrl } from '../../shared/canvasNavigation';
-import { hashBytes } from '../../shared/canvasPaths';
+import { hashBytes, hashData } from '../../shared/canvasPaths';
 import type { ServerEvent } from '../../shared/types';
 import { canvasPath, design, makeWorktree, sidecar } from './worktree-fixture';
 
@@ -581,4 +585,345 @@ describe('T2 real agent socket and fixed Host lookup', () => {
       await f.dispose();
     }
   }, 15000);
+});
+
+describe('owner-confirmed Canvas removal', () => {
+  test('strict CLI and kernel peer, offline CAS, duplicate titles, HTTP absence and idempotent retries', async () => {
+    const f = await registeredFixture();
+    const store = new ReviewStore(path.join(f.tree.scratch, 'legacy.sqlite'));
+    store.upsertReview('review', '/legacy/review.jsonc', 'test');
+    const legacy = new ReviewRegistry(store, () => undefined);
+    const cache = new CanvasPreviewCache(
+      path.join(f.tree.scratch, 'previews.sqlite'),
+      f.registry,
+      new CanvasVerifier(f.registry, host, null, null),
+    );
+    const socketPath = path.join(f.tree.scratch, 'agent.sock');
+    const sock = startAgentSocket(socketPath, {
+      registry: legacy,
+      canvases: f.registry,
+      canvasPreviews: cache,
+      hostOrigin: host,
+      emit: (e) => f.events.emit(e),
+      allowedUids: [uid],
+    });
+    const old = process.env.CONSTRUCT_SOCKET;
+    const cli = async (...args: string[]) => {
+      const output: string[] = [];
+      const exit = await runCli(['canvas', 'remove', ...args, '--json'], {
+        cwd: f.tree.root,
+        out: (line) => output.push(line),
+      });
+      return { exit, data: JSON.parse(output[0]!) };
+    };
+    try {
+      if (!sock.listening) await once(sock, 'listening');
+      process.env.CONSTRUCT_SOCKET = socketPath;
+      const second = 'ui/review.canvas.ts';
+      f.tree.put(second, design());
+      f.tree.put(sidecar, '{"version":1,"positions":[]}');
+      f.tree.put('telemetry/events', 'intact');
+      const files = () =>
+        [canvasPath, second, sidecar, 'ui/screen.stories.tsx', 'telemetry/events'].map((file) =>
+          fs.readFileSync(path.join(f.tree.root, file), 'utf8'),
+        );
+      const before = files();
+      f.dev.transform = (index) => ({
+        ...index,
+        canvases: [...index.canvases, resolveCanvas(f.tree.tree, second, index.incarnation)],
+      });
+      const lease = await f.lease();
+      const [first, sibling] = f.registry.list();
+      expect(first!.title).toEqual(sibling!.title);
+      const { id } = first!;
+      const preview = { op: 'canvas-remove', id, dryRun: true };
+      const digest = hashBytes('not current');
+      for (const args of [
+        [canvasPath, '--dry-run'],
+        ['*', '--dry-run'],
+        [first!.title, '--dry-run'],
+        [id.slice(0, -1), '--dry-run'],
+        [id],
+        [id, '--revision', digest],
+        [id, '--confirm'],
+        [id, '--confirm', '--revision', 'bad'],
+        [id, '--dry-run', '--confirm'],
+        [id, '--dry-run', '--json'],
+        [id, '--dry-run', '--dry-run'],
+        [id, '--dry-run', '--force'],
+        [id, sibling!.id, '--dry-run'],
+        [id, '--confirm', '--revision', digest, '--revision', digest],
+      ]) {
+        expect(await cli(...args)).toMatchObject({ exit: 2, data: { error: { code: 'invalid' } } });
+      }
+      for (const invalid of [
+        { ...preview, id: 'review' },
+        { ...preview, uid },
+        { ...preview, confirm: true, revision: digest },
+        { op: 'canvas-remove', id, revision: digest },
+      ]) {
+        await expect(agentRequest(socketPath, invalid)).rejects.toThrow('invalid');
+      }
+      const live = await cli(id, '--dry-run');
+      expect(live.data).toMatchObject({ ...first, eligible: false, blocker: 'live', writeReady: false });
+      const apply = (revision: string) => cli(id, '--confirm', '--revision', revision);
+      expect(await apply(live.data.revision)).toMatchObject({ exit: 1, data: { error: { code: 'live' } } });
+      f.dev.unavailable = true;
+      await f.registry.poll();
+      expect((await cli(id, '--dry-run')).data).toMatchObject({ blocker: 'live', sessionId: null });
+      await f.registry.request(uid, { op: 'dev-unregister', ...leaseReq(lease) });
+      const db = f.registry.db;
+      const changes = () => db.query('SELECT total_changes()').get();
+      const n = changes();
+      const plan = await cli(id, '--dry-run');
+      const revision = hashData([f.registry.detail(id), lease.writeFence]);
+      expect(plan).toMatchObject({ exit: 0, data: { id, eligible: true, revision, blocker: null, status: 'offline' } });
+      expect(changes()).toEqual(n);
+      expect(await apply(digest)).toMatchObject({ exit: 1, data: { error: { code: 'stale' } } });
+      db.prepare('UPDATE canvas_worktrees SET owner_uid=?').run(uid + 1);
+      for (const result of [await cli(id, '--dry-run'), await apply(revision)])
+        expect(result).toMatchObject({ exit: 1, data: { error: { code: 'forbidden' } } });
+      db.prepare('UPDATE canvas_worktrees SET owner_uid=?').run(uid);
+      db.exec("CREATE TRIGGER unavailable BEFORE DELETE ON canvas_records BEGIN SELECT RAISE(ABORT,'db error'); END");
+      expect(await apply(revision)).toMatchObject({ exit: 1, data: { error: { code: 'unavailable' } } });
+      db.exec('DROP TRIGGER unavailable');
+      const retained = () => [
+        db.query('SELECT * FROM canvas_worktrees').all(),
+        db.query('SELECT * FROM canvas_incarnations').all(),
+        store.reviewRows(),
+      ];
+      const history = retained();
+      const route = await f.route.read(f.dev.receipt.origin);
+      await agentRequest(socketPath, { op: 'canvas-open', id, navigate: true });
+      const results = await Promise.all([apply(revision), apply(revision)]);
+      expect(results.map((r) => r.data.outcome).sort()).toEqual(['absent', 'removed']);
+      expect(results.every((r) => r.exit === 0)).toBe(true);
+      expect(f.events.recentNavigate()).toBeNull();
+      expect(f.seen.filter((e) => e.type === 'canvas-removed')).toEqual([{ type: 'canvas-removed', id }]);
+      expect(await cli(id, '--dry-run')).toMatchObject({ exit: 1, data: { error: { code: 'not_found' } } });
+      expect(await apply(revision)).toEqual({ exit: 0, data: { id, outcome: 'absent' } });
+      for (const req of [
+        { op: 'canvas-show', id },
+        { op: 'canvas-open', id, navigate: true },
+      ])
+        await expect(agentRequest(socketPath, req)).rejects.toThrow('not_found');
+      expect(await agentRequest(socketPath, { op: 'canvas-list' })).toMatchObject([{ id: sibling!.id }]);
+      expect(await agentRequest(socketPath, { op: 'canvas-show', id: sibling!.id })).toMatchObject({ id: sibling!.id });
+      const http = createFetchHandler({
+        registry: legacy,
+        canvases: f.registry,
+        hostOrigin: host,
+        csrfToken: 'token',
+        hostDir: null,
+        events: f.events,
+      });
+      const response = await http(
+        new Request(`${host}/api/canvases/${encodeURIComponent(id)}`, {
+          headers: { origin: host, 'sec-fetch-site': 'same-origin', 'x-sbr-csrf': 'token' },
+        }),
+      );
+      expect(response.status).toBe(404);
+      expect(await response.json()).toMatchObject({ error: { code: 'not_found' } });
+      expect(files()).toEqual(before);
+      expect(retained()).toEqual(history);
+      expect(legacy.isKnown('review')).toBe(true);
+      expect(await f.route.read(f.dev.receipt.origin)).toEqual(route);
+    } finally {
+      if (old === undefined) delete process.env.CONSTRUCT_SOCKET;
+      else process.env.CONSTRUCT_SOCKET = old;
+      await new Promise<void>((resolve) => sock.close(() => resolve()));
+      await cache.close();
+      store.close();
+      await f.dispose();
+    }
+  });
+  test('serializes renewal and registration, refuses degraded and expired non-offline rows without expiring them, fences identical successors', async () => {
+    const f = await registeredFixture();
+    const cache = {
+      purge() {
+        throw new Error('unexpected purge');
+      },
+    };
+    try {
+      const first = await f.lease();
+      const id = f.registry.list()[0]!.id;
+      const plan = () => f.registry.remove(uid, { op: 'canvas-remove', id, dryRun: true }, cache);
+      const apply = (revision: string) =>
+        f.registry.remove(uid, { op: 'canvas-remove', id, confirm: true, revision }, cache);
+      const retire = (lease: DevLease) => f.registry.request(uid, { op: 'dev-unregister', ...leaseReq(lease) });
+      const initial = await plan();
+      if (!('revision' in initial)) throw new Error('missing plan');
+      const renew = f.registry.request(uid, { op: 'dev-renew', ...leaseReq(first) });
+      await expect(apply(initial.revision)).rejects.toMatchObject({ code: 'live' });
+      await renew;
+      f.advance(21000);
+      const events = f.seen.length;
+      expect(await plan()).toMatchObject({ eligible: false, blocker: 'not_offline' });
+      await expect(apply(initial.revision)).rejects.toMatchObject({ code: 'not_offline' });
+      expect(f.seen.length).toBe(events);
+      const persisted = f.registry.detail(id)!;
+      const revision = hashData([persisted, first.writeFence]);
+      expect(await plan()).toMatchObject({ revision, eligible: true });
+      const db = f.registry.db;
+      db.prepare("UPDATE canvas_records SET json=json_set(json,'$.title','changed') WHERE id=?").run(id);
+      await expect(apply(revision)).rejects.toMatchObject({ code: 'stale' });
+      db.prepare("UPDATE canvas_records SET json='bad' WHERE id=?").run(id);
+      await expect(plan()).rejects.toMatchObject({ code: 'unavailable' });
+      db.prepare('UPDATE canvas_records SET json=? WHERE id=?').run(JSON.stringify(persisted), id);
+      const next = await f.add(claim('second', 'https://next.example.test', 41112));
+      const registration = f.lease(next);
+      await expect(apply(revision)).rejects.toMatchObject({ code: 'live' });
+      const second = await registration;
+      await retire(second);
+      // Graph ids normally include the incarnation. Replay even those bytes to isolate the fence check.
+      expect(f.registry.detail(id)?.indexRevision).toBe(persisted.indexRevision);
+      db.prepare('UPDATE canvas_records SET json=? WHERE id=?').run(JSON.stringify(persisted), id);
+      expect(f.registry.detail(id)).toEqual(persisted);
+      await expect(apply(revision)).rejects.toMatchObject({ code: 'stale' });
+      expect(await plan()).toMatchObject({ revision: hashData([persisted, second.writeFence]) });
+    } finally {
+      await f.dispose();
+    }
+  });
+
+  test('purge failure keeps the record, interrupted second commit is retryable after restart and cascades only target mappings', async () => {
+    const f = await registeredFixture();
+    const file = path.join(f.tree.scratch, 'previews.sqlite');
+    const open = () => new CanvasPreviewCache(file, f.registry, new CanvasVerifier(f.registry, host, null, null));
+    let cache = open();
+    const db = new Database(file);
+    try {
+      const lease = await f.lease();
+      await f.registry.request(uid, { op: 'dev-unregister', ...leaseReq(lease) });
+      const id = f.registry.list()[0]!.id;
+      const request = {
+        op: 'canvas-remove',
+        id,
+        confirm: true,
+        revision: hashData([f.registry.detail(id), lease.writeFence]),
+      } as const;
+      const apply = () => f.registry.remove(uid, request, cache);
+      for (const key of ['target', 'sibling']) {
+        db.prepare("INSERT INTO previews VALUES(?,?,'member','{}',X'00',1)").run(key, key === 'target' ? id : 'other');
+        db.prepare('INSERT INTO requests VALUES(?,?,1)').run(key, key);
+      }
+      db.exec("CREATE TRIGGER abort_purge BEFORE DELETE ON previews BEGIN SELECT RAISE(ABORT,'purge failed'); END");
+      await expect(apply()).rejects.toThrow('purge failed');
+      expect(f.registry.detail(id)).toBeDefined();
+      expect(db.query('SELECT key FROM requests').all()).toHaveLength(2);
+      db.exec('DROP TRIGGER abort_purge');
+      f.registry.db.exec(
+        "CREATE TRIGGER interrupt BEFORE DELETE ON canvas_records BEGIN SELECT RAISE(ABORT,'interrupted'); END",
+      );
+      await expect(apply()).rejects.toThrow('interrupted');
+      expect(f.seen.filter((e) => e.type === 'canvas-removed')).toHaveLength(0);
+      for (const table of ['previews', 'requests'])
+        expect(db.query(`SELECT key FROM ${table}`).all()).toEqual([{ key: 'sibling' }]);
+      await cache.close();
+      await f.restart();
+      cache = open();
+      f.registry.db.exec('DROP TRIGGER interrupt');
+      expect(f.registry.detail(id)).toBeDefined();
+      expect(await apply()).toEqual({ id, outcome: 'removed' });
+      await cache.close();
+      await f.restart();
+      cache = open();
+      expect(await apply()).toEqual({ id, outcome: 'absent' });
+      expect(f.registry.list()).toHaveLength(0);
+    } finally {
+      db.close();
+      await cache.close();
+      await f.dispose();
+    }
+  });
+
+  test('pending captures and joined reads cannot publish after removal or re-registration', async () => {
+    const f = await registeredFixture();
+    const verifier = new CanvasVerifier(f.registry, host, null, null);
+    const file = path.join(f.tree.scratch, 'previews.sqlite');
+    const cache = new CanvasPreviewCache(file, f.registry, verifier);
+    const started = Promise.withResolvers<void>(),
+      release = Promise.withResolvers<void>();
+    try {
+      const first = await f.lease();
+      const id = f.registry.list()[0]!.id;
+      const member = f.registry.detail(id)!.members[0]!;
+      const request = {
+        memberId: member.id,
+        sessionId: first.sessionId,
+        sourceRevision: member.sourceRevision,
+        graphId: member.graphId,
+        graphRevision: member.graphRevision,
+        assignment: member.assignment,
+        boot: bootFor(member),
+      };
+      const admission = await admissionFor(f.registry.detail(id)!, member);
+      const { assignment, boot, digest } = await assignmentIdentity(
+        { story: member.story, variant: member.variant, args: {}, globals: {}, selection: [], playMode: 'auto' },
+        request.boot,
+      );
+      const pixel = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=';
+      let primed = false;
+      verifier.capture = async () => {
+        if (primed) {
+          started.resolve();
+          await release.promise;
+        }
+        primed = true;
+        return {
+          check: {
+            memberId: member.id,
+            static: 'pass',
+            runtime: 'pass',
+            receipt: {
+              assignment,
+              boot,
+              digest,
+              identity: admission.identity,
+              documentId: 'doc',
+              generation: 1,
+              completed: 'document-disposed',
+            },
+          },
+          image: { mime: 'image/png', base64: pixel },
+        };
+      };
+      const firstRequest = { ...request, assignment: { ...request.assignment, globals: {} } };
+      expect(await cache.get(id, firstRequest)).toMatchObject({ status: 'current' });
+      const delayed = { ...request, assignment: { ...request.assignment, globals: { delay: true } } };
+      const pending = cache.get(id, delayed);
+      const joined = cache.get(id, delayed);
+      await started.promise;
+      await f.registry.request(uid, { op: 'dev-unregister', ...leaseReq(first) });
+      const apply = {
+        op: 'canvas-remove',
+        id,
+        confirm: true,
+        revision: hashData([f.registry.detail(id), first.writeFence]),
+      } as const;
+      const offline = { ...request, sessionId: null };
+      expect((await cache.get(id, offline)).status).toBe('stale');
+      // The offline read starts before removal but still has to validate its receipt asynchronously.
+      const stale = cache.get(id, offline);
+      expect(await f.registry.remove(uid, apply, cache)).toEqual({ id, outcome: 'removed' });
+      expect(await stale).toEqual({ status: 'unavailable', message: 'Canvas retired' });
+      expect(await cache.get(id, request)).toMatchObject({ status: 'unavailable', message: 'Canvas not registered' });
+      const next = await f.add(claim('again', 'https://next.example.test', 41112));
+      await f.lease(next);
+      await expect(f.registry.remove(uid, apply, cache)).rejects.toMatchObject({ code: 'live' });
+      release.resolve();
+      for (const result of await Promise.all([pending, joined]))
+        expect(result).toEqual({ status: 'unavailable', message: 'Canvas retired' });
+      const db = new Database(file);
+      try {
+        expect(db.query('SELECT * FROM previews').all()).toHaveLength(0);
+      } finally {
+        db.close();
+      }
+    } finally {
+      release.resolve();
+      await cache.close();
+      await f.dispose();
+    }
+  });
 });

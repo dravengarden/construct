@@ -10,6 +10,7 @@ import path from 'node:path';
 import { configuredHawkRouteOptions, HawkRouteClient, HawkRouteReader, hawkDevOrigin } from '../service/hawk-routes';
 import type { ServeOptions } from '../service/main';
 import type { TelemetrySummary } from '../service/telemetry';
+import { canvasRemoveSchema } from '../shared/canvasNavigation';
 import {
   type ConfigError,
   formatErrors,
@@ -52,6 +53,8 @@ Usage:
   construct register <file>               register (or re-register) a review file by path
   construct unregister <review-id>        stop showing a review
   construct list [--all]                  registered reviews and their state
+  construct canvas remove <id> --dry-run [--json]
+  construct canvas remove <id> --confirm --revision <digest> [--json]
   construct list --canvas                 registered Canvas sources
   construct show --canvas <id-or-path>    one registered Canvas
   construct open --canvas <id-or-path> [--frame ID] [--device ID] [--landscape]
@@ -110,6 +113,7 @@ export class CliError extends Error {
     message: string,
     readonly exitCode = 1,
     readonly errors: unknown[] = [],
+    readonly serviceError?: { code: string; message: string },
   ) {
     super(message);
   }
@@ -173,7 +177,7 @@ export function agentRequest(socketPath: string, req: unknown): Promise<unknown>
         if (r.ok) resolve(r.result);
         else {
           const code = r.error?.code === 'invalid' ? 2 : 1;
-          reject(new CliError(`${r.error?.code}: ${r.error?.message}`, code, r.error?.errors ?? []));
+          reject(new CliError(`${r.error?.code}: ${r.error?.message}`, code, r.error?.errors ?? [], r.error));
         }
       } catch {
         reject(new CliError('invalid response from the agent socket'));
@@ -344,6 +348,44 @@ export async function runCli(
     case 'help':
       io.out(USAGE);
       return 0;
+    case 'canvas': {
+      // parseArgs collapses duplicates. Compare the raw arguments before allowing a destructive operation.
+      const [action, id, ...options] = rest;
+      const json = options.at(-1) === '--json';
+      if (json) options.pop();
+      const [mode, flagName, revision] = options;
+      const request = canvasRemoveSchema.safeParse({
+        op: 'canvas-remove',
+        id,
+        ...(mode === '--dry-run' && options.length === 1
+          ? { dryRun: true }
+          : mode === '--confirm' && flagName === '--revision' && options.length === 3
+            ? { confirm: true, revision }
+            : {}),
+      });
+      if (action !== 'remove' || !request.success) {
+        const message = 'usage: construct canvas remove <id> (--dry-run | --confirm --revision <digest>) [--json]';
+        if (!asJson) throw new CliError(message, 2);
+        io.out(JSON.stringify({ error: { code: 'invalid', message } }));
+        return 2;
+      }
+      try {
+        const result = await agentRequest(sockPath, request.data);
+        io.out(JSON.stringify(result, null, json ? undefined : 2));
+        return 0;
+      } catch (error) {
+        if (!json) throw new CliError(error instanceof Error ? error.message : String(error));
+        io.out(
+          JSON.stringify({
+            error:
+              error instanceof CliError && error.serviceError
+                ? error.serviceError
+                : { code: 'unavailable', message: String(error) },
+          }),
+        );
+        return 1;
+      }
+    }
     case 'example':
       io.out(EXAMPLE);
       return 0;

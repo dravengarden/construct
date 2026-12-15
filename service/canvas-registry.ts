@@ -16,9 +16,11 @@ import {
   type RouteReceipt,
 } from '../packages/construct-core/src/registry-contract';
 import { monotonicMs, signLayoutCapability } from '../shared/canvasCapabilities';
+import type { CanvasRemoveRequest, CanvasSummary } from '../shared/canvasNavigation';
 import { CanvasInputError, hashData, type WorktreeIdentity, worktreeId } from '../shared/canvasPaths';
 import type { ServerEvent } from '../shared/types';
 import { boundedDevFetch, type DevFetcher, verifyDevIndex } from './canvas-index';
+import type { CanvasPreviewCache } from './canvas-previews';
 import { disabledRoutes, type RouteReader, sameRoute } from './canvas-routes';
 
 export class CanvasRegistryError extends Error {
@@ -482,36 +484,86 @@ export class CanvasRegistry {
       };
     });
   }
+  private summary(c: PublicCanvas): CanvasSummary {
+    return {
+      id: c.id,
+      path: c.path,
+      title: c.title,
+      worktreeId: c.worktreeId,
+      status: c.status,
+      sessionId: c.sessionId,
+      indexRevision: c.indexRevision,
+      writeReady: c.writeReady,
+      memberCount: c.members.length,
+    };
+  }
+  // A stable id can return after removal. The worktree epoch distinguishes even byte-identical successors.
+  previewFence(id: string) {
+    return this.db
+      .query<{ write_fence: number }, [string]>(
+        'SELECT write_fence FROM canvas_records c JOIN canvas_worktrees w ON w.id=c.worktree_id WHERE c.id=?',
+      )
+      .get(id)?.write_fence;
+  }
+  remove(uid: number, request: CanvasRemoveRequest, previews: Pick<CanvasPreviewCache, 'purge'>) {
+    return this.exclusive(() => {
+      const { id } = request;
+      const operation = this.db.transaction(() => {
+        const row = this.db
+          .query<
+            { json: string; path: string; worktree_id: string; owner_uid: number | null; write_fence: number | null },
+            [string]
+          >(
+            'SELECT c.json,c.path,c.worktree_id,w.owner_uid,w.write_fence FROM canvas_records c LEFT JOIN canvas_worktrees w ON w.id=c.worktree_id WHERE c.id=?',
+          )
+          .get(id);
+        if (!row) {
+          if ('dryRun' in request) return refusal('not_found', 'Canvas not registered');
+          return { id, outcome: 'absent' as const };
+        }
+        if (row.owner_uid === null || !Number.isSafeInteger(row.write_fence))
+          return refusal('unavailable', 'Missing Canvas ownership or fence');
+        if (row.owner_uid !== uid) return refusal('forbidden', 'Only the worktree owner can remove this Canvas');
+        const canvas = this.parse(row);
+        if (!canvas || canvas.id !== id || canvas.worktreeId !== row.worktree_id || canvas.path !== row.path)
+          return refusal('unavailable', 'Unreadable Canvas registration');
+        // Do not call detail/list: lease expiry itself writes offline records.
+        const live = [...this.sessions.values()].some(
+          (session) => session.treeId === canvas.worktreeId && this.now() < session.expiresAt,
+        );
+        const blocker = live ? 'live' : canvas.status !== 'offline' ? 'not_offline' : null;
+        const revision = hashData([canvas, row.write_fence]);
+        if ('dryRun' in request)
+          return {
+            ...this.summary(canvas),
+            eligible: !blocker,
+            blocker,
+            revision,
+            permanentLoss: ['registration', 'last-good data', 'thumbnails'],
+          };
+        if (blocker) return refusal(blocker, live ? 'Stop the owning dev session first' : 'Canvas must be offline');
+        if (request.revision !== revision) return refusal('stale', 'Canvas changed. Preview removal again.');
+        // Separate WAL files. A registry rollback can only lose disposable preview data.
+        previews.purge(id);
+        if (this.db.prepare('DELETE FROM canvas_records WHERE id=?').run(id).changes !== 1)
+          return refusal('unavailable', 'Canvas registration was not removed');
+        return { id, outcome: 'removed' as const };
+      });
+      const result = 'dryRun' in request ? operation() : operation.immediate();
+      if ('outcome' in result && result.outcome === 'removed') this.emit({ type: 'canvas-removed', id });
+      return result;
+    });
+  }
   list() {
     this.expire();
-    const result: Array<{
-      id: string;
-      path: string;
-      title: string;
-      worktreeId: string;
-      status: PublicCanvas['status'];
-      sessionId: string | null;
-      indexRevision: number;
-      writeReady: boolean;
-      memberCount: number;
-    }> = [];
+    const result: CanvasSummary[] = [];
     let bytes = 2;
     for (const row of this.db
       .query<SavedRow, []>('SELECT json FROM canvas_records ORDER BY worktree_id,path')
       .iterate()) {
       const c = this.parse(row);
       if (!c) continue;
-      const summary = {
-        id: c.id,
-        path: c.path,
-        title: c.title,
-        worktreeId: c.worktreeId,
-        status: c.status,
-        sessionId: c.sessionId,
-        indexRevision: c.indexRevision,
-        writeReady: c.writeReady,
-        memberCount: c.members.length,
-      };
+      const summary = this.summary(c);
       bytes += utf8Bytes(canonicalJson(summary)) + 1;
       if (bytes > INDEX_BYTES) return refusal('too_large', 'Canvas list exceeds response bound');
       result.push(summary);

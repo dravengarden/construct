@@ -77,6 +77,10 @@ export class CanvasPreviewCache {
     `);
     this.prune();
   }
+  purge(id: string) {
+    if (this.closed) throw new Error('Preview cache closed');
+    this.db.query('DELETE FROM previews WHERE canvas_id=?').run(id);
+  }
   private prune() {
     const rows = this.db
       .query<{ key: string; bytes: number }, []>(
@@ -130,20 +134,30 @@ export class CanvasPreviewCache {
     if (request.boot.mode !== 'capture') return unavailable('Thumbnail boot must use capture mode');
     if (request.boot.viewport.dpr > 4) return unavailable('Thumbnail policy supports DPR up to four');
     const requestKey = hashData([PREVIEW_POLICY_VERSION, id, request]);
-    const running = this.pending.get(requestKey);
-    if (running) return running;
-    if (this.pending.size >= 8) return this.stale(id, request.memberId, 'Thumbnail queue busy');
-    const task = this.load(id, request, requestKey).catch((error) => unavailable(String(error)));
-    this.pending.set(requestKey, task);
+    const fence = this.registry.previewFence(id);
+    if (fence === undefined) return unavailable('Canvas not registered');
+    const pendingKey = `${fence}:${requestKey}`;
+    const running = this.pending.get(pendingKey);
+    const task =
+      running ??
+      (this.pending.size >= 8
+        ? this.stale(id, request.memberId, 'Thumbnail queue busy')
+        : this.load(id, request, requestKey, fence));
+    const track = !running && this.pending.size < 8;
+    if (track) this.pending.set(pendingKey, task);
     try {
-      return await task;
+      // Includes coalesced and stale reads, whose receipt checks can finish after removal.
+      const result = await task;
+      return !this.closed && this.registry.previewFence(id) === fence ? result : unavailable('Canvas retired');
+    } catch (error) {
+      return unavailable(String(error));
     } finally {
-      this.pending.delete(requestKey);
+      if (track) this.pending.delete(pendingKey);
     }
   }
-  private async load(id: string, request: PreviewRequest, requestKey: string): Promise<PreviewResult> {
+  private async load(id: string, request: PreviewRequest, requestKey: string, fence: number): Promise<PreviewResult> {
     await this.registry.poll();
-    const current = () => this.registry.detail(id);
+    const current = () => (this.registry.previewFence(id) === fence ? this.registry.detail(id) : undefined);
     let canvas = current(),
       member = canvas?.members.find((m) => m.id === request.memberId);
     if (!matchesCurrent(canvas, member, request))
@@ -173,6 +187,7 @@ export class CanvasPreviewCache {
       this.db.query('UPDATE requests SET touched=? WHERE key=?').run(Date.now(), requestKey);
       return { status: 'current', ...cached };
     }
+    if (this.registry.previewFence(id) !== fence) return unavailable('Canvas retired');
     const outcome = await this.verifier.capture(id, request);
     if (outcome.check.runtime !== 'pass' || !outcome.image)
       return this.stale(

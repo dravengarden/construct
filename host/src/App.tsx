@@ -27,7 +27,7 @@ import {
 } from '@mui/material';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { canvasShell, snapshotName, storyDevices } from '../../shared/canvas';
-import { type CanvasSummary, canvasNavigateSchema, canvasUrl } from '../../shared/canvasNavigation';
+import { canvasNavigateSchema, canvasUrl } from '../../shared/canvasNavigation';
 import type { Json, RuntimeSchema, StoryToHost } from '../../shared/protocol';
 import { type Bar, validateBar } from '../../shared/storyBar';
 import type { Board, KeyboardLayout, ManifestDevice, ReviewDetail, ReviewSummary, Shell } from '../../shared/types';
@@ -36,6 +36,7 @@ import { Backdrop, glowColor, useAmbientColor } from './Backdrop';
 import { browserEnv, HostBridge } from './bridge';
 import { Canvas, type CanvasCellRef, type CanvasHandle, DeviceIcon, navigationOrder } from './Canvas';
 import { FloatingMenu, Glass, Pill, THEMES, ThemePill, ZoomPill } from './Chrome';
+import { useCanvasSources } from './canvas/useCanvasSources';
 import { standalone, useProfile } from './capability';
 import { DeviceStage, SANDBOX, type ScaleMode } from './DeviceStage';
 import { Dock, DockButton, DockDivider } from './Dock';
@@ -89,7 +90,7 @@ export function App() {
   // The reviewed app follows the Host's appearance (emulated prefers-color-scheme).
   const { scheme: hostScheme } = useThemeControls();
   const [reviews, setReviews] = useState<ReviewSummary[]>([]);
-  const [canvasSources, setCanvasSources] = useState<CanvasSummary[]>([]);
+  const [canvasSources, refreshCanvasSources] = useCanvasSources();
   const [rv, setRv] = useState<ReviewDetail | null>(null);
   const [frameNonce, setFrameNonce] = useState(0);
   const [picker, setPickerState] = useState<Picker>(null);
@@ -255,9 +256,6 @@ export function App() {
   const refreshReviews = useCallback(() => {
     api.reviews().then(setReviews, (e: Error) => notify(`Reviews: ${e.message}`, 'error'));
   }, [notify]);
-  const refreshCanvasSources = useCallback(() => {
-    void api.canvases().then(setCanvasSources, () => undefined);
-  }, []);
 
   const loadReview = useCallback(
     async (id: string) => {
@@ -333,7 +331,7 @@ export function App() {
           refreshReviews();
           const id = viewRef.current.review;
           if (id && e.ids.includes(id)) refreshCurrent(id);
-        } else if (e.type === 'canvas-changed') {
+        } else if (e.type === 'canvas-changed' || e.type === 'canvas-removed') {
           refreshCanvasSources();
         } else if (e.type === 'canvas-navigate') {
           const target = canvasNavigateSchema.safeParse(e.target);

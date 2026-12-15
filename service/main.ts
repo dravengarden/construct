@@ -281,6 +281,7 @@ export function serve(opts: ServeOptions): { stop(): void } {
   const sock = startAgentSocket(sockPath, {
     registry,
     canvases,
+    canvasPreviews,
     canvasVerifier,
     navigateCanvas: (target) => events.navigateCanvas(target),
     hostOrigin: opts.hostOrigin,

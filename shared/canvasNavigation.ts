@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { digestSchema } from '../packages/construct-core/src/identity';
 import {
   httpsOriginSchema,
   localTestOriginSchema,
@@ -51,6 +52,16 @@ export const canvasSummarySchema = publicCanvasSchema
     memberCount: z.number().int().nonnegative(),
   });
 export type CanvasSummary = z.infer<typeof canvasSummarySchema>;
+export const canvasRemoveSchema = z.union([
+  z.strictObject({ op: z.literal('canvas-remove'), id: canvasIdSchema, dryRun: z.literal(true) }),
+  z.strictObject({
+    op: z.literal('canvas-remove'),
+    id: canvasIdSchema,
+    confirm: z.literal(true),
+    revision: digestSchema,
+  }),
+]);
+export type CanvasRemoveRequest = z.infer<typeof canvasRemoveSchema>;
 const list = z.strictObject({ op: z.literal('canvas-list') });
 const show = z.strictObject({ op: z.literal('canvas-show'), id: canvasIdSchema });
 const open = canvasNavigateSchema

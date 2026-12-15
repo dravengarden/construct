@@ -65,6 +65,8 @@ export class EventHub {
   }
 
   emit(e: ServerEvent): void {
+    if (e.type === 'canvas-removed' && this.lastNav?.type === 'canvas-navigate' && this.lastNav.target.canvas === e.id)
+      this.lastNav = null;
     for (const c of this.clients) c(e);
   }
 }
