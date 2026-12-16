@@ -1,4 +1,4 @@
-# Two layers, like Cowboy's Bun + Vite builder: a fixed-output derivation
+# Two layers, like Matrix's Bun + Vite builder: a fixed-output derivation
 # holds only installed dependency bytes (keyed by bun.lock; refresh the
 # corresponding outputHash when a lockfile changes: set lib.fakeHash,
 # build, copy "got"). The ordinary derivation builds everything offline.

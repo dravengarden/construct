@@ -13,7 +13,7 @@ status: historical
 Status: implemented in the Host, service, and CLI (2026-12-04). Owner decisions: business
 controls leave the Host chrome entirely; the bar travels with the published
 Storybook artifacts; rendering uses json-render (`@json-render/react` and
-`@json-render/core`, pinned `0.23.2`, the version Cowboy uses).
+`@json-render/core`, pinned `0.23.2`, the version Matrix uses).
 
 ## Problem
 
@@ -202,7 +202,7 @@ leaves have no children, ≤ 64 elements, depth ≤ 3, serialized ≤ 16 KiB.
 - Layout: priority/pin/danger/visibility at several widths; collapse < 160 px.
 - Default bar: generated from sample runtime schemas / argTypes.
 - Extraction: build mismatch retry, timeout not cached, size limits.
-- Acceptance (CDP): Cowboy live-app story with a declared bar — desktop top bar
+- Acceptance (CDP): Matrix live-app story with a declared bar — desktop top bar
   shows its inline items, the rest in `⋯`, a setting change reaches the app,
   an action runs and refreshes runtime; phone dock Story panel works; a story
   without a bar shows the default bar + legacy editor.

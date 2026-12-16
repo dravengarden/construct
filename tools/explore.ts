@@ -1,5 +1,8 @@
 #!/usr/bin/env bun
 import { parseArgs } from 'node:util';
+import { readUnmockedApiCalls } from './compat';
+
+export { readUnmockedApiCalls };
 
 const cdpUrl = 'http://127.0.0.1:9222';
 const idleMs = 400;
@@ -122,6 +125,7 @@ type Snapshot = { controls: string[]; overlay: boolean; error?: string; unmocked
 function inspect(
   makeSignature: typeof signature,
   destructive: typeof isDestructive,
+  readUnmocked: typeof readUnmockedApiCalls,
   includeDestructive: boolean,
   target?: string,
 ): Point | Snapshot | null {
@@ -223,8 +227,10 @@ function inspect(
   const error = document.body?.classList.contains('sb-show-errordisplay')
     ? document.querySelector('#error-message, .sb-errordisplay')?.textContent?.trim() || 'Storybook error display'
     : undefined;
-  const unmocked = (window as Window & { __COWBOY_STORYBOOK_UNMOCKED__?: unknown }).__COWBOY_STORYBOOK_UNMOCKED__;
-  return { controls: keys, overlay, error, unmocked: Array.isArray(unmocked) ? unmocked : [] };
+  const unmocked = readUnmocked(
+    window as Window & { __MATRIX_STORYBOOK_UNMOCKED__?: unknown; __COWBOY_STORYBOOK_UNMOCKED__?: unknown },
+  );
+  return { controls: keys, overlay, error, unmocked };
 }
 
 type Cdp = Awaited<ReturnType<typeof connect>>;
@@ -408,7 +414,9 @@ async function explore(
       return response.result.value as T;
     }
     function inspectPage<T>(key?: string) {
-      return evaluate<T>(`(${inspect})(${signature}, ${isDestructive}, ${destructive}, ${JSON.stringify(key)})`);
+      return evaluate<T>(
+        `(${inspect})(${signature}, ${isDestructive}, ${readUnmockedApiCalls}, ${destructive}, ${JSON.stringify(key)})`,
+      );
     }
 
     let seenUnmocked = new Set<string>();

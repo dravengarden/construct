@@ -56,7 +56,7 @@ describe('review registry', () => {
     expect(d.storybook).toBe(SB);
     expect(d.buildId).toBe('b1-aaaa');
     expect(d.bridge).toBe(true);
-    expect(d.boards.map((b) => b.key)).toEqual([BOARD_KEY, 'src/stories/App/CowboyLiveApp.stories.tsx']);
+    expect(d.boards.map((b) => b.key)).toEqual([BOARD_KEY, 'src/stories/App/MatrixLiveApp.stories.tsx']);
     expect(d.devices[0]?.id).toBe('iphone18Pro');
   });
 
@@ -293,16 +293,19 @@ describe('agent socket and CLI', () => {
     expect(await runCli(['list', '--json'], io)).toBe(0);
   });
 
-  test('existing review filenames and schema references still register', async () => {
+  test('existing review filenames, legacy cowboy-* publications, and schema references still register', async () => {
     const { dir, sockPath, registry } = await socketSetup();
     process.env.CONSTRUCT_SOCKET = sockPath;
-    const text = REVIEW_FILE.replace(`"id": "${REVIEW}"`, '"id": "legacy-review"').replace(
-      '{',
-      '{ "$schema": "/run/current-system/sw/share/storybook-canvas/review.schema.json",',
-    );
+    const text = REVIEW_FILE.replace(`"id": "${REVIEW}"`, '"id": "cowboy-legacy-review"')
+      .replace(SB, 'https://storybook-cowboy-12-ab12cd34ef.columbus.stormbird.xyz')
+      .replace('{', '{ "$schema": "/run/current-system/sw/share/storybook-canvas/review.schema.json",');
     const file = writeReview(dir, text, 'storybook-canvas.jsonc');
     expect(await runCli(['register', file, '--json'], { out: () => undefined, cwd: dir })).toBe(0);
-    expect(registry.detail('legacy-review')).toMatchObject({ path: file, state: 'ok' });
+    expect(registry.detail('cowboy-legacy-review')).toMatchObject({
+      path: file,
+      state: 'ok',
+      storybook: 'https://storybook-cowboy-12-ab12cd34ef.columbus.stormbird.xyz',
+    });
   });
 
   test('CLI: check, register, list, show, open (navigates), unregister', async () => {

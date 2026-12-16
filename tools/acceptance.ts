@@ -10,13 +10,14 @@
  *
  * Usage:
  *   bun tools/acceptance.ts --storybook <https origin> --socket <agent.sock> [--loopback URL]
- *       [--republish "<command>"] [--draft-story <id>] [--live-story <id>]
+ *       [--republish "<command>"] [--draft-story <id>] [--live-story <id>] [--live-board <file>]
  */
 import { spawn } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { agentRequest, parseArgs } from '../cli/main';
+import { hasNativeShellFlag, resolveAcceptanceLiveTarget } from './compat';
 
 const { flags } = parseArgs(process.argv.slice(2));
 const opt = (k: string, d?: string) => {
@@ -31,13 +32,12 @@ const CDP = opt('cdp', 'http://127.0.0.1:9222')!;
 const HOST_ORIGIN = opt('host-origin', 'https://construct.columbus.stormbird.xyz')!;
 const REPUBLISH = opt('republish');
 const DRAFT_STORY = opt('draft-story', 'drafts-review-example--a-floating')!;
-const LIVE_STORY = opt('live-story', 'app-cowboy-live-app--mobile-live-workspace')!;
+const { liveStory: LIVE_STORY, liveBoard: LIVE_BOARD } = resolveAcceptanceLiveTarget(flags);
 if (!STORYBOOK) {
   console.error('--storybook <https origin> is required');
   process.exit(2);
 }
 const REVIEW = 'sbr-acceptance';
-const LIVE_BOARD = 'src/stories/App/CowboyLiveApp.stories.tsx';
 // The agent's side of the loop: write a review file and register it.
 const reviewDir = fs.mkdtempSync(path.join(process.env.TMPDIR ?? os.tmpdir(), 'sbr-acceptance-'));
 const reviewFile = path.join(reviewDir, 'construct.jsonc');
@@ -708,7 +708,7 @@ try {
   await sleep(1500);
   const nf = await storyFrameId();
   const nat = await evalIn<{ ih: number; vvh: number; inset: string; flag: boolean }>(
-    `({ ih: innerHeight, vvh: visualViewport.height, inset: getComputedStyle(document.documentElement).getPropertyValue('--kb-inset').trim(), flag: window.__cowboyNativeShell === true })`,
+    `({ ih: innerHeight, vvh: visualViewport.height, inset: getComputedStyle(document.documentElement).getPropertyValue('--kb-inset').trim(), flag: (${hasNativeShellFlag})(window) })`,
     nf,
   );
   const hs = await hostState();

@@ -48,6 +48,7 @@ describe('review config validation', () => {
     if (!('errors' in r)) return;
     const byPath = Object.fromEntries(r.errors.map((e) => [e.path, e]));
     expect(byPath.id?.hint).toContain('lowercase');
+    expect(byPath.id?.hint).toContain('matrix-prompt-composer');
     expect(byPath.titel?.hint).toBe('did you mean "title"?');
     expect(byPath.title?.message).toBe('is required');
     expect(byPath.storybook?.message).toBe('must be an https URL');
@@ -57,9 +58,18 @@ describe('review config validation', () => {
     expect(formatErrors(r.errors, 'f.jsonc')).toContain('f.jsonc titel: unknown key "titel"');
   });
 
-  test('requires the bare Storybook origin', () => {
+  test('requires the bare Storybook origin and emits Matrix hints while accepting legacy cowboy-* publications', () => {
     const r = validateReviewConfig({ id: 'a', title: 'b', storybook: `${SB}/?path=/story/x` });
     expect('errors' in r && r.errors[0]?.hint).toBe(`use "${SB}"`);
+    const badUrl = validateReviewConfig({ id: 'a', title: 'b', storybook: 'not-a-url' });
+    expect('errors' in badUrl && badUrl.errors[0]?.hint).toContain('storybook-matrix-12-ab12cd34ef');
+    const legacy = validateReviewConfig({
+      id: 'cowboy-composer',
+      title: 'Legacy Cowboy review',
+      storybook: 'https://storybook-cowboy-12-ab12cd34ef.columbus.stormbird.xyz',
+      boards: [{ file: 'src/stories/App/CowboyLiveApp.stories.tsx' }],
+    });
+    expect('config' in legacy).toBe(true);
   });
 });
 
@@ -69,7 +79,7 @@ describe('board resolution', () => {
     if (!('config' in r)) throw new Error('fixture invalid');
     const { boards, errors } = resolveBoards(r.config, INDEX);
     expect(errors).toEqual([]);
-    expect(boards.map((b) => b.title)).toEqual(['Drafts/Prompt Composer', 'App/Cowboy Live']);
+    expect(boards.map((b) => b.title)).toEqual(['Drafts/Prompt Composer', 'App/Matrix Live']);
     expect(boards[0]?.stories).toEqual([
       { id: 'drafts-prompt-composer--a-unified', name: 'A · Unified', note: 'One editor' },
       { id: 'drafts-prompt-composer--b-split', name: 'B · Split' },
@@ -78,7 +88,7 @@ describe('board resolution', () => {
     const all = resolveBoards({ id: 'x', title: 'x', storybook: SB }, INDEX).boards;
     expect(all.map((b) => [b.title, b.draft])).toEqual([
       ['Drafts/Prompt Composer', true],
-      ['App/Cowboy Live', false],
+      ['App/Matrix Live', false],
     ]);
   });
 

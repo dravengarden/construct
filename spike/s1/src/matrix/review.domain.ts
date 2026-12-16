@@ -1,6 +1,6 @@
 import { Schema } from 'effect';
 
-// Projections of Cowboy's web/src/review/codeApi.ts at 0261ae9a5.
+// Projections of Matrix's web/src/review/codeApi.ts at 0261ae9a5.
 // Keep wire/schema and presentation types below the service boundary.
 export const CommitSummary = Schema.Struct({
   oid: Schema.String,

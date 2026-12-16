@@ -72,7 +72,7 @@ function makeController(overrides: Partial<ConstructorParameters<typeof FrameRec
 
 const SAMPLE_ERR = [
   'ReferenceError: count is not defined',
-  '    at MicroBadge (https://cowboy-new-design-dev.columbus.stormbird.xyz/web/src/ui/primitives/MicroBadge.tsx?t=1796476615464:12:5)',
+  '    at MicroBadge (https://matrix-new-design-dev.columbus.stormbird.xyz/web/src/ui/primitives/MicroBadge.tsx?t=1796476615464:12:5)',
   '    at renderWithHooks (react-dom.js:123:4)',
 ].join('\n');
 
@@ -90,7 +90,7 @@ describe('error message parsing', () => {
 describe('FrameRecoveryController', () => {
   test('suppresses initial render error, debounces 1.5 s, retries once, and recovers silently', () => {
     const { clock, ctrl, reloads, toastHistory, telemetry } = makeController();
-    const frameId = 'cowboy-new-design|interactive-cockpit|desktop-1512';
+    const frameId = 'matrix-new-design|interactive-cockpit|desktop-1512';
 
     ctrl.reportError({ frameId, storyTitle: 'Interactive Cockpit', kind: 'render', message: SAMPLE_ERR });
     expect(ctrl.getPhase(frameId)).toBe('pending_retry');
@@ -125,7 +125,7 @@ describe('FrameRecoveryController', () => {
 
   test('surfaces compact deduplicated toast when error persists after retry, and auto-dismisses on recovery', () => {
     const { clock, ctrl, reloads, telemetry } = makeController();
-    const frameId = 'cowboy-new-design|interactive-cockpit|desktop-1512';
+    const frameId = 'matrix-new-design|interactive-cockpit|desktop-1512';
 
     ctrl.reportError({ frameId, storyTitle: 'Interactive Cockpit', kind: 'render', message: SAMPLE_ERR });
     clock.advance(1500);

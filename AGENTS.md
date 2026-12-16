@@ -22,7 +22,7 @@ records and guides.
 - This repository owns the Host, service, CLI, desktop shell, Nix packaging,
   and the shipped skill. Publisher, addon, `hawk-routes`, Hawk service
   enablement, and skill installation belong in Columbus; adoption changes
-  in Cowboy. Follow each repository's own `AGENTS.md` there.
+  in Matrix. Follow each repository's own `AGENTS.md` there.
 - Build Hawk artifacts on Hawk; build and sign the desktop shell only on the
   Mac; never build on OVH.
 - Activating Hawk routing changes requires explicit user approval.

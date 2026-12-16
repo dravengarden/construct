@@ -40,7 +40,7 @@ export function CommitPatchView({ patch, error, scrollTop, onScroll }: CommitPat
           flex: 1,
           minHeight: 0,
           overflow: 'auto',
-          fontFamily: 'var(--cowboy-font-mono)',
+          fontFamily: 'var(--matrix-font-mono)',
           fontSize: '0.72rem',
           lineHeight: 1.55,
         }}

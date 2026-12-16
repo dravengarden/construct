@@ -1,6 +1,6 @@
 # Construct S1 — isolated feasibility experiment
 
-This is the experiment for [chg-r4vyjb](../../specs/changes/chg-r4vyjb-construct-redesign/spec.md), not a production renderer or a Matrix migration. The approved S1 package is `chg-t5w5eb`; see [RESULTS.md](RESULTS.md) for the six decisions, evidence, and proposed edits to the parent. No production Host/service/CLI/desktop module or Cowboy checkout is imported at runtime; no production or external repository files are modified.
+This is the experiment for [chg-r4vyjb](../../specs/changes/chg-r4vyjb-construct-redesign/spec.md), not a production renderer or a Matrix migration. The approved S1 package is `chg-t5w5eb`; see [RESULTS.md](RESULTS.md) for the six decisions, evidence, and proposed edits to the parent. No production Host/service/CLI/desktop module or Matrix checkout is imported at runtime; no production or external repository files are modified.
 
 ## Reproduce (Hawk, pinned flake)
 
@@ -62,12 +62,12 @@ same Vite configuration used outside Vitest; no test-only DOM renderer.
 
 ## Source ports
 
-All UI copies are from Cowboy commit
+All UI copies are from Matrix commit
 `0261ae9a5a7f2a88078fabf751d809fe47a7cf92`. The spike is self-contained;
-it does not link into the Cowboy checkout, contact a Matrix API, or need
+it does not link into the Matrix checkout, contact a Matrix API, or need
 credentials. Service implementations return Schema-checked synthetic data.
 
-| Original under Cowboy `web/src/` | Spike path under `src/matrix/` | Boundary |
+| Original under Matrix `web/src/` | Spike path under `src/matrix/` | Boundary |
 |---|---|---|
 | `mobile/review/DocumentLoadErrorView.tsx` | `document/DocumentLoadError.view.tsx` | Pure error state; copied MUI markup, message branches and retry callback. The unrelated pending-update banner is outside this port. |
 | `mobile/review/ReviewSearchResults.tsx` (including `useReviewSearch`) | `search/ReviewSearchResults.view.tsx`, `review-search.model.ts`, `ReviewSearch.connector.tsx` | Real file/text result lists, failure/empty/stopped/loading presentation, selection, debounce and cancellation. The spike uses a small pure search control around the results, not the entire Review navigator. |

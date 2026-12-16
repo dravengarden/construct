@@ -68,7 +68,7 @@ policy, redirects and the v1 bridge remain unchanged through their
 applicable migration phases. The desktop shell remains fixed to the
 Host. Agent chat owns design choices and feedback; Construct owns no
 worktrees, publication or build orchestration. Columbus owns publisher,
-addon, external route contract and activation; Cowboy owns its adoption.
+addon, external route contract and activation; Matrix owns its adoption.
 No external route activation or physical-device acceptance is
 implied by the local gate. P2 closure still requires the authorized real
 route and target-device receipts specified by the approved change.

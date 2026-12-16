@@ -230,9 +230,11 @@ mod tests {
     #[test]
     fn deep_links_map_to_the_fixed_host_and_drop_unknown_params() {
         for scheme in ["construct", "storybook-canvas"] {
-            let u = deep_link_to_host(&format!("{scheme}://open?pub=storybook-cowboy-1-abc&board=cowboy%3Asrc%2Fx.tsx&evil=1&story=a--b")).unwrap();
+            let u = deep_link_to_host(&format!("{scheme}://open?pub=storybook-matrix-1-abc&board=matrix%3Asrc%2Fx.tsx&evil=1&story=a--b")).unwrap();
             assert_eq!(u.origin().ascii_serialization(), HOST_ORIGIN);
-            assert_eq!(u.as_str(), "https://construct.columbus.stormbird.xyz/?pub=storybook-cowboy-1-abc&board=cowboy%3Asrc%2Fx.tsx&story=a--b");
+            assert_eq!(u.as_str(), "https://construct.columbus.stormbird.xyz/?pub=storybook-matrix-1-abc&board=matrix%3Asrc%2Fx.tsx&story=a--b");
+            let legacy = deep_link_to_host(&format!("{scheme}://open?pub=storybook-cowboy-1-abc&board=cowboy%3Asrc%2Fx.tsx&evil=1&story=a--b")).unwrap();
+            assert_eq!(legacy.as_str(), "https://construct.columbus.stormbird.xyz/?pub=storybook-cowboy-1-abc&board=cowboy%3Asrc%2Fx.tsx&story=a--b");
             assert!(deep_link_to_host(&format!("{scheme}://evil?pub=x")).is_none());
             assert_eq!(deep_link_to_host(&format!("{scheme}://open")).unwrap().as_str(), "https://construct.columbus.stormbird.xyz/");
             assert_eq!(deep_link_to_host(&format!("{scheme}:open?pub=x")).unwrap().as_str(), "https://construct.columbus.stormbird.xyz/?pub=x");

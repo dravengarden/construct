@@ -42,7 +42,7 @@ export function DraftPatchView({
           flex: 1,
           minHeight: 0,
           overflow: 'auto',
-          fontFamily: 'var(--cowboy-font-mono)',
+          fontFamily: 'var(--matrix-font-mono)',
           fontSize: '0.8rem',
           borderLeft: `4px solid ${accent}`,
           bgcolor: 'action.hover',

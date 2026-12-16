@@ -321,7 +321,7 @@ export function validateReviewConfig(value: unknown): { config: ReviewConfig } |
   const id = str(value, 'id', '', errors, {
     required: true,
     re: REVIEW_ID_RE,
-    reHint: 'use lowercase letters, digits, and dashes (≤ 63), e.g. "cowboy-prompt-composer"; it is permanent',
+    reHint: 'use lowercase letters, digits, and dashes (≤ 63), e.g. "matrix-prompt-composer"; it is permanent',
   });
   const title = str(value, 'title', '', errors, { required: true, max: 200 });
   const description = str(value, 'description', '', errors, { max: 4000 });
@@ -343,7 +343,7 @@ export function validateReviewConfig(value: unknown): { config: ReviewConfig } |
       errors.push({
         path: 'storybook',
         message: `"${storybook}" is not a URL`,
-        hint: 'e.g. "https://storybook-cowboy-12-ab12cd34ef.columbus.stormbird.xyz"',
+        hint: 'e.g. "https://storybook-matrix-12-ab12cd34ef.columbus.stormbird.xyz"',
       });
     }
   }

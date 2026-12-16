@@ -2,8 +2,8 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 
-export const SB = 'https://storybook-cowboy-12-ab12cd34ef.columbus.stormbird.xyz';
-export const REVIEW = 'cowboy-composer';
+export const SB = 'https://storybook-matrix-12-ab12cd34ef.columbus.stormbird.xyz';
+export const REVIEW = 'matrix-composer';
 
 export function tmpdir(prefix: string): string {
   return fs.mkdtempSync(path.join(process.env.TMPDIR ?? os.tmpdir(), prefix));
@@ -33,11 +33,11 @@ export const INDEX = {
       importPath: './src/stories/Drafts/PromptComposer.stories.tsx',
       type: 'docs',
     },
-    'app-cowboy-live--live': {
-      id: 'app-cowboy-live--live',
-      title: 'App/Cowboy Live',
+    'app-matrix-live--live': {
+      id: 'app-matrix-live--live',
+      title: 'App/Matrix Live',
       name: 'Live',
-      importPath: './src/stories/App/CowboyLiveApp.stories.tsx',
+      importPath: './src/stories/App/MatrixLiveApp.stories.tsx',
       type: 'story',
     },
   },
@@ -94,7 +94,7 @@ export const REVIEW_FILE = `// review
         "drafts-prompt-composer--b-split",
       ],
     },
-    { "file": "src/stories/App/CowboyLiveApp.stories.tsx" },
+    { "file": "src/stories/App/MatrixLiveApp.stories.tsx" },
   ],
 }
 `;

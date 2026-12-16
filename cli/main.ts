@@ -83,11 +83,11 @@ export const EXAMPLE = `// construct review file (JSONC: comments and trailing c
   // Editor completion (optional): the schema ships with the CLI.
   "$schema": "/run/current-system/sw/share/construct/review.schema.json",
   // Permanent id. Lowercase letters, digits, dashes.
-  "id": "cowboy-prompt-composer",
+  "id": "matrix-prompt-composer",
   "title": "Prompt composer directions",
   // Storybook origin built with @columbus/storybook-addon-apple-device,
   // e.g. the URL printed by \`storybook-preview publish\`.
-  "storybook": "https://storybook-cowboy-12-ab12cd34ef.columbus.stormbird.xyz",
+  "storybook": "https://storybook-matrix-12-ab12cd34ef.columbus.stormbird.xyz",
   "description": "Three directions for how Plan, Draft and Queue relate.",
   // Omit "boards" to show every board (drafts first).
   "boards": [

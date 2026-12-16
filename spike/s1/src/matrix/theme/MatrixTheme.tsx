@@ -6,7 +6,7 @@ import '@fontsource/roboto/latin-500.css';
 import '@fontsource/roboto/latin-700.css';
 import '@fontsource/jetbrains-mono/latin-400.css';
 
-// Resolved Matrix Operator palettes exported from Cowboy's pure theme
+// Resolved Matrix Operator palettes exported from Matrix's pure theme
 // resolver at 0261ae9a5. Use bundled fonts and a narrow subset of the mobile
 // factory's overrides; this is not a full Matrix shell visual conformance run.
 const makeTheme = (mode: 'dark' | 'light') =>
@@ -30,7 +30,7 @@ export function MatrixTheme({ mode, children }: { mode: 'dark' | 'light'; childr
         style={
           {
             ...palette[mode].tokens,
-            '--cowboy-font-mono': 'JetBrains Mono, monospace',
+            '--matrix-font-mono': 'JetBrains Mono, monospace',
             width: '100%',
             height: '100%',
             minHeight: 0,
