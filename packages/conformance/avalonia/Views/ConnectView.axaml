@@ -1,0 +1,31 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:ConstructConformance.ViewModels"
+             x:Class="ConstructConformance.Views.ConnectView"
+             x:DataType="vm:ConnectViewModel">
+  <!-- #region compiled-view -->
+  <Border Padding="32" Background="{DynamicResource SystemRegionBrush}">
+    <StackPanel MaxWidth="460" Spacing="16" VerticalAlignment="Center" HorizontalAlignment="Center">
+      <TextBlock Text="Construct Avalonia Conformance"
+                 FontSize="22"
+                 FontWeight="SemiBold" />
+      <TextBlock Text="Single-declaration C# WebAssembly scene with compiled bindings and closed record state."
+                 TextWrapping="Wrap"
+                 Opacity="0.8" />
+      <TextBox x:Name="AddressBox"
+               PlaceholderText="hawk.stormbird.xyz"
+               Text="{Binding Address, Mode=TwoWay}" />
+      <Button x:Name="ConnectButton"
+              Content="Connect"
+              Command="{Binding ConnectCommand}"
+              HorizontalAlignment="Left"
+              Padding="20,8" />
+      <Border Padding="12,10" CornerRadius="6" BorderThickness="1" BorderBrush="{DynamicResource SystemControlForegroundBaseMediumLowBrush}">
+        <TextBlock x:Name="StatusTextBlock"
+                   Text="{Binding StatusText}"
+                   FontWeight="Medium" />
+      </Border>
+    </StackPanel>
+  </Border>
+  <!-- #endregion compiled-view -->
+</UserControl>

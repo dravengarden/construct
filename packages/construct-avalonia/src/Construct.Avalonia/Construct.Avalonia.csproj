@@ -1,0 +1,44 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <LangVersion>14</LangVersion>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+    <IsPackable>true</IsPackable>
+    <PackageId>Construct.Avalonia</PackageId>
+    <Version>0.1.0</Version>
+    <Authors>Construct</Authors>
+    <Description>Single-declaration C# Avalonia WebAssembly Scenes, Bridge v2 runtime, Roslyn source generator, and analyzers for Construct.</Description>
+    <IncludeBuildOutput>true</IncludeBuildOutput>
+    <DevelopmentDependency>false</DevelopmentDependency>
+    <SuppressDependenciesWhenPacking>false</SuppressDependenciesWhenPacking>
+    <!-- Do not copy analyzer project output into lib/; pack it explicitly under analyzers/dotnet/cs. -->
+    <NoWarn>$(NoWarn);NU5128</NoWarn>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Avalonia" Version="12.1.6" />
+    <PackageReference Include="Avalonia.Browser" Version="12.1.6" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="../Construct.Avalonia.Analyzers/Construct.Avalonia.Analyzers.csproj"
+                      ReferenceOutputAssembly="false"
+                      PrivateAssets="all" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <None Include="../Construct.Avalonia.Analyzers/bin/$(Configuration)/netstandard2.0/Construct.Avalonia.Analyzers.dll"
+          Pack="true"
+          PackagePath="analyzers/dotnet/cs"
+          Visible="false" />
+    <None Include="buildTransitive/Construct.Avalonia.props"
+          Pack="true"
+          PackagePath="buildTransitive/Construct.Avalonia.props" />
+    <None Include="buildTransitive/Construct.Avalonia.targets"
+          Pack="true"
+          PackagePath="buildTransitive/Construct.Avalonia.targets" />
+  </ItemGroup>
+</Project>

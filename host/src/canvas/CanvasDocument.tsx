@@ -13,7 +13,12 @@ import {
   layoutEditSchema,
   layoutReadSchema,
 } from '../../../packages/construct-core/src/layout-contract';
-import type { IndexedMember, PublicCanvas } from '../../../packages/construct-core/src/registry-contract';
+import {
+  type IndexedMember,
+  isAvaloniaMember,
+  memberOverviewMode,
+  type PublicCanvas,
+} from '../../../packages/construct-core/src/registry-contract';
 import { frameGeometry } from '../../../packages/device-catalogue/src';
 import {
   type CanvasDocumentPolicy,
@@ -50,6 +55,8 @@ import {
   memberBoot,
   readCanvasView,
   readDeviceChoices,
+  sanitizeCanvasViewForMember,
+  sanitizeDeviceChoiceForMember,
   viewUrl,
   writeDeviceChoices,
 } from './view';
@@ -275,9 +282,6 @@ export function CanvasDocument({ policy }: { policy: CanvasDocumentPolicy }) {
     };
   }, [policy.canvasId, refresh, refreshSources, leave]);
   useEffect(() => {
-    if (!leaving) history.replaceState(null, '', viewUrl(policy.canvasId, view));
-  }, [policy.canvasId, view, leaving]);
-  useEffect(() => {
     const pop = () => {
       cancelPlayback.current();
       setView(readCanvasView());
@@ -310,26 +314,31 @@ export function CanvasDocument({ policy }: { policy: CanvasDocumentPolicy }) {
   }, [canvas]);
   const selected = canvas?.members.find((m) => m.id === view.selected);
   const selectedGroup = selected ? comparisonKey(selected) : null;
-  const effectiveView = useMemo(
-    () =>
+  const effectiveView = useMemo(() => {
+    const raw =
       selectedGroup && !view.explicitChoice && deviceChoices[selectedGroup]
         ? { ...view, ...deviceChoices[selectedGroup] }
-        : view,
-    [view, selectedGroup, deviceChoices],
-  );
+        : view;
+    return sanitizeCanvasViewForMember(selected, raw);
+  }, [view, selected, selectedGroup, deviceChoices]);
+  useEffect(() => {
+    if (!leaving) history.replaceState(null, '', viewUrl(policy.canvasId, effectiveView));
+  }, [policy.canvasId, effectiveView, leaving]);
   const preferenceFor = useCallback(
     (member: IndexedMember) => {
       const group = comparisonKey(member);
       // A selected comparison uses one common explicit choice (including
       // a direct page route's device selection) for every member.
-      if (group && group === selectedGroup)
-        return {
-          device: effectiveView.device,
-          orientation: effectiveView.orientation,
-          shell: effectiveView.shell,
-          appearance: effectiveView.appearance,
-        };
-      return deviceChoices[group ?? member.id] ?? deviceChoices[member.id];
+      const raw =
+        group && group === selectedGroup
+          ? {
+              device: effectiveView.device,
+              orientation: effectiveView.orientation,
+              shell: effectiveView.shell,
+              appearance: effectiveView.appearance,
+            }
+          : (deviceChoices[group ?? member.id] ?? deviceChoices[member.id]);
+      return raw ? sanitizeDeviceChoiceForMember(member, raw) : undefined;
     },
     [deviceChoices, selectedGroup, effectiveView],
   );
@@ -343,13 +352,14 @@ export function CanvasDocument({ policy }: { policy: CanvasDocumentPolicy }) {
     (patch: Partial<DeviceChoice>) => {
       if (!view.selected) return;
       cancelPlayback.current();
-      const choice = {
+      const raw = {
         device: effectiveView.device,
         orientation: effectiveView.orientation,
         shell: effectiveView.shell,
         appearance: effectiveView.appearance,
         ...patch,
       };
+      const choice = selected ? sanitizeDeviceChoiceForMember(selected, raw) : raw;
       setDeviceChoices((old) => {
         const next = { ...old, [view.selected!]: choice };
         if (selectedGroup) {
@@ -360,7 +370,7 @@ export function CanvasDocument({ policy }: { policy: CanvasDocumentPolicy }) {
       });
       setView((v) => ({ ...v, ...choice, explicitChoice: true }));
     },
-    [view.selected, selectedGroup, effectiveView],
+    [view.selected, selected, selectedGroup, effectiveView],
   );
   const restoreDeclared = useCallback((members: IndexedMember[]) => {
     setOverrides((old) => {
@@ -445,6 +455,7 @@ export function CanvasDocument({ policy }: { policy: CanvasDocumentPolicy }) {
     touch: profile.touch,
     compact: profile.compact,
     otherPicker: controls.inert || comparison.inert || playback.inert || !!picker,
+    desktopOnly: selected ? isAvaloniaMember(selected) : false,
   });
   pickerOpen.current = controls.inert || device.inert || comparison.inert || playback.inert;
   closePlaybackOthers.current = () => {
@@ -610,7 +621,11 @@ export function CanvasDocument({ policy }: { policy: CanvasDocumentPolicy }) {
     else {
       const near = new Map(visible.map((v) => [v.id, v]));
       members = canvas.members
-        .filter((m) => m.id === view.selected || (near.get(m.id)?.visible && (near.get(m.id)?.screenWidth ?? 0) >= 240))
+        .filter(
+          (m) =>
+            memberOverviewMode(m) === 'live' &&
+            (m.id === view.selected || (near.get(m.id)?.visible && (near.get(m.id)?.screenWidth ?? 0) >= 240)),
+        )
         .sort(
           (a, b) =>
             (a.id === view.selected ? -1 : b.id === view.selected ? 1 : 0) ||

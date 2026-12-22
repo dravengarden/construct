@@ -2,10 +2,11 @@
 // consume the exact same registered identities and boot normalization.
 import { frameGeometry } from '../../device-catalogue/src/index';
 import type { CanvasMountAssignment } from './assignment';
+import { isAvaloniaAssignmentValid, isAvaloniaBootValid } from './avalonia';
 import type { FrameAdmission } from './canvas-client';
 import { decodeFrameUrl, frameUrl } from './frame-request';
 import { type BootEnvironment, normalizeBoot } from './identity';
-import type { IndexedMember, PublicCanvas } from './registry-contract';
+import { type IndexedMember, isAvaloniaMember, type PublicCanvas } from './registry-contract';
 
 export function bootFor(
   member: IndexedMember,
@@ -36,6 +37,11 @@ export async function admissionFor(
 ): Promise<FrameAdmission> {
   if (canvas.status !== 'live' || !canvas.origin || !canvas.sessionId || member.status !== 'static-only')
     throw new Error('Member has no live verified source');
+  if (isAvaloniaMember(member)) {
+    if (!isAvaloniaBootValid(boot)) throw new Error('Avalonia frames require desktop portrait browser boot');
+    if (!isAvaloniaAssignmentValid(assignment)) throw new Error('Avalonia frames require closed auto assignment');
+    if (member.variant !== null) throw new Error('Avalonia frames do not support variants');
+  }
   const url = await frameUrl(
     canvas.origin,
     {
@@ -51,6 +57,8 @@ export async function admissionFor(
   );
   const decoded = await decodeFrameUrl(new URL(url));
   if (!decoded) throw new Error('Invalid normalized frame admission');
+  if (isAvaloniaMember(member) && !isAvaloniaBootValid(decoded.boot))
+    throw new Error('Avalonia frames require desktop portrait browser boot');
   return {
     url,
     origin: canvas.origin,
@@ -59,5 +67,6 @@ export async function admissionFor(
     assignment,
     story: member.story,
     variant: member.variant,
+    ...(isAvaloniaMember(member) ? { renderer: member.renderer, overviewMode: member.overviewMode } : {}),
   };
 }

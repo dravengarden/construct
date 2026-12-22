@@ -41,3 +41,31 @@ export function hostDirectory() {
   if (!found) throw new CanvasInputError('DevDependency', '.', 'Built Construct Host parent unavailable', true);
   return found;
 }
+export function avaloniaBootstrapPath() {
+  const executable = path.dirname(process.execPath);
+  const candidates = [
+    process.env.CONSTRUCT_AVALONIA_BOOTSTRAP,
+    path.resolve(import.meta.dir, '../../packages/construct-avalonia/bootstrap/frame-bootstrap.js'),
+    path.resolve(executable, '../share/construct/avalonia/frame-bootstrap.js'),
+  ].filter((p): p is string => !!p);
+  const found = candidates.find((file) => fs.existsSync(file));
+  if (!found)
+    throw new CanvasInputError('DevDependency', '.', 'Construct Avalonia frame-bootstrap.js unavailable', true);
+  return fs.realpathSync(found);
+}
+export function avaloniaNugetDirectory(): string | undefined {
+  const executable = path.dirname(process.execPath);
+  const candidates = [
+    process.env.CONSTRUCT_AVALONIA_NUGET,
+    path.resolve(executable, '../share/construct/dotnet/nuget'),
+    path.resolve(import.meta.dir, '../../packages/construct-avalonia/nupkg'),
+  ].filter((p): p is string => !!p);
+  for (const candidate of candidates) {
+    if (
+      fs.existsSync(candidate) &&
+      fs.readdirSync(candidate).some((name) => /^Construct\.Avalonia\..+\.nupkg$/i.test(name))
+    )
+      return fs.realpathSync(candidate);
+  }
+  return undefined;
+}

@@ -20,7 +20,8 @@
     "./arg-targets": "./src/arg-targets.ts",
     "./frame-request": "./src/frame-request.ts",
     "./canvas-client": "./src/canvas-client.ts",
-    "./assignment": "./src/assignment.ts"
+    "./assignment": "./src/assignment.ts",
+    "./avalonia": "./src/avalonia.ts"
   },
   "dependencies": {
     "effect": "4.2.1",

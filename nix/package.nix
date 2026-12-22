@@ -8,6 +8,7 @@
   stdenvNoCC,
   bun,
   nodejs_24,
+  dotnetCorePackages,
   cacert,
   makeWrapper,
   chromium,
@@ -16,6 +17,7 @@
 let
   pname = "construct";
   version = "0.1.0";
+  dotnetSdk = dotnetCorePackages.sdk_10_0;
   source = lib.cleanSourceWith {
     inherit src;
     filter =
@@ -25,6 +27,9 @@ let
         "dist"
         "result"
         "desktop"
+        "bin"
+        "obj"
+        "nupkg"
         ".git"
       ]);
   };
@@ -91,11 +96,51 @@ let
     outputHashAlgo = "sha256";
     outputHash = "sha256-qVaH7yJ6aG2TclMSAaipnLflKynnCda2uMgRAg8NIf0=";
   };
+  # Pure-managed NuGet dependencies for packing Construct.Avalonia (.NET 10 SDK only;
+  # never pulls Emscripten or wasm-tools into construct.service).
+  avaloniaSdkDeps = stdenvNoCC.mkDerivation {
+    pname = "${pname}-avalonia-sdk-deps";
+    inherit version;
+    src = lib.fileset.toSource {
+      root = ../.;
+      fileset = lib.fileset.unions [
+        ../packages/construct-avalonia/src/Construct.Avalonia/Construct.Avalonia.csproj
+        ../packages/construct-avalonia/src/Construct.Avalonia.Analyzers/Construct.Avalonia.Analyzers.csproj
+      ];
+    };
+    nativeBuildInputs = [ dotnetSdk ];
+    dontConfigure = true;
+    buildPhase = ''
+      export HOME="$TMPDIR/home"
+      export DOTNET_CLI_HOME="$TMPDIR/dotnet-home"
+      export NUGET_PACKAGES="$TMPDIR/nuget"
+      export NUGET_HTTP_CACHE_PATH="$TMPDIR/http-cache"
+      export NUGET_PLUGINS_CACHE_PATH="$TMPDIR/plugins-cache"
+      export SSL_CERT_FILE="${cacert}/etc/ssl/certs/ca-bundle.crt"
+      export DOTNET_CLI_TELEMETRY_OPTOUT=1
+      export AVALONIA_TELEMETRY_OPTOUT=1
+      export DOTNET_NOLOGO=1
+      mkdir -p "$HOME" "$DOTNET_CLI_HOME" "$NUGET_PACKAGES" "$NUGET_HTTP_CACHE_PATH" "$NUGET_PLUGINS_CACHE_PATH"
+      dotnet restore packages/construct-avalonia/src/Construct.Avalonia/Construct.Avalonia.csproj \
+        --source https://api.nuget.org/v3/index.json
+      mkdir -p "$out"
+      find "$NUGET_PACKAGES" -type f -name '*.nupkg' | sort | while IFS= read -r pkg; do
+        cp "$pkg" "$out/$(basename "$pkg")"
+      done
+      chmod 0644 "$out"/*.nupkg
+      dotnet build-server shutdown || true
+    '';
+    dontInstall = true;
+    dontFixup = true;
+    outputHashMode = "recursive";
+    outputHashAlgo = "sha256";
+    outputHash = "sha256-/wjmRHQyKJqIKXQNEwRk/WW0i1bZCx8QWlV2gj3MVMI=";
+  };
 in
 stdenvNoCC.mkDerivation {
   inherit pname version;
   src = source;
-  nativeBuildInputs = [ bun makeWrapper nodejs_24 ];
+  nativeBuildInputs = [ bun makeWrapper nodejs_24 dotnetSdk ];
   dontConfigure = true;
   buildPhase = ''
     export HOME=$TMPDIR
@@ -134,6 +179,23 @@ stdenvNoCC.mkDerivation {
       bun run build:renderer
       bun run build:storybook
     )
+
+    # Pack pure-managed Construct.Avalonia .nupkg offline using pinned NuGet archives.
+    (
+      export DOTNET_CLI_HOME="$TMPDIR/dotnet-home"
+      export NUGET_PACKAGES="$TMPDIR/nuget-sdk"
+      export NUGET_HTTP_CACHE_PATH="$TMPDIR/http-cache"
+      export NUGET_PLUGINS_CACHE_PATH="$TMPDIR/plugins-cache"
+      export DOTNET_CLI_TELEMETRY_OPTOUT=1
+      export AVALONIA_TELEMETRY_OPTOUT=1
+      export DOTNET_NOLOGO=1
+      mkdir -p "$DOTNET_CLI_HOME" "$NUGET_PACKAGES" dist/nuget
+      dotnet restore packages/construct-avalonia/src/Construct.Avalonia/Construct.Avalonia.csproj \
+        --source "${avaloniaSdkDeps}" --no-cache
+      dotnet pack packages/construct-avalonia/src/Construct.Avalonia/Construct.Avalonia.csproj \
+        -c Release --no-restore -o dist/nuget
+      dotnet build-server shutdown || true
+    )
   '';
   installPhase = ''
     mkdir -p $out/bin $out/share/construct
@@ -148,6 +210,9 @@ stdenvNoCC.mkDerivation {
     cp schema/review.schema.json $out/share/construct/review.schema.json
     cp -R skills $out/share/construct/skills
     cp -R knowledge $out/share/construct/knowledge
+    mkdir -p $out/share/construct/dotnet/nuget $out/share/construct/avalonia
+    cp dist/nuget/Construct.Avalonia.*.nupkg $out/share/construct/dotnet/nuget/
+    cp packages/construct-avalonia/bootstrap/frame-bootstrap.js $out/share/construct/avalonia/frame-bootstrap.js
 
     format="$out/share/construct/packages"
     mkdir -p "$format"
@@ -175,7 +240,7 @@ stdenvNoCC.mkDerivation {
   # patching would corrupt it.
   dontStrip = true;
   dontPatchELF = true;
-  passthru = { inherit deps formatDeps; };
+  passthru = { inherit deps formatDeps avaloniaSdkDeps; };
   meta = {
     description = "Construct: device review Host, feedback service, and agent CLI";
     homepage = "https://github.com/dravengarden/construct";

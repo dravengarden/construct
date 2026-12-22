@@ -3,7 +3,11 @@ import { type RefObject, useCallback, useEffect, useMemo, useRef, useState } fro
 import type { CanvasMountAssignment } from '../../../packages/construct-core/src/assignment';
 import { type CanvasCommand, CanvasConnectionError } from '../../../packages/construct-core/src/canvas-client';
 import { canonicalJson } from '../../../packages/construct-core/src/identity';
-import type { IndexedMember, PublicCanvas } from '../../../packages/construct-core/src/registry-contract';
+import {
+  type IndexedMember,
+  isAvaloniaPublicCanvas,
+  type PublicCanvas,
+} from '../../../packages/construct-core/src/registry-contract';
 import { DockButton } from '../Dock';
 import { StoryDropdown } from '../StoryBar';
 import type { CanvasPool, DesiredCanvasFrame, PoolSlotSnapshot } from './pool';
@@ -16,7 +20,7 @@ export interface FlowPlan {
   signature: string;
 }
 export function flowPlans(canvas: PublicCanvas | null): FlowPlan[] {
-  if (!canvas) return [];
+  if (!canvas || isAvaloniaPublicCanvas(canvas)) return [];
   return canvas.sections.flatMap((section) => {
     if (!section.flow?.length) return [];
     const members = section.flow.map((title) =>

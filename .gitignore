@@ -5,3 +5,6 @@ result
 result-*
 desktop/src-tauri/target/
 desktop/src-tauri/gen/
+**/bin/
+**/obj/
+packages/construct-avalonia/nupkg/

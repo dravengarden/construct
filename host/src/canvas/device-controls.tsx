@@ -38,6 +38,7 @@ export function useStageDevice({
   touch,
   compact,
   otherPicker,
+  desktopOnly = false,
 }: {
   boot: BootEnvironment | null;
   choice: DeviceChoice;
@@ -48,6 +49,7 @@ export function useStageDevice({
   touch: boolean;
   compact: boolean;
   otherPicker: boolean;
+  desktopOnly?: boolean;
 }) {
   const [deviceAnchor, setDeviceAnchor] = useState<HTMLElement | null>(null);
   const [keyboardAnchor, setKeyboardAnchor] = useState<HTMLElement | null>(null);
@@ -76,7 +78,8 @@ export function useStageDevice({
   }, [device, orientation, shell]);
   const target =
     staged && slot?.state && slot.admitted && slot.documentId && slot.features.includes('keyboard') ? slot : undefined;
-  const available = !!boot && !touch && deviceFor(boot.device).kind !== 'desktop' && staged;
+  const available = !!boot && !desktopOnly && !touch && deviceFor(boot.device).kind !== 'desktop' && staged;
+  const selectableDevices = desktopOnly ? DEVICES.filter((d) => d.kind === 'desktop') : DEVICES;
   const selectedLayout = layout ?? (device ? defaultKeyboardLayout(device) : 'none');
   const requested =
     available && (mode === 'pinned' || (mode === 'auto' && target?.state?.focus.editable)) ? selectedLayout : 'none';
@@ -171,7 +174,7 @@ export function useStageDevice({
         <MenuItem selected={choice.device === null} onClick={() => setChoice({ device: null })}>
           Declared device
         </MenuItem>
-        {DEVICES.map((d) => (
+        {selectableDevices.map((d) => (
           <MenuItem
             key={d.id}
             selected={d.id === boot.device && choice.device !== null}
@@ -180,21 +183,28 @@ export function useStageDevice({
             {d.name}
           </MenuItem>
         ))}
-        <Divider />
-        <Typography variant="overline">Orientation</Typography>
-        <MenuItem selected={boot.orientation === 'portrait'} onClick={() => setChoice({ orientation: 'portrait' })}>
-          Portrait
-        </MenuItem>
-        <MenuItem selected={boot.orientation === 'landscape'} onClick={() => setChoice({ orientation: 'landscape' })}>
-          Landscape
-        </MenuItem>
-        <Divider />
-        <Typography variant="overline">Shell</Typography>
-        {(['browser', 'pwa', 'native'] as const).map((value) => (
-          <MenuItem key={value} selected={boot.shell === value} onClick={() => setChoice({ shell: value })}>
-            {value === 'pwa' ? 'PWA' : value === 'browser' ? 'Browser' : 'Native'}
-          </MenuItem>
-        ))}
+        {!desktopOnly && (
+          <>
+            <Divider />
+            <Typography variant="overline">Orientation</Typography>
+            <MenuItem selected={boot.orientation === 'portrait'} onClick={() => setChoice({ orientation: 'portrait' })}>
+              Portrait
+            </MenuItem>
+            <MenuItem
+              selected={boot.orientation === 'landscape'}
+              onClick={() => setChoice({ orientation: 'landscape' })}
+            >
+              Landscape
+            </MenuItem>
+            <Divider />
+            <Typography variant="overline">Shell</Typography>
+            {(['browser', 'pwa', 'native'] as const).map((value) => (
+              <MenuItem key={value} selected={boot.shell === value} onClick={() => setChoice({ shell: value })}>
+                {value === 'pwa' ? 'PWA' : value === 'browser' ? 'Browser' : 'Native'}
+              </MenuItem>
+            ))}
+          </>
+        )}
         <Divider />
         <Typography variant="overline">Appearance</Typography>
         <MenuItem selected={choice.appearance === null} onClick={() => setChoice({ appearance: null })}>

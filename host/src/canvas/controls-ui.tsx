@@ -2,7 +2,7 @@ import { Box, Divider, MenuItem, Typography } from '@mui/material';
 import { type RefObject, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { CanvasCommand } from '../../../packages/construct-core/src/canvas-client';
 import { canonicalJson } from '../../../packages/construct-core/src/identity';
-import type { IndexedMember } from '../../../packages/construct-core/src/registry-contract';
+import { type IndexedMember, isAvaloniaMember } from '../../../packages/construct-core/src/registry-contract';
 import { DockButton } from '../Dock';
 import { StoryBar, StoryDropdown } from '../StoryBar';
 import { LegacyEditor } from '../Widget';
@@ -97,9 +97,10 @@ export function useStageControls({
     closePickers();
   }, [identity, closePickers]);
   const fallback = useMemo(() => canvasDefaultBar(target?.state.runtime), [target?.state.runtime]);
-  const declared = Array.isArray(member?.bar) ? member.bar : undefined;
+  const memberBar = member && !isAvaloniaMember(member) ? member.bar : false;
+  const declared = Array.isArray(memberBar) ? memberBar : undefined;
   const bar = declared ?? fallback;
-  const hasBar = !!target && member?.bar !== false;
+  const hasBar = !!target && memberBar !== false;
   const inline =
     hasBar &&
     !compact &&

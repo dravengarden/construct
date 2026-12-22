@@ -12,6 +12,9 @@
       "!packages/.vitest",
       "!desktop/src-tauri/target",
       "!desktop/src-tauri/gen",
+      "!**/bin",
+      "!**/obj",
+      "!packages/construct-avalonia/nupkg",
       "!**/*.md",
       "!result",
       "!result-*"

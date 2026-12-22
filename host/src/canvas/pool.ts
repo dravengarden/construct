@@ -3,6 +3,7 @@
 // Their CSS positions follow Host-owned target rectangles instead.
 import { admissionFor } from '../../../packages/construct-core/src/admission';
 import type { CanvasMountAssignment } from '../../../packages/construct-core/src/assignment';
+import { AVALONIA_VERIFIER_DEADLINE_MS } from '../../../packages/construct-core/src/avalonia';
 import type { CanvasApplied, CanvasEvent, CanvasFeature } from '../../../packages/construct-core/src/canvas-bridge';
 import {
   type CanvasCommand,
@@ -11,7 +12,12 @@ import {
   type FrameAdmission,
 } from '../../../packages/construct-core/src/canvas-client';
 import { type BootEnvironment, canonicalJson } from '../../../packages/construct-core/src/identity';
-import type { IndexedMember, PublicCanvas } from '../../../packages/construct-core/src/registry-contract';
+import {
+  type IndexedMember,
+  isAvaloniaMember,
+  memberOverviewMode,
+  type PublicCanvas,
+} from '../../../packages/construct-core/src/registry-contract';
 import { frameGeometry } from '../../../packages/device-catalogue/src';
 import type { CanvasDocumentPolicy } from '../../../shared/canvasNavigation';
 import { type FrameErrorToastState, FrameRecoveryController, type FrameTelemetryEvent } from '../frameResilience';
@@ -223,8 +229,7 @@ export class CanvasPool {
         !this.blocked &&
         !this.disposed;
       const r = target?.getBoundingClientRect();
-      const show = !!(
-        ready &&
+      const onScreen = !!(
         r &&
         r.width > 0 &&
         r.height > 0 &&
@@ -233,7 +238,20 @@ export class CanvasPool {
         r.left < innerWidth &&
         r.top < innerHeight
       );
-      el.style.visibility = show ? 'visible' : 'hidden';
+      const show = !!(ready && onScreen);
+      // Cross-origin `visibility: hidden` iframes have requestAnimationFrame
+      // suspended by Blink's render throttling, which stalls Avalonia.Browser's
+      // BrowserRenderTimer and LayoutManager during mount. Keep an on-screen
+      // mounting Avalonia iframe compositor-active at near-zero opacity until ready.
+      const mountingAvaloniaOnScreen =
+        !show &&
+        onScreen &&
+        slot.phase === 'mounting' &&
+        isAvaloniaMember(slot.desired.member) &&
+        !this.blocked &&
+        !this.disposed;
+      el.style.visibility = show || mountingAvaloniaOnScreen ? 'visible' : 'hidden';
+      el.style.opacity = mountingAvaloniaOnScreen ? '0.001' : '1';
       el.style.pointerEvents = show && !this.gesture && !this.inert && !this.touchOverview ? 'auto' : 'none';
       el.inert = !show || this.inert || this.gesture || this.touchOverview;
       if (r) {
@@ -285,11 +303,15 @@ export class CanvasPool {
       }
       this.sourceKeys.set(d.member.id, d.sourceKey);
     }
-    // Cancel an obsolete loading generation promptly, but do not start
-    // costly replacement work during an active gesture.
-    if (!this.gesture && !this.blocked)
+    // Cancel an obsolete loading generation promptly, and retire obsolete
+    // thumbnail-overview slots (e.g. Avalonia WASM leaving Focus) immediately
+    // without waiting for gesture/settle delay so browser memory is released.
+    if (!this.blocked)
       for (const slot of this.slots)
-        if (slot.phase === 'mounting' && !this.current(slot))
+        if (
+          !this.current(slot) &&
+          (memberOverviewMode(slot.desired.member) === 'thumbnail' || (!this.gesture && slot.phase === 'mounting'))
+        )
           void this.retire(slot, false).finally(() => this.schedule());
     const changed =
       oldSignature !==
@@ -438,7 +460,9 @@ export class CanvasPool {
         if (this.present(slot) && !this.gesture) this.remove(slot);
         return;
       }
-      const connection = new CanvasConnection(slot.iframe, admission, this.options.deadlineMs ?? 15000);
+      const deadlineMs =
+        this.options.deadlineMs ?? (isAvaloniaMember(d.member) ? AVALONIA_VERIFIER_DEADLINE_MS : 15000);
+      const connection = new CanvasConnection(slot.iframe, admission, deadlineMs);
       slot.connection = connection;
       slot.phase = 'mounting';
       slot.error = undefined;

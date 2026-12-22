@@ -1,6 +1,7 @@
 import { bootFor } from '../../../packages/construct-core/src/admission';
+import { isDesktopDeviceId } from '../../../packages/construct-core/src/avalonia';
 import type { BootEnvironment } from '../../../packages/construct-core/src/identity';
-import type { IndexedMember } from '../../../packages/construct-core/src/registry-contract';
+import { type IndexedMember, isAvaloniaMember } from '../../../packages/construct-core/src/registry-contract';
 import {
   type DeviceId,
   deviceFor,
@@ -98,6 +99,19 @@ export function viewUrl(canvasId: string, view: CanvasView) {
   });
   return canvasUrl(location.origin, target) + (view.mode === 'focus' ? '#focus' : '');
 }
+export function sanitizeDeviceChoiceForMember(member: IndexedMember, choice: DeviceChoice): DeviceChoice {
+  if (!isAvaloniaMember(member)) return choice;
+  return {
+    device: choice.device && isDesktopDeviceId(choice.device) ? choice.device : null,
+    orientation: 'portrait',
+    shell: 'browser',
+    appearance: choice.appearance,
+  };
+}
+export function sanitizeCanvasViewForMember(member: IndexedMember | undefined, view: CanvasView): CanvasView {
+  if (!member || !isAvaloniaMember(member)) return view;
+  return { ...view, ...sanitizeDeviceChoiceForMember(member, view) };
+}
 export function memberBoot(
   member: IndexedMember,
   view: CanvasView,
@@ -106,14 +120,14 @@ export function memberBoot(
   preference: DeviceChoice = defaultDeviceChoice,
 ) {
   const staged = view.mode !== 'canvas' && view.selected === member.id;
-  const choice = staged ? view : preference;
+  const choice = sanitizeDeviceChoiceForMember(member, staged ? view : preference);
   return bootFor(member, {
     device: choice.device ?? member.device,
     orientation: choice.orientation,
     shell: choice.shell,
     theme: choice.appearance ?? member.theme ?? scheme,
     mode,
-    dpr: mode === 'canvas' ? window.devicePixelRatio : 1,
+    dpr: mode === 'canvas' && typeof window !== 'undefined' ? window.devicePixelRatio : 1,
   });
 }
 export function catalogueManifest(id: DeviceId): ManifestDevice {

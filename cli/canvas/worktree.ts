@@ -7,9 +7,11 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { FILE_BYTES, MAX_CANVASES } from '../../packages/construct-core/src/layout-contract';
 import {
+  assertNoCanvasBasenameCollision,
   CanvasInputError,
   excludedComponent,
   hashBytes,
+  isCanvasPath,
   safePath,
   type WorktreeIdentity,
 } from '../../shared/canvasPaths';
@@ -269,15 +271,17 @@ export class Worktree implements WorktreeIdentity {
   }
   // Only explicit CLI source aliases may be canonicalized. AST references,
   // discovery and all write destinations take the no-symlink handle path.
-  explicit(input: string, suffix: string) {
+  explicit(input: string, suffix: string | readonly string[]) {
     if (!input || input.includes('\0') || input.includes('\\'))
       throw new CanvasInputError('UnsafePath', input, 'Invalid literal path');
+    const suffixes = typeof suffix === 'string' ? [suffix] : suffix;
     const abs = path.resolve(this.cwd, input);
     try {
       if (abs.startsWith(`${this.root}/`)) safePath(path.relative(this.root, abs));
       const real = fs.realpathSync(abs);
       const relative = safePath(path.relative(this.root, real));
-      if (!relative.endsWith(suffix)) throw new CanvasInputError('InvalidSuffix', relative, `Expected ${suffix}`);
+      if (!suffixes.some((s) => relative.endsWith(s)))
+        throw new CanvasInputError('InvalidSuffix', relative, `Expected ${suffixes.join(' or ')}`);
       this.read(relative);
       return relative;
     } catch (error) {
@@ -342,12 +346,19 @@ export class Worktree implements WorktreeIdentity {
         if (error instanceof CanvasInputError && error.code === 'CrossWorktree') return;
         throw error;
       }
+      const hasCsproj = entries.some((e) => e.isFile() && e.name.endsWith('.csproj'));
       for (const entry of entries) {
         if (++visited > 200000) throw new CanvasInputError('OverLimit', dir, 'Worktree discovery entry limit exceeded');
-        if (excludedComponent(entry.name) || entry.name === 'drafts' || entry.isSymbolicLink()) continue;
+        if (
+          excludedComponent(entry.name) ||
+          entry.name === 'drafts' ||
+          (hasCsproj && entry.name === 'bin') ||
+          entry.isSymbolicLink()
+        )
+          continue;
         const relative = dir ? `${dir}/${entry.name}` : entry.name;
         if (entry.isDirectory()) walk(relative);
-        else if (entry.isFile() && relative.endsWith('.canvas.ts')) {
+        else if (entry.isFile() && isCanvasPath(relative)) {
           safePath(relative);
           canvases.push(relative);
           if (canvases.length > MAX_CANVASES)
@@ -356,7 +367,9 @@ export class Worktree implements WorktreeIdentity {
       }
     };
     walk('');
-    return canvases.sort();
+    const sorted = canvases.sort();
+    assertNoCanvasBasenameCollision(sorted);
+    return sorted;
   }
   close() {
     fs.closeSync(this.rootFd);

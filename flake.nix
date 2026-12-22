@@ -16,6 +16,7 @@
       system = "x86_64-linux";
       pkgs = import nixpkgs { inherit system; };
       construct = pkgs.callPackage ./nix/package.nix { src = self; };
+      dotnet-wasm = pkgs.callPackage ./nix/dotnet-wasm.nix { };
       moduleConfig =
         services:
         (nixpkgs.lib.nixosSystem {
@@ -45,21 +46,40 @@
     in
     {
       packages.${system} = {
-        inherit construct;
+        inherit construct dotnet-wasm;
         default = construct;
       };
 
       nixosModules.default = import ./nix/module.nix { inherit self; };
 
-      devShells.${system}.default = pkgs.mkShell {
-        packages = [
-          pkgs.bun
-          pkgs.nodejs_24
-          pkgs.just
-          pkgs.sqlite
-          pkgs.strace
-          vasco.packages.${system}.default
-        ];
+      devShells.${system} = {
+        default = pkgs.mkShell {
+          packages = [
+            pkgs.bun
+            pkgs.nodejs_24
+            pkgs.just
+            pkgs.sqlite
+            pkgs.strace
+            vasco.packages.${system}.default
+          ];
+        };
+        avalonia = pkgs.mkShell {
+          packages = [
+            pkgs.bun
+            pkgs.nodejs_24
+            pkgs.just
+            pkgs.sqlite
+            pkgs.strace
+            vasco.packages.${system}.default
+            dotnet-wasm
+          ];
+          LD_LIBRARY_PATH = pkgs.lib.makeLibraryPath [
+            pkgs.fontconfig.lib
+            pkgs.freetype
+            pkgs.zlib
+            pkgs.stdenv.cc.cc.lib
+          ];
+        };
       };
 
       checks.${system} = {
@@ -67,6 +87,10 @@
         module-eval = canonicalConfig.system.build.toplevel;
         rename-compat = pkgs.callPackage ./nix/rename-check.nix {
           inherit construct canonicalConfig legacyConfig;
+        };
+        avalonia-wasm = pkgs.callPackage ./nix/avalonia-wasm-check.nix {
+          inherit dotnet-wasm;
+          src = self;
         };
       };
     };

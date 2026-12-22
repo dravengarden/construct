@@ -2,6 +2,13 @@
 // route ownership and filesystem authorization are separate consumer checks.
 import { z } from 'zod';
 import { type DeviceId, isDeviceId } from '../../device-catalogue/src/index';
+import {
+  avaloniaCanvasPathSchema,
+  avaloniaProjectPathSchema,
+  avaloniaSceneReferenceSchema,
+  desktopDeviceIdSchema,
+  isAvaloniaAssignmentValid,
+} from './avalonia';
 import { barSchema } from './bar';
 import { canonicalJson, digestSchema, relativePathSchema, storyReferenceSchema } from './identity';
 import {
@@ -157,7 +164,10 @@ export const frameIdentitySchema = z.strictObject({
 });
 export type FrameIdentity = z.infer<typeof frameIdentitySchema>;
 export const memberStatusSchema = z.enum(['static-only', 'building', 'invalid', 'missing', 'failed']);
-export const memberSchema = z.strictObject({
+
+// Web/TS member schema keeps its exact pre-Avalonia strict shape so existing
+// persisted canvases.sqlite rows stay byte-compatible on rollback.
+export const webMemberSchema = z.strictObject({
   id: wireKey,
   key: memberKeySchema,
   title: z.string().max(FILE_BYTES),
@@ -175,13 +185,56 @@ export const memberSchema = z.strictObject({
   bar: z.union([barSchema.refine((v) => utf8Bytes(JSON.stringify(v)) <= 16384), z.literal(false)]).optional(),
   diagnostics: z.array(diagnosticSchema).max(64),
 });
+export type WebIndexedMember = z.infer<typeof webMemberSchema>;
+
+const avaloniaFrameKeySchema = z.tuple([z.literal('frame'), z.string().max(FILE_BYTES), z.string().max(FILE_BYTES)]);
+const avaloniaAssignmentSchema = assignmentSchema.refine(
+  (value) => isAvaloniaAssignmentValid(value),
+  'Avalonia assignment must use playMode auto with no args, fixtures, selection, or globals',
+);
+
+export const avaloniaMemberSchema = z.strictObject({
+  renderer: z.literal('avalonia-wasm'),
+  overviewMode: z.literal('thumbnail'),
+  id: wireKey,
+  key: avaloniaFrameKeySchema,
+  title: z.string().max(FILE_BYTES),
+  story: avaloniaSceneReferenceSchema,
+  project: avaloniaProjectPathSchema,
+  device: desktopDeviceIdSchema,
+  theme: z.enum(['light', 'dark']).nullable(),
+  variant: z.null(),
+  assignment: avaloniaAssignmentSchema,
+  sourceRevision: digestSchema,
+  graphId: wireKey,
+  graphRevision: wireGeneration,
+  graphDigest: digestSchema,
+  status: memberStatusSchema,
+  diagnostics: z.array(diagnosticSchema).max(64),
+});
+export type AvaloniaIndexedMember = z.infer<typeof avaloniaMemberSchema>;
+
+export const memberSchema = z.union([webMemberSchema, avaloniaMemberSchema]);
 export type IndexedMember = z.infer<typeof memberSchema>;
+
+export function isAvaloniaMember(member: IndexedMember): member is AvaloniaIndexedMember {
+  return 'renderer' in member && member.renderer === 'avalonia-wasm';
+}
+export function memberOverviewMode(member: IndexedMember): 'live' | 'thumbnail' {
+  return isAvaloniaMember(member) ? member.overviewMode : 'live';
+}
+
 export const sectionIndexSchema = z.strictObject({
   id: wireKey,
   title: z.string().max(FILE_BYTES),
   flow: z.array(z.string().max(FILE_BYTES)).min(2).max(MAX_ENTRIES).optional(),
 });
-export const canvasSourceSchema = z.strictObject({
+export const avaloniaSectionIndexSchema = z.strictObject({
+  id: wireKey,
+  title: z.string().max(FILE_BYTES),
+});
+
+export const webCanvasSourceSchema = z.strictObject({
   id: wireKey,
   path: relativePathSchema.refine((p) => p.endsWith('.canvas.ts')),
   title: z.string().max(FILE_BYTES),
@@ -192,11 +245,49 @@ export const canvasSourceSchema = z.strictObject({
   stories: z.array(sourceTextSchema).max(MAX_ENTRIES),
   variants: z.array(sourceTextSchema).max(MAX_ENTRIES * MAX_VARIANTS),
   sections: z.array(sectionIndexSchema).max(MAX_ENTRIES),
-  members: z.array(memberSchema).max(MAX_ENTRIES * (MAX_VARIANTS + 1)),
+  members: z.array(webMemberSchema).max(MAX_ENTRIES * (MAX_VARIANTS + 1)),
   status: z.enum(['static-only', 'invalid', 'missing']),
   diagnostics: z.array(diagnosticSchema).max(64),
 });
+export type WebCanvasSource = z.infer<typeof webCanvasSourceSchema>;
+
+export const avaloniaCanvasSourceSchema = z.strictObject({
+  renderer: z.literal('avalonia-wasm'),
+  overviewMode: z.literal('thumbnail'),
+  id: wireKey,
+  path: avaloniaCanvasPathSchema,
+  project: avaloniaProjectPathSchema,
+  title: z.string().max(FILE_BYTES),
+  source: sourceTextSchema.nullable(),
+  avaloniaManifest: sourceTextSchema.nullable(),
+  semanticRevision: digestSchema,
+  layout: layoutReadSchema,
+  previews: z.array(sourceTextSchema).max(0),
+  stories: z.array(sourceTextSchema).max(0),
+  variants: z.array(sourceTextSchema).max(0),
+  sections: z.array(avaloniaSectionIndexSchema).max(MAX_ENTRIES),
+  members: z.array(avaloniaMemberSchema).max(MAX_ENTRIES),
+  status: z.enum(['static-only', 'invalid', 'missing']),
+  diagnostics: z.array(diagnosticSchema).max(64),
+});
+export type AvaloniaCanvasSource = z.infer<typeof avaloniaCanvasSourceSchema>;
+
+export const canvasSourceSchema = z.union([webCanvasSourceSchema, avaloniaCanvasSourceSchema]);
 export type CanvasSource = z.infer<typeof canvasSourceSchema>;
+
+export function isAvaloniaCanvas(canvas: { renderer?: 'avalonia-wasm' }): boolean {
+  return canvas.renderer === 'avalonia-wasm';
+}
+export function isAvaloniaCanvasSource(canvas: CanvasSource): canvas is AvaloniaCanvasSource {
+  return 'renderer' in canvas && canvas.renderer === 'avalonia-wasm';
+}
+
+function canvasStem(relative: string) {
+  if (relative.endsWith('.canvas.ts')) return relative.slice(0, -'.canvas.ts'.length);
+  if (relative.endsWith('.canvas.cs')) return relative.slice(0, -'.canvas.cs'.length);
+  return relative;
+}
+
 export const devIndexSchema = indexIdentitySchema
   .extend({
     canvases: z.array(canvasSourceSchema).max(MAX_CANVASES),
@@ -205,6 +296,16 @@ export const devIndexSchema = indexIdentitySchema
     for (const field of ['id', 'path'] as const) {
       if (new Set(data.canvases.map((c) => c[field])).size !== data.canvases.length)
         ctx.addIssue({ code: 'custom', message: `Duplicate Canvas ${field}` });
+    }
+    const stems = new Set<string>();
+    for (const canvas of data.canvases) {
+      const stem = canvasStem(canvas.path);
+      if (stems.has(stem))
+        ctx.addIssue({
+          code: 'custom',
+          message: `Sibling .canvas.ts/.canvas.cs basename collision: ${canvas.path}`,
+        });
+      stems.add(stem);
     }
     for (const canvas of data.canvases) {
       const groups = new Map<string, number>();
@@ -224,6 +325,7 @@ export const devIndexSchema = indexIdentitySchema
       )
         ctx.addIssue({ code: 'custom', message: 'Duplicate Section identity' });
       if (
+        !isAvaloniaCanvasSource(canvas) &&
         canvas.sections.some(
           (s) =>
             s.flow &&
@@ -253,8 +355,19 @@ export function decodeDevIndex(value: unknown): DevIndex | undefined {
     return;
   }
 }
-// Closed projection exposed to the Host, never adopter source text.
-export const publicCanvasSchema = canvasSourceSchema
+
+const publicExtensions = {
+  worktreeId: wireKey,
+  sessionId: wireKey.nullable(),
+  origin: z.union([httpsOriginSchema, localTestOriginSchema]).nullable(),
+  indexRevision: wireGeneration,
+  status: z.enum(['live', 'offline', 'invalid', 'missing', 'unreachable']),
+  writeReady: z.boolean(),
+  lastGoodLayout: layoutSchema.nullable(),
+};
+
+// Closed projection exposed to the Host, never adopter source or manifest text.
+export const webPublicCanvasSchema = webCanvasSourceSchema
   .omit({
     source: true,
     previews: true,
@@ -262,13 +375,23 @@ export const publicCanvasSchema = canvasSourceSchema
     variants: true,
     status: true,
   })
-  .extend({
-    worktreeId: wireKey,
-    sessionId: wireKey.nullable(),
-    origin: z.union([httpsOriginSchema, localTestOriginSchema]).nullable(),
-    indexRevision: wireGeneration,
-    status: z.enum(['live', 'offline', 'invalid', 'missing', 'unreachable']),
-    writeReady: z.boolean(),
-    lastGoodLayout: layoutSchema.nullable(),
-  });
+  .extend(publicExtensions);
+export type WebPublicCanvas = z.infer<typeof webPublicCanvasSchema>;
+
+export const avaloniaPublicCanvasSchema = avaloniaCanvasSourceSchema
+  .omit({
+    source: true,
+    avaloniaManifest: true,
+    previews: true,
+    stories: true,
+    variants: true,
+    status: true,
+  })
+  .extend(publicExtensions);
+export type AvaloniaPublicCanvas = z.infer<typeof avaloniaPublicCanvasSchema>;
+
+export const publicCanvasSchema = z.union([webPublicCanvasSchema, avaloniaPublicCanvasSchema]);
 export type PublicCanvas = z.infer<typeof publicCanvasSchema>;
+export function isAvaloniaPublicCanvas(canvas: PublicCanvas): canvas is AvaloniaPublicCanvas {
+  return 'renderer' in canvas && canvas.renderer === 'avalonia-wasm';
+}

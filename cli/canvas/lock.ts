@@ -155,6 +155,12 @@ export class WorktreeMutationLock {
   publication<T>(operation: () => T | Promise<T>, timeoutMs = 30000): Promise<T> {
     return this.namedLock('.index.lock', operation, timeoutMs);
   }
+  // Dedicated worktree-wide lock serializing Avalonia MSBuild evaluation and
+  // dotnet build across construct dev and construct check without blocking
+  // layout mutations, lease renewals, or /__construct/v2/index reads.
+  avaloniaBuild<T>(operation: () => T | Promise<T>, timeoutMs = 180000): Promise<T> {
+    return this.namedLock('.avalonia-build.lock', () => operation(), timeoutMs);
+  }
   async indexSnapshot<T>(
     operation: () => T,
     wait = false,

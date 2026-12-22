@@ -11,6 +11,8 @@ import {
   type DevRequest,
   decodeDevRequest,
   devIdentitySchema,
+  isAvaloniaCanvasSource,
+  isAvaloniaPublicCanvas,
   type PublicCanvas,
   publicCanvasSchema,
   type RouteReceipt,
@@ -239,13 +241,47 @@ export class CanvasRegistry {
     prior: PublicCanvas | undefined,
     indexRevision: number,
   ): PublicCanvas {
+    if (isAvaloniaCanvasSource(canvas)) {
+      const {
+        source: _source,
+        avaloniaManifest: _manifest,
+        previews: _previews,
+        stories: _stories,
+        variants: _variants,
+        status,
+        ...data
+      } = canvas;
+      const healthy = status === 'static-only';
+      const priorAvalonia = prior && isAvaloniaPublicCanvas(prior) ? prior : undefined;
+      const lastGoodLayout =
+        data.layout.state === 'invalid' ? (priorAvalonia?.lastGoodLayout ?? null) : data.layout.document;
+      if (!healthy && priorAvalonia)
+        return { ...offline(priorAvalonia, status), indexRevision, diagnostics: data.diagnostics };
+      const members = data.members.map((member) => {
+        if (member.status === 'static-only' || member.status === 'building') return member;
+        const old = priorAvalonia?.members.find((m) => m.id === member.id);
+        return old ? { ...old, status: member.status, diagnostics: member.diagnostics } : member;
+      });
+      return {
+        ...data,
+        members,
+        status: healthy ? 'live' : status,
+        worktreeId: session.treeId,
+        sessionId: healthy ? session.sessionId : null,
+        origin: healthy ? session.route.origin : null,
+        indexRevision,
+        writeReady: healthy && session.writeReady,
+        lastGoodLayout,
+      };
+    }
     const { source: _source, previews: _previews, stories: _stories, variants: _variants, status, ...data } = canvas;
     const healthy = status === 'static-only';
-    const lastGoodLayout = data.layout.state === 'invalid' ? (prior?.lastGoodLayout ?? null) : data.layout.document;
-    if (!healthy && prior) return { ...offline(prior, status), indexRevision, diagnostics: data.diagnostics };
+    const priorWeb = prior && !isAvaloniaPublicCanvas(prior) ? prior : undefined;
+    const lastGoodLayout = data.layout.state === 'invalid' ? (priorWeb?.lastGoodLayout ?? null) : data.layout.document;
+    if (!healthy && priorWeb) return { ...offline(priorWeb, status), indexRevision, diagnostics: data.diagnostics };
     const members = data.members.map((member) => {
       if (member.status === 'static-only' || member.status === 'building') return member;
-      const old = prior?.members.find((m) => m.id === member.id);
+      const old = priorWeb?.members.find((m) => m.id === member.id);
       return old ? { ...old, status: member.status, diagnostics: member.diagnostics } : member;
     });
     return {
@@ -503,6 +539,7 @@ export class CanvasRegistry {
       indexRevision: c.indexRevision,
       writeReady: c.writeReady,
       memberCount: c.members.length,
+      ...(isAvaloniaPublicCanvas(c) ? { renderer: c.renderer, overviewMode: c.overviewMode } : {}),
     };
   }
   // A stable id can return after removal. The worktree epoch distinguishes even byte-identical successors.

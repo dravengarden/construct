@@ -4,10 +4,17 @@ import { admissionFor, defaultBoot } from '../packages/construct-core/src/admiss
 export { admissionFor, defaultBoot } from '../packages/construct-core/src/admission';
 
 import path from 'node:path';
+import {
+  AVALONIA_PREVIEW_MAX_EDGE,
+  AVALONIA_VERIFIER_DEADLINE_MS,
+  isAvaloniaAssignmentValid,
+  isAvaloniaBootValid,
+} from '../packages/construct-core/src/avalonia';
 import { type MemberCheck, verifiedReceiptIdentity } from '../packages/construct-core/src/canvas-bridge';
 import { type FrameAdmission, matchesAssignment, sameIdentity } from '../packages/construct-core/src/canvas-client';
 import { type BootEnvironment, canonicalJson } from '../packages/construct-core/src/identity';
 import type { PreviewImage, PreviewRequest } from '../packages/construct-core/src/preview-contract';
+import { isAvaloniaMember } from '../packages/construct-core/src/registry-contract';
 import {
   previewVerificationResultSchema,
   type VerificationJob,
@@ -130,6 +137,7 @@ export async function runCdpVerification(cdpUrl: string, job: IssuedJob) {
           frozen.result.value.documentId === job.config.documentId
         ) {
           try {
+            const maxEdge = job.config.overviewMode === 'thumbnail' ? AVALONIA_PREVIEW_MAX_EDGE : 512;
             const shot = (await cdp.send(
               'Page.captureScreenshot',
               {
@@ -140,7 +148,10 @@ export async function runCdpVerification(cdpUrl: string, job: IssuedJob) {
                   y: 0,
                   width: boot.viewport.width,
                   height: boot.viewport.height,
-                  scale: Math.min(1, 512 / (Math.max(boot.viewport.width, boot.viewport.height) * boot.viewport.dpr)),
+                  scale: Math.min(
+                    1,
+                    maxEdge / (Math.max(boot.viewport.width, boot.viewport.height) * boot.viewport.dpr),
+                  ),
                 },
               },
               session,
@@ -239,13 +250,17 @@ export class CanvasVerifier {
           preview.boot.mode !== 'capture')
       )
         return failure('unavailable', 'Requested preview identity is retired or invalid');
-      const admission = await admissionFor(
-        canvas,
-        member,
-        boot ?? defaultBoot(member),
-        preview?.assignment ?? member.assignment,
-      );
-      job = this.jobs.issue(admission, 15000, preview ? 'preview' : 'check');
+      const effectiveBoot = boot ?? defaultBoot(member);
+      const effectiveAssignment = preview?.assignment ?? member.assignment;
+      if (isAvaloniaMember(member)) {
+        if (!isAvaloniaBootValid(effectiveBoot))
+          return failure('fail', 'Avalonia frames require desktop portrait browser boot');
+        if (!isAvaloniaAssignmentValid(effectiveAssignment))
+          return failure('fail', 'Avalonia frames require closed auto assignment');
+      }
+      const admission = await admissionFor(canvas, member, effectiveBoot, effectiveAssignment);
+      const deadlineMs = isAvaloniaMember(member) ? AVALONIA_VERIFIER_DEADLINE_MS : 15000;
+      job = this.jobs.issue(admission, deadlineMs, preview ? 'preview' : 'check');
       const raw = await this.runner(job);
       const result = preview ? previewVerificationResultSchema.safeParse(raw) : verificationResultSchema.safeParse(raw);
       if (!result.success || result.data.jobId !== job.config.jobId || !this.jobs.consumed(job.config.jobId))

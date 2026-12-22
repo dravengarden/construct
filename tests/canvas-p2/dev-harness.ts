@@ -72,10 +72,12 @@ export function realTree(parent: string, name: string) {
   const root = path.join(parent, name);
   const conformance = path.join(formatRoot, 'conformance');
   const liveMeasurement = path.join(conformance, 'example/measurement');
+  const avaloniaDir = path.join(conformance, 'avalonia');
+  const avaloniaHeadlessDir = path.join(conformance, 'avalonia-headless-check');
   fs.cpSync(conformance, root, {
     recursive: true,
     // These tests own their Canvas registrations and expected source count.
-    filter: (source) => source !== liveMeasurement,
+    filter: (source) => source !== liveMeasurement && source !== avaloniaDir && source !== avaloniaHeadlessDir,
   });
   installOwn(root, '@fontsource/roboto');
   fs.writeFileSync(

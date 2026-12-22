@@ -15,8 +15,9 @@ import {
 
 export { layoutPositions } from '../../packages/construct-core/src/layout-view';
 
-import { CanvasInputError, canvasId, layoutPath } from '../../shared/canvasPaths';
+import { CanvasInputError, canvasId, isAvaloniaCanvasPath, layoutPath } from '../../shared/canvasPaths';
 import { semanticKeys } from '../../shared/canvasSource';
+import type { AvaloniaDevManager } from './avalonia';
 import type { FenceIdentity, WorktreeMutationLock } from './lock';
 import { readLayoutBytes, resolveCanvas } from './static';
 import { sameFile, type Worktree } from './worktree';
@@ -100,12 +101,24 @@ export class LayoutWriter {
     readonly lock: WorktreeMutationLock,
     readonly authority: LayoutAuthority,
     readonly hooks: LayoutWriterHooks = {},
+    readonly avalonia?: Pick<AvaloniaDevManager, 'getCanvas' | 'verifyLayoutPreCommit'>,
   ) {}
   private current() {
     const lease = this.authority.current();
     if (!lease?.value.writeReady || performance.now() >= lease.expiresAt)
       throw new CanvasInputError('StaleLease', this.tree.root, 'No current write-ready dev lease', true);
     return lease;
+  }
+  private resolveForLayout(relative: string, incarnation: string, layout: LayoutRead): CanvasSource {
+    if (isAvaloniaCanvasPath(relative)) {
+      const check = this.avalonia?.verifyLayoutPreCommit(relative);
+      if (!check) return conflict(relative, 'Avalonia layout verification unavailable', layout);
+      if (!check.ok) return conflict(relative, check.reason, layout);
+      const canvas = this.avalonia?.getCanvas(relative);
+      if (!canvas) return conflict(relative, 'Avalonia Canvas not currently indexed', layout);
+      return { ...canvas, layout };
+    }
+    return resolveCanvas(this.tree, relative, incarnation, layout);
   }
   async write(relative: string, raw: unknown): Promise<LayoutRead> {
     const mutation = decodeLayoutMutation(raw);
@@ -124,7 +137,7 @@ export class LayoutWriter {
       try {
         const before = parent.read(name, true);
         const layout = readLayoutBytes(destination, before);
-        const canvas = resolveCanvas(this.tree, relative, lease.incarnation, layout);
+        const canvas = this.resolveForLayout(relative, lease.incarnation, layout);
         if (canvas.status !== 'static-only' || canvas.semanticRevision !== mutation.semanticRevision)
           return conflict(relative, 'Semantic revision changed or invalid Canvas', layout, canvas.semanticRevision);
         const document = mutationDocument(layout, mutation, canvas);
@@ -144,7 +157,7 @@ export class LayoutWriter {
               readLayoutBytes(destination, actual),
             );
           parent.assertWritable(actual, name);
-          const indexed = resolveCanvas(this.tree, relative, lease.incarnation, readLayoutBytes(destination, actual));
+          const indexed = this.resolveForLayout(relative, lease.incarnation, readLayoutBytes(destination, actual));
           if (indexed.status !== 'static-only' || indexed.semanticRevision !== canvas.semanticRevision)
             return conflict(
               relative,

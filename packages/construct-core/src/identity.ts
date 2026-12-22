@@ -24,12 +24,19 @@ export const storyReferenceSchema = z.strictObject({
     .max(128),
 });
 export type StoryReference = z.infer<typeof storyReferenceSchema>;
+export const avaloniaTargetReferenceSchema = z.strictObject({
+  module: relativePathSchema.refine((p) => p.endsWith('.canvas.cs')),
+  exported: z.string().regex(/^[a-z0-9][a-z0-9-]{0,63}$/),
+});
+export type AvaloniaTargetReference = z.infer<typeof avaloniaTargetReferenceSchema>;
+export const frameTargetReferenceSchema = z.union([storyReferenceSchema, avaloniaTargetReferenceSchema]);
+export type FrameTargetReference = z.infer<typeof frameTargetReferenceSchema>;
 const selections = z
   .array(slotSelectionSchema)
   .max(64)
   .refine((s) => new Set(s.map((v) => v.slot)).size === s.length, 'Duplicate Fixture slot');
 export const effectiveAssignmentSchema = z.strictObject({
-  story: storyReferenceSchema,
+  story: frameTargetReferenceSchema,
   variant: relativePathSchema.nullable(),
   args: wireRecord,
   globals: wireRecord,
@@ -79,7 +86,7 @@ export function normalizeAssignment(value: unknown): EffectiveAssignment {
   return parsed;
 }
 export function appliedAssignment(
-  story: StoryReference,
+  story: FrameTargetReference,
   variant: string | null,
   playMode: EffectiveAssignment['playMode'],
   state: AppliedState,

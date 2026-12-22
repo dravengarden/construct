@@ -10,7 +10,11 @@ import {
   type VerifiedAuthoringFile,
 } from '../../packages/construct-core/src/authoring';
 import { indexVariant } from '../../packages/construct-core/src/indexer';
-import type { CanvasSource, IndexedMember } from '../../packages/construct-core/src/registry-contract';
+import {
+  type CanvasSource,
+  type IndexedMember,
+  isAvaloniaMember,
+} from '../../packages/construct-core/src/registry-contract';
 import type { GraphEdge, GraphNode, Kind, ScopedGraph } from '../../packages/construct-core/src/scoped-graph-types';
 import { CanvasInputError, excludedComponent, hashData, relativeRef, safePath } from '../../shared/canvasPaths';
 import { variantMaps } from '../../shared/canvasSource';
@@ -348,6 +352,8 @@ export class ScopedGraphCompiler {
     return { target: null, query };
   }
   build(canvas: CanvasSource, member: IndexedMember): ScopedGraph {
+    if (isAvaloniaMember(member))
+      throw new CanvasInputError('InvalidCanvas', member.story.module, 'Avalonia members do not use TS scoped graphs');
     const nodes = new Map<string, GraphNode>();
     const diagnostics = [...this.configDiagnostics];
     const descriptor = member.variant;

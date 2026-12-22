@@ -2,11 +2,17 @@ import { posix as path } from 'node:path';
 import type { AuthoringDiagnostic } from '../../packages/construct-core/src/authoring';
 import { canonicalJson } from '../../packages/construct-core/src/identity';
 import { INDEX_BYTES, utf8Bytes } from '../../packages/construct-core/src/layout-contract';
-import { type CanvasSource, type DevIndex, devIndexSchema } from '../../packages/construct-core/src/registry-contract';
-import { CanvasInputError, canvasId, hashData } from '../../shared/canvasPaths';
+import {
+  type CanvasSource,
+  type DevIndex,
+  devIndexSchema,
+  isAvaloniaCanvasSource,
+} from '../../packages/construct-core/src/registry-contract';
+import { CanvasInputError, canvasId, hashData, isAvaloniaCanvasPath } from '../../shared/canvasPaths';
 import { diagnostic } from '../../shared/canvasSource';
+import type { AvaloniaDevManager } from './avalonia';
 import { graphScope, type ScopedGraph, ScopedGraphCompiler } from './scoped-graph';
-import { resolveCanvas } from './static';
+import { readLayout, resolveCanvas } from './static';
 import type { Worktree } from './worktree';
 
 export class DevIndexStore {
@@ -19,6 +25,7 @@ export class DevIndexStore {
   constructor(
     readonly tree: Worktree,
     readonly incarnation: string,
+    readonly avalonia?: AvaloniaDevManager,
   ) {}
   graph(scope: string) {
     // Only a complete locked publication replaces this map. A transform
@@ -30,6 +37,30 @@ export class DevIndexStore {
   }
   scan(): DevIndex {
     const canvases: CanvasSource[] = this.tree.discover().map((relative) => {
+      if (isAvaloniaCanvasPath(relative)) {
+        const built = this.avalonia?.getCanvas(relative);
+        if (built) return built;
+        const diagnostics = [{ path: relative, message: 'Avalonia Canvas build snapshot not available' }];
+        return {
+          renderer: 'avalonia-wasm' as const,
+          overviewMode: 'thumbnail' as const,
+          id: canvasId(this.tree, relative),
+          path: relative,
+          project: 'unknown.csproj',
+          title: path.basename(relative),
+          source: null,
+          avaloniaManifest: null,
+          semanticRevision: hashData(['avalonia-wasm', relative, diagnostics]),
+          layout: readLayout(this.tree, relative),
+          previews: [],
+          stories: [],
+          variants: [],
+          sections: [],
+          members: [],
+          status: 'invalid' as const,
+          diagnostics,
+        };
+      }
       try {
         return resolveCanvas(this.tree, relative, this.incarnation);
       } catch (error) {
@@ -54,7 +85,8 @@ export class DevIndexStore {
     const compiler = new ScopedGraphCompiler(this.tree, this.typeCache);
     const built = new Map<string, ScopedGraph>();
     const next = new Map<string, ScopedGraph>();
-    for (const canvas of canvases)
+    for (const canvas of canvases) {
+      if (isAvaloniaCanvasSource(canvas)) continue;
       for (const member of canvas.members) {
         if (member.status !== 'static-only') continue;
         let graph = built.get(member.graphId);
@@ -85,6 +117,7 @@ export class DevIndexStore {
         member.graphRevision = revision;
         member.graphDigest = graph.digest;
       }
+    }
     const fingerprint = hashData(canvases);
     const revision = this.revision + (fingerprint === this.fingerprint ? 0 : 1);
     const result = { incarnation: this.incarnation, indexRevision: revision, canvases };

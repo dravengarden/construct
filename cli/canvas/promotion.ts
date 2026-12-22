@@ -17,7 +17,7 @@ import {
   publicCanvasSchema,
 } from '../../packages/construct-core/src/registry-contract';
 import { wireKey } from '../../packages/construct-core/src/wire';
-import { CanvasInputError, hashBytes, hashData, safePath, worktreeId } from '../../shared/canvasPaths';
+import { CanvasInputError, hashBytes, hashData, isWebCanvasPath, safePath, worktreeId } from '../../shared/canvasPaths';
 import { type CandidateSource, candidateFiles, verifyCandidate } from './candidate';
 import { layoutError } from './control';
 import { type LockedWorktree, WorktreeMutationLock } from './lock';
@@ -97,7 +97,9 @@ function select(tree: Worktree, selector: string, qualifier?: string) {
   const explicit =
     selector.includes('/') || selector.endsWith('.variant.tsx') ? tree.explicit(selector, '.variant.tsx') : undefined;
   const paths =
-    qualifier && !qualifier.startsWith('canvas:') ? [tree.explicit(qualifier, '.canvas.ts')] : tree.discover();
+    qualifier && !qualifier.startsWith('canvas:')
+      ? [tree.explicit(qualifier, '.canvas.ts')]
+      : tree.discover().filter(isWebCanvasPath);
   const matches: { canvas: CanvasSource; member: IndexedMember }[] = [];
   for (const relative of paths) {
     const canvas = resolveCanvas(tree, relative);

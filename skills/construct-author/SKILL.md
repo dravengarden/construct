@@ -1,17 +1,21 @@
 ---
 name: construct-author
-description: Author real Construct components, CSF 4 Stories and Scenes, verified Effect Fixtures and typed Scripts with deterministic Frame rendering.
+description: Author real Construct components, CSF 4 Stories/Scenes, single-declaration C# Avalonia WebAssembly Scenes, verified Effect Fixtures, and typed Scripts with deterministic Frame rendering.
 ---
 
 # Construct author
 
 Read the [Construct practice](../../knowledge/practice/README.md), the
-[Effect 4 references](../../knowledge/effect/README.md) and the
-[CSF 4 references](../../knowledge/csf4/README.md). Compose this skill with
-Storybook's installed [write-stories skill](https://storybook.js.org/docs/ai/skills/write-stories);
+[Effect 4 references](../../knowledge/effect/README.md), the
+[CSF 4 references](../../knowledge/csf4/README.md), and for C# desktop apps the
+[Avalonia WebAssembly authoring guideline](../../knowledge/avalonia/README.md).
+Compose this skill with Storybook's installed
+[write-stories skill](https://storybook.js.org/docs/ai/skills/write-stories);
 use its native CSF 4 conventions and test tooling, not a parallel story format.
 Use Construct Fixtures rather than ad hoc fetch/mock stores for Construct
 service dependencies.
+
+## React / TypeScript (`*.canvas.ts`)
 
 1. Find the real Component and its props. Keep Domain, Service, Model,
    Connector and View in their declared import DAG. Keep domain state and
@@ -34,6 +38,32 @@ service dependencies.
    conformance. Do not widen pixel tolerance, auto-update reference
    screenshots, ignore missing services or bypass awaited disposal.
 
-Keep the user's phase boundary: P1 authoring and format only, no new product
-Host controls, registration/routing, Variant promotion, Snapshot CLI or
-recording workflow. Existing legacy reviews remain compatible.
+## C# Avalonia WebAssembly (`*.canvas.cs`)
+
+Follow rules `A1`–`A8` in the
+[Avalonia WebAssembly authoring guideline](../../knowledge/avalonia/README.md):
+
+1. Author every reviewed screen as a `UserControl` (`A4`); keep `Window` as a
+   thin desktop shell only (`CONSTRUCT006` rejects `Window` in Scenes).
+2. Enable `<Nullable>enable</Nullable>`, `<AvaloniaUseCompiledBindingsByDefault>true</AvaloniaUseCompiledBindingsByDefault>`,
+   and `<WarningsAsErrors>CS8509;CS8524</WarningsAsErrors>`. Keep `*.axaml`
+   bindings compiled (`CONSTRUCT011` rejects `ReflectionBinding` and
+   `x:CompileBindings="False"`).
+3. Model mutually exclusive domain states with `[ConstructClosed] abstract record`
+   declaring `private T()` and nested `sealed record` cases (`CONSTRUCT013`
+   blocks external derivations and verifies unconditional switch coverage),
+   and keep branching/transitions in pure static functions (`A5`, `A6`).
+4. Inject I/O, clock (`TimeProvider` / `ctx.Now`), and randomness at the
+   boundary (`CONSTRUCT012` rejects ambient `DateTime.Now`/`UtcNow`,
+   `DateTimeOffset.Now`/`UtcNow`, `Random.Shared`, and `new Random()` in
+   `*.canvas.cs`).
+5. Declare Scenes once in `*.canvas.cs` with `[ConstructCanvas]` and
+   `[ConstructScene]` (literal strings, direct `ConstructTheme`/`ConstructThemes`
+   enum members, desktop catalogue devices only) and wire `Program.cs` to
+   `ConstructBrowserApp.RunAsync<TApp>`. Do not write parallel `.canvas.ts`
+   wrappers or collide with `<Name>.canvas.ts` in the same directory.
+6. Run `construct dev` (with `packages.x86_64-linux.dotnet-wasm` /
+   `devShells.x86_64-linux.avalonia`) and validate with
+   `construct check <file.canvas.cs> --json`.
+
+Existing legacy reviews remain compatible.

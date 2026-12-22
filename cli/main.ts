@@ -42,9 +42,11 @@ Usage:
   construct bar-catalog                   print the Story Bar authoring schema
   construct check <file> [--offline]      validate a review file (and its boards/stories
                                           against the Storybook unless --offline)
-  construct check <canvas.ts> [--offline]  static Canvas checks; runtime validity requires renderer receipts
-  construct layout <canvas.ts> [--json]    read Canvas layout and revision
-  construct layout <canvas.ts> --edit --json | --repair --confirm --json
+  construct check <canvas.ts|canvas.cs> [--offline]
+                                          static Canvas checks; runtime validity requires renderer receipts
+  construct layout <canvas.ts|canvas.cs> [--json]
+                                          read Canvas layout and revision
+  construct layout <canvas.ts|canvas.cs> --edit --json | --repair --confirm --json
                                           submit an edit/repair to the serving dev
   construct promote <variant> [--canvas ID-or-path]
                                           plan explicit source promotion (JSON)
@@ -158,7 +160,7 @@ export function agentRequest(socketPath: string, req: unknown): Promise<unknown>
     const sock = new net.Socket();
     let buf = '';
     const canvasCheck = typeof req === 'object' && req !== null && Reflect.get(req, 'op') === 'canvas-check';
-    sock.setTimeout(canvasCheck ? 45_000 : 30_000, () => {
+    sock.setTimeout(canvasCheck ? 90_000 : 30_000, () => {
       sock.destroy();
       reject(new CliError('agent socket timed out'));
     });
@@ -397,32 +399,39 @@ export async function runCli(
           1,
         );
       const { startOwnerDev } = await import('./canvas/dev');
-      const dev = await startOwnerDev(
-        io.cwd,
-        adapters?.dev ?? {
-          routes: new HawkRouteClient(routeOptions!),
-          origin: (_endpoint, incarnation) => hawkDevOrigin(process.getuid!(), incarnation),
-          agent: (request) => agentRequest(sockPath, request),
-          hostOrigin: DEFAULT_ORIGIN,
-        },
-      );
-      io.out(
-        JSON.stringify({
-          status: 'ready',
-          origin: dev.origin,
-          incarnation: dev.incarnation,
-          sessionId: dev.sessionId,
-          writeFence: dev.writeFence,
-          endpoint: dev.endpoint,
-          controlSocket: dev.controlSocket,
-        }),
-      );
+      const abort = new AbortController();
+      let dev: Awaited<ReturnType<typeof startOwnerDev>> | undefined;
       const stop = () => {
-        void dev.stop().catch(() => undefined);
+        abort.abort();
+        void dev?.stop().catch(() => undefined);
       };
+      // Install signal handlers before startOwnerDev runs any initial Avalonia build.
       process.on('SIGTERM', stop);
       process.on('SIGINT', stop);
       try {
+        dev = await startOwnerDev(
+          io.cwd,
+          adapters?.dev
+            ? { ...adapters.dev, signal: adapters.dev.signal ?? abort.signal }
+            : {
+                routes: new HawkRouteClient(routeOptions!),
+                origin: (_endpoint, incarnation) => hawkDevOrigin(process.getuid!(), incarnation),
+                agent: (request) => agentRequest(sockPath, request),
+                hostOrigin: DEFAULT_ORIGIN,
+                signal: abort.signal,
+              },
+        );
+        io.out(
+          JSON.stringify({
+            status: 'ready',
+            origin: dev.origin,
+            incarnation: dev.incarnation,
+            sessionId: dev.sessionId,
+            writeFence: dev.writeFence,
+            endpoint: dev.endpoint,
+            controlSocket: dev.controlSocket,
+          }),
+        );
         await dev.done;
       } finally {
         process.off('SIGTERM', stop);
@@ -442,7 +451,7 @@ export async function runCli(
     case 'check': {
       const file = positional[0];
       if (!file) throw new CliError('usage: construct check <file> [--offline]', 2);
-      if (file.endsWith('.canvas.ts')) {
+      if (file.endsWith('.canvas.ts') || file.endsWith('.canvas.cs')) {
         const { checkCanvas } = await import('./canvas/commands');
         return checkCanvas(file, flags.has('offline'), asJson, io, (req) => agentRequest(sockPath, req));
       }

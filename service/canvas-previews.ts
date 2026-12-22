@@ -1,43 +1,61 @@
 // Bounded service-owned derived thumbnail cache. A request mapping is
 // established only by a verified actual effective assignment receipt.
 import { Database } from 'bun:sqlite';
+import { isAvaloniaAssignmentValid, isAvaloniaBootValid } from '../packages/construct-core/src/avalonia';
 import { type RuntimeReceipt, verifiedReceiptIdentity } from '../packages/construct-core/src/canvas-bridge';
 import { matchesAssignment } from '../packages/construct-core/src/canvas-client';
 import { canonicalJson, normalizeBoot } from '../packages/construct-core/src/identity';
 import {
   PREVIEW_BYTES,
-  PREVIEW_POLICY_VERSION,
   type PreviewRequest,
   type PreviewResult,
   previewImageSchema,
+  previewMaxBytes,
+  previewPolicyVersion,
   previewRequestSchema,
 } from '../packages/construct-core/src/preview-contract';
-import type { IndexedMember, PublicCanvas } from '../packages/construct-core/src/registry-contract';
+import {
+  type IndexedMember,
+  isAvaloniaMember,
+  memberOverviewMode,
+  type PublicCanvas,
+} from '../packages/construct-core/src/registry-contract';
 import { boundedJson } from '../packages/construct-core/src/wire';
 import { hashData } from '../shared/canvasPaths';
 import type { CanvasRegistry } from './canvas-registry';
 import type { CanvasVerifier } from './canvas-verifier';
 
 type Row = { key: string; canvas_id: string; member_id: string; receipt: string; image: Uint8Array; touched: number };
-const CACHE_ROWS = 64,
-  CACHE_BYTES = 32 * 1024 * 1024,
-  REQUEST_ROWS = 256;
+const CACHE_ROWS = 256,
+  CACHE_BYTES = 64 * 1024 * 1024,
+  REQUEST_ROWS = 512;
 const unavailable = (message: string): PreviewResult => ({ status: 'unavailable', message: message.slice(0, 4096) });
-function matchesCurrent(canvas: PublicCanvas | undefined, member: IndexedMember | undefined, request: PreviewRequest) {
-  return (
-    canvas?.status === 'live' &&
-    canvas.sessionId === request.sessionId &&
-    !!canvas.origin &&
-    member?.status === 'static-only' &&
-    member.sourceRevision === request.sourceRevision &&
-    member.graphId === request.graphId &&
-    member.graphRevision === request.graphRevision &&
-    member.assignment.story === request.assignment.story
-  );
+function overviewModeFromReceipt(receipt: RuntimeReceipt): 'live' | 'thumbnail' {
+  return receipt.assignment.story.module.endsWith('.canvas.cs') ? 'thumbnail' : 'live';
 }
-function effectiveKey(memberId: string, receipt: RuntimeReceipt) {
+function matchesCurrent(canvas: PublicCanvas | undefined, member: IndexedMember | undefined, request: PreviewRequest) {
+  if (
+    canvas?.status !== 'live' ||
+    canvas.sessionId !== request.sessionId ||
+    !canvas.origin ||
+    member?.status !== 'static-only' ||
+    member.sourceRevision !== request.sourceRevision ||
+    member.graphId !== request.graphId ||
+    member.graphRevision !== request.graphRevision ||
+    member.assignment.story !== request.assignment.story
+  )
+    return false;
+  if (isAvaloniaMember(member))
+    return isAvaloniaBootValid(request.boot) && isAvaloniaAssignmentValid(request.assignment);
+  return true;
+}
+function effectiveKey(
+  memberId: string,
+  receipt: RuntimeReceipt,
+  policyVersion = previewPolicyVersion(overviewModeFromReceipt(receipt)),
+) {
   return hashData([
-    PREVIEW_POLICY_VERSION,
+    policyVersion,
     receipt.identity.sessionId,
     receipt.identity.canvasId,
     memberId,
@@ -47,11 +65,11 @@ function effectiveKey(memberId: string, receipt: RuntimeReceipt) {
     receipt.digest,
   ]);
 }
-function png(bytes: Uint8Array) {
+function png(bytes: Uint8Array, maxBytes = PREVIEW_BYTES) {
   const data = Buffer.from(bytes);
   return (
     data.length >= 24 &&
-    data.length <= PREVIEW_BYTES &&
+    data.length <= maxBytes &&
     data.subarray(0, 8).equals(Buffer.from([137, 80, 78, 71, 13, 10, 26, 10])) &&
     data.readUInt32BE(8) === 13 &&
     data.toString('ascii', 12, 16) === 'IHDR' &&
@@ -98,15 +116,18 @@ export class CanvasPreviewCache {
       .run(REQUEST_ROWS);
   }
   private async material(row: Row | undefined) {
-    if (!row || !png(row.image)) return;
+    if (!row) return;
     let receipt: RuntimeReceipt | undefined;
     try {
       receipt = await verifiedReceiptIdentity(JSON.parse(row.receipt));
     } catch {
       return;
     }
-    if (!receipt || effectiveKey(row.member_id, receipt) !== row.key || receipt.identity.canvasId !== row.canvas_id)
-      return;
+    if (!receipt || receipt.identity.canvasId !== row.canvas_id) return;
+    const overviewMode = overviewModeFromReceipt(receipt);
+    const policyVersion = previewPolicyVersion(overviewMode);
+    if (!png(row.image, previewMaxBytes(overviewMode))) return;
+    if (effectiveKey(row.member_id, receipt, policyVersion) !== row.key) return;
     return {
       key: row.key,
       receipt,
@@ -134,16 +155,24 @@ export class CanvasPreviewCache {
     }
     if (request.boot.mode !== 'capture') return unavailable('Thumbnail boot must use capture mode');
     if (request.boot.viewport.dpr > 4) return unavailable('Thumbnail policy supports DPR up to four');
-    const requestKey = hashData([PREVIEW_POLICY_VERSION, id, request]);
     const fence = this.registry.previewFence(id);
     if (fence === undefined) return unavailable('Canvas not registered');
+    const initialMember = this.registry.detail(id)?.members.find((m) => m.id === request.memberId);
+    if (
+      initialMember &&
+      isAvaloniaMember(initialMember) &&
+      (!isAvaloniaBootValid(request.boot) || !isAvaloniaAssignmentValid(request.assignment))
+    )
+      return unavailable('Avalonia frames require desktop portrait browser boot and closed auto assignment');
+    const initialPolicy = previewPolicyVersion(initialMember ? memberOverviewMode(initialMember) : 'live');
+    const requestKey = hashData([initialPolicy, id, request]);
     const pendingKey = `${fence}:${requestKey}`;
     const running = this.pending.get(pendingKey);
     const task =
       running ??
       (this.pending.size >= 8
         ? this.stale(id, request.memberId, 'Thumbnail queue busy')
-        : this.load(id, request, requestKey, fence));
+        : this.load(id, request, fence));
     const track = !running && this.pending.size < 8;
     if (track) this.pending.set(pendingKey, task);
     try {
@@ -156,13 +185,23 @@ export class CanvasPreviewCache {
       if (track) this.pending.delete(pendingKey);
     }
   }
-  private async load(id: string, request: PreviewRequest, requestKey: string, fence: number): Promise<PreviewResult> {
+  private async load(id: string, request: PreviewRequest, fence: number): Promise<PreviewResult> {
     await this.registry.poll();
     const current = () => (this.registry.previewFence(id) === fence ? this.registry.detail(id) : undefined);
     let canvas = current(),
       member = canvas?.members.find((m) => m.id === request.memberId);
+    if (
+      member &&
+      isAvaloniaMember(member) &&
+      (!isAvaloniaBootValid(request.boot) || !isAvaloniaAssignmentValid(request.assignment))
+    )
+      return unavailable('Avalonia frames require desktop portrait browser boot and closed auto assignment');
     if (!matchesCurrent(canvas, member, request))
       return this.stale(id, request.memberId, 'Current source/graph unavailable');
+    const overviewMode = memberOverviewMode(member!);
+    const policyVersion = previewPolicyVersion(overviewMode);
+    const maxBytes = previewMaxBytes(overviewMode);
+    const requestKey = hashData([policyVersion, id, request]);
     const row = this.db
       .query<Row, [string]>('SELECT p.* FROM previews p JOIN requests r ON r.effective=p.key WHERE r.key=?')
       .get(requestKey);
@@ -198,14 +237,14 @@ export class CanvasPreviewCache {
       );
     const image = previewImageSchema.safeParse(outcome.image);
     const bytes = image.success ? Buffer.from(image.data.base64, 'base64') : undefined;
-    if (!image.success || !bytes || !png(bytes))
+    if (!image.success || !bytes || !png(bytes, maxBytes))
       return this.stale(id, request.memberId, 'Thumbnail bytes exceed bounds or invalid PNG');
     canvas = current();
     member = canvas?.members.find((m) => m.id === request.memberId);
     if (!matchesCurrent(canvas, member, request))
       return this.stale(id, request.memberId, 'Source retired before thumbnail publication');
     const receipt = outcome.check.receipt,
-      key = effectiveKey(request.memberId, receipt),
+      key = effectiveKey(request.memberId, receipt, policyVersion),
       now = Date.now();
     this.db.transaction(() => {
       this.db

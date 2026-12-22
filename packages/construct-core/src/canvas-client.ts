@@ -4,6 +4,7 @@
 import { type KeyboardPlan, keyboardPlan } from '../../device-catalogue/src';
 import { acceptsArg } from './arg-targets';
 import type { CanvasMountAssignment } from './assignment';
+import { isAvaloniaAssignmentValid, isAvaloniaBootValid } from './avalonia';
 import {
   acceptsSetting,
   type CanvasApplied,
@@ -19,7 +20,7 @@ import {
   assignmentIdentity,
   type BootEnvironment,
   canonicalJson,
-  type StoryReference,
+  type FrameTargetReference,
 } from './identity';
 import type { FrameIdentity } from './registry-contract';
 import { BRIDGE_PROTOCOL, type FailureReport } from './wire';
@@ -30,8 +31,10 @@ export interface FrameAdmission {
   identity: FrameIdentity;
   assignment: CanvasMountAssignment;
   boot: BootEnvironment;
-  story: StoryReference;
+  story: FrameTargetReference;
   variant: string | null;
+  renderer?: 'avalonia-wasm';
+  overviewMode?: 'thumbnail';
 }
 export class CanvasConnectionError extends Error {
   constructor(
@@ -162,6 +165,16 @@ export class CanvasConnection {
     this.admission = expected;
     if (new URL(expected.url).origin !== expected.origin)
       throw new CanvasConnectionError('Origin', 'Frame URL origin mismatch');
+    if (expected.renderer === 'avalonia-wasm') {
+      if (!isAvaloniaBootValid(expected.boot))
+        throw new CanvasConnectionError(
+          'InvalidViewport',
+          'Avalonia frames require desktop portrait browser boot',
+          'invalid',
+        );
+      if (!isAvaloniaAssignmentValid(expected.assignment))
+        throw new CanvasConnectionError('InvalidTarget', 'Avalonia frames require closed auto assignment', 'invalid');
+    }
     this.ready = new Promise((resolve, reject) => {
       this.resolveReady = resolve;
       this.rejectReady = reject;
@@ -289,6 +302,12 @@ export class CanvasConnection {
     if (event.type === 'hello') {
       if (this.phaseValue !== 'hello' || !sameIdentity(event.identity, this.admission.identity)) {
         this.fail(new CanvasConnectionError('IdentityMismatch', 'Registered frame hello identity mismatch'));
+        return;
+      }
+      if (this.admission.renderer === 'avalonia-wasm' && event.features.length > 0) {
+        this.fail(
+          new CanvasConnectionError('UnsupportedFeature', 'Avalonia frames must advertise empty features', 'invalid'),
+        );
         return;
       }
       this.matchedHello = true;
@@ -634,6 +653,8 @@ export class CanvasConnection {
   }
   canReuse(next: FrameAdmission) {
     return (
+      this.admission.renderer !== 'avalonia-wasm' &&
+      next.renderer !== 'avalonia-wasm' &&
       this.advertised.has('mountFrame') &&
       this.admission.boot.mode === 'canvas' &&
       next.boot.mode === 'canvas' &&

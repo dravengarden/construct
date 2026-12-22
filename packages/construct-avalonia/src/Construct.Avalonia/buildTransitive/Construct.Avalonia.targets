@@ -1,0 +1,111 @@
+<Project>
+  <PropertyGroup>
+    <AllowUnsafeBlocks Condition="'$(TargetPlatformIdentifier)' == 'browser'">true</AllowUnsafeBlocks>
+    <CompilerGeneratedFilesOutputPath Condition="'$(CompilerGeneratedFilesOutputPath)' == ''">$(IntermediateOutputPath)generated</CompilerGeneratedFilesOutputPath>
+    <_ConstructGeneratedDir>$([MSBuild]::NormalizeDirectory('$(MSBuildProjectDirectory)', '$(CompilerGeneratedFilesOutputPath)', 'Construct.Avalonia.Analyzers', 'Construct.Avalonia.Analyzers.ConstructCanvasGenerator'))</_ConstructGeneratedDir>
+    <_ConstructManifestGeneratedFile>$(_ConstructGeneratedDir)ConstructManifest.g.cs</_ConstructManifestGeneratedFile>
+    <_ConstructRegistryGeneratedFile>$(_ConstructGeneratedDir)ConstructRegistry.g.cs</_ConstructRegistryGeneratedFile>
+    <_ConstructManifestOutputDir>$([MSBuild]::NormalizeDirectory('$(MSBuildProjectDirectory)', '$(OutputPath)', 'wwwroot', '_construct'))</_ConstructManifestOutputDir>
+    <_ConstructManifestOutputFile>$(_ConstructManifestOutputDir)manifest.json</_ConstructManifestOutputFile>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <!-- Register compiler-generated files so deleting them forces CoreCompile to re-run. -->
+    <CustomAdditionalCompileOutputs Include="$(_ConstructManifestGeneratedFile)" />
+    <CustomAdditionalCompileOutputs Include="$(_ConstructRegistryGeneratedFile)" />
+  </ItemGroup>
+
+  <!-- Feed project XAML files as AdditionalFiles without duplicating existing entries so CONSTRUCT011 can inspect them. -->
+  <Target Name="_ConstructAddXamlAdditionalFiles" BeforeTargets="CoreCompile">
+    <ItemGroup>
+      <_ConstructExistingAdditional Include="@(AdditionalFiles->'%(FullPath)')" />
+      <_ConstructCandidateXaml Include="**/*.axaml" Exclude="$(DefaultItemExcludes);$(DefaultExcludesInProjectFolder);bin/**;obj/**" />
+      <_ConstructCandidateXaml Include="@(AvaloniaXaml)" />
+      <_ConstructCandidateXamlFull Include="@(_ConstructCandidateXaml->'%(FullPath)')" />
+      <_ConstructNewXaml Include="@(_ConstructCandidateXamlFull)" Exclude="@(_ConstructExistingAdditional)" />
+      <AdditionalFiles Include="@(_ConstructNewXaml)" />
+    </ItemGroup>
+  </Target>
+
+  <UsingTask
+    TaskName="ConstructWriteManifestTask"
+    TaskFactory="RoslynCodeTaskFactory"
+    AssemblyFile="$(MSBuildToolsPath)\Microsoft.Build.Tasks.Core.dll">
+    <ParameterGroup>
+      <InputFile ParameterType="System.String" Required="true" />
+      <OutputFile ParameterType="System.String" Required="true" />
+    </ParameterGroup>
+    <Task>
+      <Using Namespace="System" />
+      <Using Namespace="System.IO" />
+      <Using Namespace="System.Text" />
+      <Code Type="Fragment" Language="cs">
+        <![CDATA[
+        if (!File.Exists(InputFile))
+        {
+            Log.LogError("Construct generated manifest source not found at '{0}'.", InputFile);
+            return false;
+        }
+
+        const string prefix = "// CONSTRUCT_MANIFEST_BASE64:";
+        string encoded = null;
+        foreach (var line in File.ReadLines(InputFile, Encoding.UTF8))
+        {
+            if (line.StartsWith(prefix, StringComparison.Ordinal))
+            {
+                encoded = line.Substring(prefix.Length).Trim();
+                break;
+            }
+        }
+
+        if (string.IsNullOrEmpty(encoded))
+        {
+            Log.LogError("Construct generated manifest marker missing in '{0}'.", InputFile);
+            return false;
+        }
+
+        byte[] payload = Convert.FromBase64String(encoded);
+        string outDir = Path.GetDirectoryName(OutputFile);
+        if (!string.IsNullOrEmpty(outDir))
+        {
+            Directory.CreateDirectory(outDir);
+        }
+
+        string tempFile = Path.Combine(outDir ?? ".", ".manifest-" + Guid.NewGuid().ToString("N") + ".tmp");
+        try
+        {
+            File.WriteAllBytes(tempFile, payload);
+            if (File.Exists(OutputFile))
+            {
+                File.Replace(tempFile, OutputFile, null);
+            }
+            else
+            {
+                File.Move(tempFile, OutputFile);
+            }
+        }
+        finally
+        {
+            if (File.Exists(tempFile))
+            {
+                File.Delete(tempFile);
+            }
+        }
+        ]]>
+      </Code>
+    </Task>
+  </UsingTask>
+
+  <Target
+    Name="WriteConstructManifest"
+    AfterTargets="CoreCompile"
+    Inputs="$(_ConstructManifestGeneratedFile)"
+    Outputs="$(_ConstructManifestOutputFile)">
+    <ConstructWriteManifestTask
+      InputFile="$(_ConstructManifestGeneratedFile)"
+      OutputFile="$(_ConstructManifestOutputFile)" />
+    <ItemGroup>
+      <FileWrites Include="$(_ConstructManifestOutputFile)" />
+    </ItemGroup>
+  </Target>
+</Project>

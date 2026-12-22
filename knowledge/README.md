@@ -2,7 +2,8 @@
 
 These notes accompany the Construct format and worktree Canvas. Start with the
 [authoring practice](practice/README.md), then use the current major-version
-references for [Effect 4](effect/README.md) and [CSF 4](csf4/README.md).
+references for [Effect 4](effect/README.md), [CSF 4](csf4/README.md), and
+[Avalonia WebAssembly (C#)](avalonia/README.md).
 
 The repository ships the [construct-author skill](../skills/construct-author/SKILL.md)
 alongside the [legacy review skill](../skills/construct/SKILL.md).
@@ -26,4 +27,5 @@ From the Construct checkout, run:
 ```sh
 nix develop -c just verify-format
 nix develop -c just verify-canvas
+nix develop .#avalonia -c just verify-avalonia
 ```

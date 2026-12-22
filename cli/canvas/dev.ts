@@ -1,15 +1,20 @@
-// Owner-process only. The service owns neither the Vite process nor this
-// writer; route, socket and test adapter dependencies are explicit.
+// Owner-process only. The service owns neither the Vite/Avalonia process nor
+// this writer; route, socket and test adapter dependencies are explicit.
 import fs from 'node:fs';
+import { createServer as httpServer, type IncomingMessage, type ServerResponse } from 'node:http';
+import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
+import { isAvaloniaBootValid } from '../../packages/construct-core/src/avalonia';
 import { decodeFrameUrl } from '../../packages/construct-core/src/frame-request';
-import { decodeLayoutMutation, MUTATION_BYTES } from '../../packages/construct-core/src/layout-contract';
+import { decodeLayoutMutation, INDEX_BYTES, MUTATION_BYTES } from '../../packages/construct-core/src/layout-contract';
 import {
   type CommitGrant,
   type DevLease,
   httpsOriginSchema,
+  isAvaloniaCanvasSource,
+  isAvaloniaMember,
   leaseSchema,
   localTestOriginSchema,
   type RouteClaim,
@@ -25,7 +30,8 @@ import {
 } from '../../service/canvas-routes';
 import { HawkRouteError } from '../../service/hawk-routes';
 import { monotonicMs, verifyLayoutCapability } from '../../shared/canvasCapabilities';
-import { CanvasInputError } from '../../shared/canvasPaths';
+import { CanvasInputError, isAvaloniaCanvasPath, isWebCanvasPath } from '../../shared/canvasPaths';
+import { AvaloniaDevManager } from './avalonia';
 import {
   type ControlDescriptor,
   clearControl,
@@ -49,6 +55,7 @@ export interface OwnerDevAdapters {
   formatRoot?: string;
   testStateRoot?: string;
   writerHooks?: LayoutWriterHooks;
+  signal?: AbortSignal;
 }
 export interface OwnerDev {
   incarnation: string;
@@ -69,24 +76,153 @@ function currentFence(lease: DevLease) {
 function credential(lease: DevLease) {
   return { sessionId: lease.sessionId, incarnation: lease.incarnation, lease: lease.lease };
 }
+function writeJson(res: ServerResponse, value: unknown, status = 200, max = INDEX_BYTES) {
+  const data = JSON.stringify(value);
+  if (Buffer.byteLength(data) > max) {
+    res.statusCode = 413;
+    res.end('Response exceeds bound');
+    return;
+  }
+  res.writeHead(status, {
+    'content-type': 'application/json; charset=utf-8',
+    'cache-control': 'no-store',
+    'x-content-type-options': 'nosniff',
+  });
+  res.end(data);
+}
+async function readBoundedBody(req: IncomingMessage) {
+  const chunks: Buffer[] = [];
+  let size = 0;
+  for await (const chunk of req) {
+    const bytes = Buffer.from(chunk);
+    size += bytes.length;
+    if (size > MUTATION_BYTES) throw new Error('Layout request exceeds 64 KiB');
+    chunks.push(bytes);
+  }
+  return Buffer.concat(chunks);
+}
+async function startPureAvaloniaServer(options: {
+  hostOrigin: string;
+  origin(endpoint: { host: '127.0.0.1'; port: number }): string | Promise<string>;
+  identity(): unknown;
+  index(): unknown | Promise<unknown>;
+  layout(request: Request): Promise<Response>;
+  avaloniaAsset(req: IncomingMessage, res: ServerResponse, url: URL): Promise<void>;
+  avaloniaFrameHtml(url: URL): Promise<string | undefined>;
+}) {
+  const listener = httpServer((req, res) => {
+    void (async () => {
+      const url = new URL(req.url ?? '/', 'http://127.0.0.1');
+      const pathname = url.pathname;
+      if (pathname === '/__construct/v2/layout') {
+        const headers = new Headers();
+        for (const [name, value] of Object.entries(req.headers))
+          if (value !== undefined) headers.set(name, Array.isArray(value) ? value.join(', ') : value);
+        const method = req.method ?? 'GET';
+        let bytes: Buffer | undefined;
+        if (method === 'POST') {
+          if (Number(req.headers['content-length'] ?? 0) > MUTATION_BYTES) {
+            writeJson(res, { error: { code: 'too_large' } }, 413);
+            return;
+          }
+          try {
+            bytes = await readBoundedBody(req);
+          } catch {
+            writeJson(res, { error: { code: 'too_large' } }, 413);
+            return;
+          }
+        }
+        const response = await options.layout(
+          new Request(url, { method, headers, ...(bytes ? { body: new Uint8Array(bytes) } : {}) }),
+        );
+        res.writeHead(response.status, Object.fromEntries(response.headers));
+        res.end(Buffer.from(await response.arrayBuffer()));
+        return;
+      }
+      if (pathname === '/__construct/v2/identity' || pathname === '/__construct/v2/index') {
+        if (req.method !== 'GET' || url.search) {
+          writeJson(res, { error: { code: 'invalid' } }, 400);
+          return;
+        }
+        writeJson(res, pathname.endsWith('/identity') ? options.identity() : await options.index());
+        return;
+      }
+      if (pathname.startsWith('/__construct/v2/avalonia/')) {
+        await options.avaloniaAsset(req, res, url);
+        return;
+      }
+      if (pathname.startsWith('/__construct/v2/frame/')) {
+        if (req.method !== 'GET' || (req.headers['sec-fetch-dest'] && req.headers['sec-fetch-dest'] !== 'iframe')) {
+          writeJson(res, { error: { code: 'invalid_frame_destination' } }, 403);
+          return;
+        }
+        const html = await options.avaloniaFrameHtml(url);
+        if (html === undefined) {
+          writeJson(res, { error: { code: 'stale_frame' } }, 409);
+          return;
+        }
+        res.writeHead(200, {
+          'content-type': 'text/html; charset=utf-8',
+          'cache-control': 'no-store',
+          'content-security-policy': `frame-ancestors ${options.hostOrigin}; base-uri 'none'; form-action 'none'`,
+          'origin-agent-cluster': '?1',
+          'referrer-policy': 'no-referrer',
+          'x-content-type-options': 'nosniff',
+        });
+        res.end(html);
+        return;
+      }
+      writeJson(res, { error: { code: 'not_found' } }, 404);
+    })().catch((error) => {
+      if (!res.headersSent) writeJson(res, { error: { code: 'invalid', message: String(error).slice(0, 512) } }, 422);
+      else res.end();
+    });
+  });
+  await new Promise<void>((resolve, reject) => {
+    listener.once('error', reject);
+    listener.listen(0, '127.0.0.1', () => {
+      listener.off('error', reject);
+      resolve();
+    });
+  });
+  const address = listener.address() as AddressInfo | undefined;
+  if (address?.address !== '127.0.0.1') {
+    listener.close();
+    throw new Error('Expected loopback Avalonia listener');
+  }
+  const endpoint = { host: '127.0.0.1' as const, port: address.port };
+  const origin = await options.origin(endpoint);
+  return {
+    endpoint,
+    origin,
+    async close() {
+      listener.closeAllConnections();
+      if (listener.listening) await new Promise<void>((resolve) => listener.close(() => resolve()));
+    },
+  };
+}
 export async function startOwnerDev(cwd: string, adapters: OwnerDevAdapters): Promise<OwnerDev> {
   if (
     !httpsOriginSchema.safeParse(adapters.hostOrigin).success &&
     !localTestOriginSchema.safeParse(adapters.hostOrigin).success
   )
     throw new CanvasInputError('InvalidHost', '.', 'Expected exact configured Host origin');
+  if (adapters.signal?.aborted)
+    throw new CanvasInputError('Cancelled', '.', 'Dev startup cancelled before lock acquisition', true);
   const tree = Worktree.select(cwd);
   const incarnation = newRouteIncarnation();
   const lock = new WorktreeMutationLock(tree, adapters.testStateRoot);
-  const indexes = new DevIndexStore(tree, incarnation);
-  const cacheDir = fs.mkdtempSync(path.join(tmpdir(), 'construct-vite-'));
-  let vite: Awaited<ReturnType<typeof startDevVite>> | undefined;
+  const cacheDir = fs.mkdtempSync(path.join(tmpdir(), 'construct-dev-'));
+  let avalonia: AvaloniaDevManager | undefined;
+  let indexes!: DevIndexStore;
+  let server: { endpoint: RouteClaim['endpoint']; origin: string; close(): Promise<void> } | undefined;
   let route: RouteReceipt | undefined;
   let lease: LeaseWindow | undefined;
   let descriptor: ControlDescriptor | undefined;
   let control: Awaited<ReturnType<typeof startOwnerControl>> | undefined;
   let heartbeat: ReturnType<typeof setInterval> | undefined;
   let refreshTimer: ReturnType<typeof setTimeout> | undefined;
+  let immediateRenewTimer: ReturnType<typeof setTimeout> | undefined;
   let renewing = false,
     stopping = false,
     startupReady = false;
@@ -101,6 +237,11 @@ export async function startOwnerDev(cwd: string, adapters: OwnerDevAdapters): Pr
   // The startup path awaits shutdown itself; avoid an unobserved rejection
   // if startup fails before a caller can attach the done waiter.
   void done.catch(() => undefined);
+
+  const onAbort = () => {
+    void stop().catch(() => undefined);
+  };
+  adapters.signal?.addEventListener('abort', onAbort, { once: true });
 
   const active = () => (!stopping && lease && performance.now() < lease.expiresAt ? lease : undefined);
   const acceptLease = (value: unknown, started: number) => {
@@ -138,6 +279,14 @@ export async function startOwnerDev(cwd: string, adapters: OwnerDevAdapters): Pr
     renewTail = next.catch(() => undefined);
     return next;
   }
+  function triggerImmediateRenew() {
+    if (stopping || !startupReady || !active() || immediateRenewTimer !== undefined) return;
+    immediateRenewTimer = setTimeout(() => {
+      immediateRenewTimer = undefined;
+      if (stopping || !startupReady || !active()) return;
+      void renew().catch(() => undefined);
+    }, 25);
+  }
   function startHeartbeat() {
     heartbeat = setInterval(() => {
       if (renewing || stopping) return;
@@ -170,22 +319,7 @@ export async function startOwnerDev(cwd: string, adapters: OwnerDevAdapters): Pr
         .catch(() => undefined);
     }, 5000);
   }
-  const writer = new LayoutWriter(
-    tree,
-    lock,
-    {
-      current: active,
-      async authorize(request) {
-        if (!active()) return;
-        try {
-          return (await adapters.agent(request)) as CommitGrant;
-        } catch {
-          return;
-        }
-      },
-    },
-    adapters.writerHooks,
-  );
+  let writer!: LayoutWriter;
   async function refreshIndex() {
     const result = await lock.indexSnapshot(() => indexes.scan());
     if (result.acquired) return result.value;
@@ -198,6 +332,12 @@ export async function startOwnerDev(cwd: string, adapters: OwnerDevAdapters): Pr
       if (!stopping) void refreshIndex().catch(() => undefined);
     }, 50);
   }
+  function notifyAvaloniaUpdate() {
+    if (stopping) return;
+    void refreshIndex()
+      .then(() => triggerImmediateRenew())
+      .catch(() => undefined);
+  }
   async function write(mutation: unknown) {
     const accepted = decodeLayoutMutation(mutation);
     if (!accepted || !active()?.value.writeReady)
@@ -208,7 +348,9 @@ export async function startOwnerDev(cwd: string, adapters: OwnerDevAdapters): Pr
     const operation = writer.write(canvas.path, accepted);
     inFlight.add(operation);
     void operation.finally(() => inFlight.delete(operation)).catch(() => undefined);
-    return operation;
+    const persisted = await operation;
+    notifyAvaloniaUpdate();
+    return persisted;
   }
   const cors = { 'access-control-allow-origin': adapters.hostOrigin, vary: 'Origin', 'cache-control': 'no-store' };
   async function layout(request: Request) {
@@ -255,6 +397,41 @@ export async function startOwnerDev(cwd: string, adapters: OwnerDevAdapters): Pr
       return errorResponse(error, error instanceof CanvasInputError && !error.operational ? 400 : 409, cors);
     }
   }
+  async function avaloniaFrameHtml(url: URL): Promise<string | undefined> {
+    if (!avalonia) return;
+    const current = active();
+    if (!current || !route) return;
+    try {
+      if (!sameRoute(await adapters.routes.read(route.origin), route)) return;
+    } catch {
+      return;
+    }
+    const request = await decodeFrameUrl(url);
+    if (!request || !active() || request.address.sessionId !== current.value.sessionId) return;
+    if (!isAvaloniaBootValid(request.boot)) return;
+    const snapshot = await lock.indexSnapshot(() => indexes.scan());
+    if (!snapshot.acquired) return;
+    const canvas = snapshot.value.canvases.find((c) => c.id === request.address.canvasId);
+    if (!canvas || !isAvaloniaCanvasSource(canvas) || canvas.status !== 'static-only') return;
+    const member = canvas.members.find((m) => m.id === request.address.memberId);
+    if (
+      !member ||
+      !isAvaloniaMember(member) ||
+      member.status !== 'static-only' ||
+      member.graphId !== request.address.graphId ||
+      member.graphRevision !== request.address.graphRevision ||
+      member.sourceRevision !== request.address.sourceRevision
+    )
+      return;
+    return avalonia.frameHtml(
+      canvas,
+      member,
+      request.boot,
+      request.identity,
+      request.address.assignmentId,
+      adapters.hostOrigin,
+    );
+  }
   async function frame(url: URL): ReturnType<DevViteOptions['frame']> {
     const current = active();
     if (!current || !route) return;
@@ -285,8 +462,8 @@ export async function startOwnerDev(cwd: string, adapters: OwnerDevAdapters): Pr
     const keys = [
       ...new Set(canvas.members.flatMap((m) => (m.variant ? [`./${path.posix.relative(directory, m.variant)}`] : []))),
     ].sort();
-    const flow =
-      member.key[0] === 'frame' ? canvas.sections.find((section) => section.title === member.key[1])?.flow : undefined;
+    if (isAvaloniaCanvasSource(canvas)) return;
+    const flow = member.key[0] === 'frame' ? canvas.sections.find((s) => s.title === member.key[1])?.flow : undefined;
     const flowIndex = flow?.indexOf(member.title) ?? -1;
     const flowRole =
       flowIndex < 0 ? undefined : flowIndex === flow!.length - 1 ? ('terminal' as const) : ('nonterminal' as const);
@@ -310,8 +487,10 @@ export async function startOwnerDev(cwd: string, adapters: OwnerDevAdapters): Pr
   function stop(lost?: Error) {
     if (shutdown) return shutdown;
     stopping = true;
+    adapters.signal?.removeEventListener('abort', onAbort);
     if (heartbeat) clearInterval(heartbeat);
     if (refreshTimer !== undefined) clearTimeout(refreshTimer);
+    if (immediateRenewTimer !== undefined) clearTimeout(immediateRenewTimer);
     const retiring = lease;
     lease = undefined;
     shutdown = (async () => {
@@ -336,9 +515,15 @@ export async function startOwnerDev(cwd: string, adapters: OwnerDevAdapters): Pr
         } catch (error) {
           errors.push(error);
         }
-      if (vite)
+      if (server)
         try {
-          await vite.close();
+          await server.close();
+        } catch (error) {
+          errors.push(error);
+        }
+      if (avalonia)
+        try {
+          await avalonia.close();
         } catch (error) {
           errors.push(error);
         }
@@ -359,32 +544,88 @@ export async function startOwnerDev(cwd: string, adapters: OwnerDevAdapters): Pr
     return shutdown;
   }
   try {
+    const discovered = tree.discover();
+    const webPaths = discovered.filter(isWebCanvasPath);
+    const avaloniaPaths = discovered.filter(isAvaloniaCanvasPath);
+    if (avaloniaPaths.length > 0) {
+      avalonia = new AvaloniaDevManager(
+        tree,
+        lock,
+        incarnation,
+        cacheDir,
+        {
+          onBuildPublished: notifyAvaloniaUpdate,
+          onLayoutChanged: notifyAvaloniaUpdate,
+        },
+        adapters.signal,
+      );
+      await avalonia.initialBuild(avaloniaPaths);
+      if (stopping || adapters.signal?.aborted)
+        throw new CanvasInputError('Cancelled', '.', 'Dev startup cancelled during initial Avalonia build', true);
+    }
+    indexes = new DevIndexStore(tree, incarnation, avalonia);
+    writer = new LayoutWriter(
+      tree,
+      lock,
+      {
+        current: active,
+        async authorize(request) {
+          if (!active()) return;
+          try {
+            return (await adapters.agent(request)) as CommitGrant;
+          } catch {
+            return;
+          }
+        },
+      },
+      adapters.writerHooks,
+      avalonia,
+    );
     // Initial static index is bounded before a listener or route is acquired.
     const initialIndex = await lock.indexSnapshot(() => indexes.scan(), true);
     if (!initialIndex.acquired) throw new Error('Complete initial publication unavailable');
-    const formatRoot = formatDirectory(adapters.formatRoot);
-    const module = (await import(pathToFileURL(path.join(formatRoot, 'scripts/dev-vite.ts')).href)) as {
-      startDevVite: typeof startDevVite;
-    };
-    vite = await module.startDevVite({
-      root: tree.root,
-      formatRoot,
-      cacheDir,
-      hostOrigin: adapters.hostOrigin,
-      origin: (endpoint) => adapters.origin(endpoint, incarnation),
-      identity: () => ({ protocol: 2, ownerUid: tree.ownerUid, incarnation, endpoint: vite?.endpoint }),
-      index: refreshIndex,
-      frame,
-      layout,
-      graph: (scope) => indexes.graph(scope),
-      changed,
-    });
-    const endpoint = vite.endpoint;
+    if (webPaths.length === 0 && avaloniaPaths.length > 0 && avalonia) {
+      // Pure C# Avalonia worktree: skip starting Vite completely.
+      server = await startPureAvaloniaServer({
+        hostOrigin: adapters.hostOrigin,
+        origin: (endpoint) => adapters.origin(endpoint, incarnation),
+        identity: () => ({ protocol: 2, ownerUid: tree.ownerUid, incarnation, endpoint: server?.endpoint }),
+        index: () => indexes.snapshot() ?? refreshIndex(),
+        layout,
+        avaloniaAsset: (req, res, url) => avalonia!.handleAsset(req, res, url),
+        avaloniaFrameHtml,
+      });
+    } else {
+      const formatRoot = formatDirectory(adapters.formatRoot);
+      const module = (await import(pathToFileURL(path.join(formatRoot, 'scripts/dev-vite.ts')).href)) as {
+        startDevVite: typeof startDevVite;
+      };
+      server = await module.startDevVite({
+        root: tree.root,
+        formatRoot,
+        cacheDir,
+        hostOrigin: adapters.hostOrigin,
+        origin: (endpoint) => adapters.origin(endpoint, incarnation),
+        identity: () => ({ protocol: 2, ownerUid: tree.ownerUid, incarnation, endpoint: server?.endpoint }),
+        index: refreshIndex,
+        frame,
+        layout,
+        graph: (scope) => indexes.graph(scope),
+        changed,
+        ...(avalonia
+          ? {
+              avaloniaAsset: (req, res, url) => avalonia!.handleAsset(req, res, url),
+              avaloniaFrameHtml,
+            }
+          : {}),
+      });
+    }
+    const endpoint = server.endpoint;
     const claim: RouteClaim = {
       ownerUid: tree.ownerUid,
       incarnation,
       endpoint,
-      origin: vite.origin,
+      origin: server.origin,
       operationId: routeOperationId(incarnation),
     };
     route = await adapters.routes.create(claim);

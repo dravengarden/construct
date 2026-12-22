@@ -40,11 +40,15 @@ verify-format:
 verify-canvas:
     bash packages/verify-canvas.sh
 
+# Avalonia WASM SDK, analyzers, knowledge snippets, and unit contracts.
+verify-avalonia:
+    bash packages/verify-avalonia.sh
+
 verify-clio:
     bash observability/clio/check.sh
 
 # Gate: required before every commit.
-verify: spec-check typecheck lint test verify-clio build verify-format verify-canvas
+verify: spec-check typecheck lint test verify-clio build verify-format verify-canvas verify-avalonia
     nix build .#default --no-link
     nix flake check
 

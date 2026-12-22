@@ -1,6 +1,11 @@
 // Static projection shared by the owner-side resolver and the service's
 // supplied-text validator. No imports, builds or filesystem access here.
 import { posix as path } from 'node:path';
+import {
+  type AvaloniaSceneReference,
+  avaloniaCanvasManifestSchema,
+  expandAvaloniaFrames,
+} from '../packages/construct-core/src/avalonia';
 import { canonicalJson, type StoryReference } from '../packages/construct-core/src/identity';
 import {
   type EffectiveAnnotation,
@@ -20,10 +25,13 @@ import {
   utf8Bytes,
 } from '../packages/construct-core/src/layout-contract';
 import {
+  type AvaloniaCanvasSource,
+  type AvaloniaIndexedMember,
   type CanvasSource,
-  type IndexedMember,
   type SourceText,
   sourceTextSchema,
+  type WebCanvasSource,
+  type WebIndexedMember,
 } from '../packages/construct-core/src/registry-contract';
 import type { VariantOptionsData } from '../packages/construct-core/src/variant';
 import type { MountAssignment } from '../packages/construct-core/src/wire';
@@ -118,9 +126,9 @@ export function projectCanvas(
   incarnation: string,
   provider: StaticSourceProvider,
   layout: LayoutRead = emptyLayout,
-): CanvasSource {
+): WebCanvasSource {
   const id = canvasId(tree, relative);
-  const result: CanvasSource = {
+  const result: WebCanvasSource = {
     id,
     path: relative,
     title: path.basename(relative),
@@ -191,7 +199,7 @@ export function projectCanvas(
     }
     type StoryData = ReturnType<typeof storyFor>;
     function member(
-      key: IndexedMember['key'],
+      key: WebIndexedMember['key'],
       title: string,
       story: StoryData,
       device: DeviceId,
@@ -201,7 +209,7 @@ export function projectCanvas(
       descriptor?: SourceText,
       problem?: ReturnType<typeof diagnostic>,
       flowRole?: 'nonterminal' | 'terminal',
-    ): IndexedMember {
+    ): WebIndexedMember {
       const assignment: MountAssignment = {
         story: opaqueId('story', story.ref),
         playMode: 'auto',
@@ -258,7 +266,7 @@ export function projectCanvas(
       for (const entry of section.entries) {
         const story = storyFor(relative, entry.story);
         if (entry.kind === 'frame') {
-          const key: IndexedMember['key'] = ['frame', section.title, entry.title];
+          const key: WebIndexedMember['key'] = ['frame', section.title, entry.title];
           const flowIndex = section.flow?.indexOf(entry.title) ?? -1;
           const flowRole =
             flowIndex < 0
@@ -346,6 +354,150 @@ export function projectCanvas(
     // Source hashes allow the service to distinguish this failure from
     // disappearance without treating a partial AST as a valid document.
     result.semanticRevision = hashData([relative, result.source?.sha256 ?? null, result.diagnostics]);
+  }
+  return result;
+}
+export function projectAvaloniaCanvas(
+  tree: WorktreeIdentity,
+  relative: string,
+  project: string,
+  incarnation: string,
+  source: SourceText | null,
+  avaloniaManifest: SourceText | null,
+  layout: LayoutRead = emptyLayout,
+): AvaloniaCanvasSource {
+  safePath(relative);
+  safePath(project);
+  const id = canvasId(tree, relative);
+  const result: AvaloniaCanvasSource = {
+    renderer: 'avalonia-wasm',
+    overviewMode: 'thumbnail',
+    id,
+    path: relative,
+    project,
+    title: path.basename(relative),
+    source,
+    avaloniaManifest,
+    semanticRevision: hashData(['avalonia-wasm', relative, 'missing']),
+    layout,
+    previews: [],
+    stories: [],
+    variants: [],
+    sections: [],
+    members: [],
+    status: 'missing',
+    diagnostics: [],
+  };
+  try {
+    if (!relative.endsWith('.canvas.cs')) throw new CanvasInputError('InvalidCanvas', relative, 'Expected *.canvas.cs');
+    if (!project.endsWith('.csproj')) throw new CanvasInputError('InvalidProject', project, 'Expected *.csproj');
+    if (!source) throw new CanvasInputError('Missing', relative, 'Avalonia Canvas source is missing');
+    if (
+      !sourceTextSchema.safeParse(source).success ||
+      source.path !== relative ||
+      hashBytes(source.text) !== source.sha256
+    )
+      throw new CanvasInputError('SourceMismatch', relative, 'Source path/hash/size does not match its text');
+    if (!avaloniaManifest)
+      throw new CanvasInputError('MissingManifest', relative, 'Avalonia Roslyn manifest is missing');
+    if (
+      !sourceTextSchema.safeParse(avaloniaManifest).success ||
+      safePath(avaloniaManifest.path) !== avaloniaManifest.path ||
+      avaloniaManifest.path === relative ||
+      hashBytes(avaloniaManifest.text) !== avaloniaManifest.sha256
+    )
+      throw new CanvasInputError('ManifestMismatch', relative, 'Avalonia manifest path/hash/size does not match text');
+    if (utf8Bytes(source.text) + utf8Bytes(avaloniaManifest.text) > INDEX_BYTES)
+      throw new CanvasInputError('OverLimit', relative, 'Avalonia Canvas projection exceeds 5 MiB');
+    const parsedManifest = avaloniaCanvasManifestSchema.safeParse(JSON.parse(avaloniaManifest.text));
+    if (!parsedManifest.success)
+      throw new CanvasInputError(
+        'InvalidManifest',
+        relative,
+        parsedManifest.error.issues.map((issue) => issue.message).join('; ') || 'Invalid Avalonia manifest',
+      );
+    const manifest = parsedManifest.data;
+    if (manifest.project !== project)
+      throw new CanvasInputError('ProjectMismatch', relative, 'Avalonia manifest project differs from Canvas project');
+    if (manifest.canvasPath !== relative)
+      throw new CanvasInputError('CanvasMismatch', relative, 'Avalonia manifest canvasPath differs from Canvas path');
+    if (manifest.sourceSha256 !== source.sha256)
+      throw new CanvasInputError('SourceMismatch', relative, 'Avalonia manifest sourceSha256 does not match raw bytes');
+
+    result.title = manifest.title;
+    const expanded = expandAvaloniaFrames(manifest.scenes);
+    if (expanded.sections.length > MAX_ENTRIES || expanded.frames.length > MAX_ENTRIES)
+      throw new CanvasInputError('OverLimit', relative, 'Avalonia Canvas exceeds 512 semantic entries');
+    for (const sectionTitle of expanded.sections) {
+      result.sections.push({
+        id: entryId(id, ['section', sectionTitle]),
+        title: sectionTitle,
+      });
+    }
+    const semanticEntries: unknown[] = [];
+    for (const frame of expanded.frames) {
+      const key: AvaloniaIndexedMember['key'] = ['frame', frame.section, frame.title];
+      const story: AvaloniaSceneReference = { module: relative, exported: frame.sceneId };
+      const assignment: MountAssignment = {
+        story: opaqueId('story', story),
+        playMode: 'auto',
+      };
+      const sourceRevision = hashData({
+        renderer: 'avalonia-wasm',
+        project,
+        story,
+        sourceBytes: source.sha256,
+        manifestBytes: avaloniaManifest.sha256,
+        assignment,
+        device: frame.device,
+        theme: frame.theme,
+      });
+      const member: AvaloniaIndexedMember = {
+        renderer: 'avalonia-wasm',
+        overviewMode: 'thumbnail',
+        id: entryId(id, key),
+        key,
+        title: frame.title,
+        story,
+        project,
+        device: frame.device,
+        theme: frame.theme,
+        variant: null,
+        assignment,
+        sourceRevision,
+        graphId: opaqueId('graph', [incarnation, 'avalonia-wasm', project, story]),
+        graphRevision: 1,
+        graphDigest: hashData([source.sha256, avaloniaManifest.sha256]),
+        status: 'static-only',
+        diagnostics: [],
+      };
+      result.members.push(member);
+      semanticEntries.push({ key, story, assignment, device: member.device, theme: member.theme });
+    }
+    if (new Set(result.members.map((m) => canonicalJson(m.key))).size !== result.members.length)
+      throw new CanvasInputError('AmbiguousMember', relative, 'Duplicate canonical semantic member key');
+    result.semanticRevision = hashData({
+      renderer: 'avalonia-wasm',
+      project,
+      title: manifest.title,
+      defaultDevice: manifest.defaultDevice,
+      sections: expanded.sections,
+      entries: semanticEntries,
+    });
+    result.status = 'static-only';
+  } catch (error) {
+    result.status =
+      error instanceof CanvasInputError && error.code === 'Missing' && result.source === null ? 'missing' : 'invalid';
+    result.diagnostics = [diagnostic(error, relative)];
+    result.sections = [];
+    result.members = [];
+    result.semanticRevision = hashData([
+      'avalonia-wasm',
+      relative,
+      result.source?.sha256 ?? null,
+      result.avaloniaManifest?.sha256 ?? null,
+      result.diagnostics,
+    ]);
   }
   return result;
 }

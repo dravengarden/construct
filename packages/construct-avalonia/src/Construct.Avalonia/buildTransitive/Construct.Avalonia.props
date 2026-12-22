@@ -1,0 +1,21 @@
+<Project>
+  <PropertyGroup>
+    <!-- Emit source-generated manifest/registry so WriteConstructManifest reads ConstructManifest.g.cs
+         without loading or executing the compiled WASM assembly. -->
+    <EmitCompilerGeneratedFiles>true</EmitCompilerGeneratedFiles>
+    <!-- Pin ChecksumAlgorithm=SHA256 so SourceText.GetChecksum() matches raw file UTF-8 SHA-256. -->
+    <ChecksumAlgorithm>SHA256</ChecksumAlgorithm>
+    <OverrideHtmlAssetPlaceholders Condition="'$(OverrideHtmlAssetPlaceholders)' == ''">true</OverrideHtmlAssetPlaceholders>
+    <ValidateExecutableReferencesMatchSelfContained Condition="'$(ValidateExecutableReferencesMatchSelfContained)' == ''">false</ValidateExecutableReferencesMatchSelfContained>
+    <WasmEnableThreads Condition="'$(WasmEnableThreads)' == ''">false</WasmEnableThreads>
+    <HotReloadEnabled Condition="'$(HotReloadEnabled)' == ''">false</HotReloadEnabled>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <CompilerVisibleProperty Include="MSBuildProjectFullPath" />
+    <CompilerVisibleProperty Include="MSBuildProjectDirectory" />
+    <CompilerVisibleProperty Include="TargetPlatformIdentifier" />
+    <CompilerVisibleProperty Include="ConstructWorktreeRoot" />
+    <CompilerVisibleProperty Include="ConstructProjectRelativePath" />
+  </ItemGroup>
+</Project>

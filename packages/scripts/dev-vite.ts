@@ -29,6 +29,8 @@ export interface DevViteOptions {
   layout(request: Request): Promise<Response>;
   graph(scope: string): ScopedGraph | undefined;
   changed(): void;
+  avaloniaAsset?(req: IncomingMessage, res: ServerResponse, url: URL): Promise<void>;
+  avaloniaFrameHtml?(url: URL): Promise<string | undefined>;
 }
 const PREFIX = 'virtual:construct-frame/';
 const SCOPE = 'constructScope';
@@ -284,10 +286,33 @@ startDevFrame(${JSON.stringify({ ...config, variantKeys: glob.keys })},()=>impor
             json(res, pathname.endsWith('/identity') ? options.identity() : await options.index());
             return;
           }
+          if (pathname.startsWith('/__construct/v2/avalonia/')) {
+            if (options.avaloniaAsset) {
+              await options.avaloniaAsset(req, res, url);
+              return;
+            }
+            json(res, { error: { code: 'not_found' } }, 404);
+            return;
+          }
           if (pathname.startsWith('/__construct/v2/frame/')) {
             if (req.method !== 'GET' || (req.headers['sec-fetch-dest'] && req.headers['sec-fetch-dest'] !== 'iframe')) {
               json(res, { error: { code: 'invalid_frame_destination' } }, 403);
               return;
+            }
+            if (options.avaloniaFrameHtml) {
+              const avaloniaHtml = await options.avaloniaFrameHtml(url);
+              if (avaloniaHtml !== undefined) {
+                res.writeHead(200, {
+                  'content-type': 'text/html; charset=utf-8',
+                  'cache-control': 'no-store',
+                  'content-security-policy': `frame-ancestors ${options.hostOrigin}; base-uri 'none'; form-action 'none'`,
+                  'origin-agent-cluster': '?1',
+                  'referrer-policy': 'no-referrer',
+                  'x-content-type-options': 'nosniff',
+                });
+                res.end(avaloniaHtml);
+                return;
+              }
             }
             const frame = await options.frame(url);
             if (!frame) {
@@ -352,7 +377,15 @@ function createDevServer(options: DevViteOptions, hostname: string) {
       fs: {
         strict: true,
         allow: [options.root, options.formatRoot],
-        deny: ['**/.git/**', '**/.env*', '**/*.{pem,key,crt}'],
+        deny: [
+          '**/.git/**',
+          '**/.env*',
+          '**/*.{pem,key,crt}',
+          '**/bin/**',
+          '**/obj/**',
+          '**/_framework/**',
+          '**/*.canvas.cs',
+        ],
       },
     },
     // One prebundle, before any admitted graph runs. Dynamic optimizer

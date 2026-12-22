@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import { canvasAssignmentSchema } from './assignment';
 import { runtimeReceiptSchema } from './canvas-bridge';
-import { bootEnvironmentSchema, relativePathSchema, storyReferenceSchema } from './identity';
+import { bootEnvironmentSchema, frameTargetReferenceSchema, relativePathSchema } from './identity';
 import { previewImageSchema } from './preview-contract';
 import { frameIdentitySchema, httpsOriginSchema, localTestOriginSchema } from './registry-contract';
 import { wireKey, wireText } from './wire';
@@ -14,9 +14,11 @@ export const verificationJobSchema = z.strictObject({
   identity: frameIdentitySchema,
   assignment: canvasAssignmentSchema,
   boot: bootEnvironmentSchema,
-  story: storyReferenceSchema,
+  story: frameTargetReferenceSchema,
   variant: relativePathSchema.nullable(),
-  deadlineMs: z.number().int().min(500).max(20000),
+  renderer: z.literal('avalonia-wasm').optional(),
+  overviewMode: z.literal('thumbnail').optional(),
+  deadlineMs: z.number().int().min(500).max(30000),
   mode: z.enum(['check', 'preview']),
 });
 export type VerificationJob = z.infer<typeof verificationJobSchema>;

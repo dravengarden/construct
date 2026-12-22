@@ -1,3 +1,6 @@
+import fs from 'node:fs';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
 import {
   type MemberCheck,
   memberCheckSchema,
@@ -8,8 +11,9 @@ import { canonicalJson } from '../../packages/construct-core/src/identity';
 import { decodeLayoutMutation, MUTATION_BYTES } from '../../packages/construct-core/src/layout-contract';
 import { type CanvasSource, publicCanvasSchema } from '../../packages/construct-core/src/registry-contract';
 import { canvasIdSchema } from '../../shared/canvasNavigation';
-import { CanvasInputError, canvasId } from '../../shared/canvasPaths';
+import { CanvasInputError, canvasId, isAvaloniaCanvasPath } from '../../shared/canvasPaths';
 import { diagnostic } from '../../shared/canvasSource';
+import { checkAvaloniaCanvasStatic } from './avalonia';
 import { findControl, layoutError, submitControl } from './control';
 import { layoutPositions } from './layout';
 import { WorktreeMutationLock } from './lock';
@@ -87,9 +91,82 @@ export async function runtimeChecks(
 }
 export async function checkCanvas(file: string, offline: boolean, json: boolean, io: Io, agent?: AgentRequest) {
   let tree: Worktree | undefined;
+  let avaloniaCacheDir: string | undefined;
   try {
     tree = Worktree.select(io.cwd);
-    const relative = tree.explicit(file, '.canvas.ts');
+    const relative = tree.explicit(file, ['.canvas.ts', '.canvas.cs']);
+    if (isAvaloniaCanvasPath(relative)) {
+      const lock = new WorktreeMutationLock(tree);
+      avaloniaCacheDir = fs.mkdtempSync(path.join(tmpdir(), 'construct-avalonia-check-'));
+      const beforeSource = tree.read(relative);
+      const checked = await checkAvaloniaCanvasStatic(tree, lock, relative, avaloniaCacheDir);
+      const canvas = checked.canvas;
+      const invalid =
+        canvas.status !== 'static-only' ||
+        canvas.members.some((m) => m.status === 'invalid' || m.status === 'missing') ||
+        canvas.layout.state === 'invalid' ||
+        checked.diagnostics.length > 0;
+      let checks: MemberCheck[] = [];
+      if (!offline && !invalid && agent) {
+        checks = await runtimeChecks(canvas, agent, checked.digests);
+        const afterSource = tree.read(relative);
+        if (!afterSource || !beforeSource || afterSource.revision !== beforeSource.revision)
+          checks = canvas.members.map((m) => ({
+            memberId: m.id,
+            static: 'pass',
+            runtime: 'unavailable',
+            diagnostics: ['Local source changed during runtime checks'],
+          }));
+      }
+      const runtime =
+        offline || invalid
+          ? 'not_run'
+          : checks.some((c) => c.static === 'fail' || c.runtime === 'fail')
+            ? 'fail'
+            : canvas.members.length > 0 &&
+                checks.length === canvas.members.length &&
+                checks.every((c) => c.runtime === 'pass')
+              ? 'pass'
+              : 'unavailable';
+      const fullyValid = !offline && !invalid && runtime === 'pass';
+      const result = {
+        kind: 'canvas',
+        renderer: 'avalonia-wasm',
+        id: canvas.id,
+        path: relative,
+        status: invalid || runtime === 'fail' ? 'invalid' : runtime === 'pass' ? 'runtime-verified' : 'static-only',
+        fullyValid,
+        static: {
+          astPaths: invalid ? 'fail' : 'pass',
+          types: invalid ? 'fail' : 'pass',
+          authoring: invalid ? 'fail' : 'pass',
+        },
+        runtime,
+        semanticRevision: canvas.semanticRevision,
+        layout: canvas.layout,
+        diagnostics: [
+          ...canvas.diagnostics,
+          ...checked.diagnostics,
+          ...canvas.members.flatMap((m) => m.diagnostics),
+          ...(canvas.layout.state === 'invalid' ? canvas.layout.diagnostics : []),
+        ],
+        members: canvas.members.map((m) => ({
+          id: m.id,
+          story: m.story,
+          variant: m.variant,
+          status: m.status,
+          sourceRevision: m.sourceRevision,
+          runtime: offline || invalid ? 'not_run' : (checks.find((c) => c.memberId === m.id)?.runtime ?? 'unavailable'),
+          ...(checks.find((c) => c.memberId === m.id) ? { check: checks.find((c) => c.memberId === m.id)! } : {}),
+        })),
+      };
+      io.out(
+        json
+          ? JSON.stringify(result, null, 2)
+          : `${result.status}: ${relative}\nRenderer validity: ${result.runtime}\n${result.diagnostics.map((d) => `${d.path}: ${d.message}`).join('\n')}`,
+      );
+      return invalid || runtime === 'fail' ? 2 : offline || fullyValid ? 0 : 1;
+    }
     const canvas = resolveCanvas(tree, relative);
     const astInvalid =
       canvas.status !== 'static-only' ||
@@ -181,14 +258,16 @@ export async function checkCanvas(file: string, offline: boolean, json: boolean,
     io.out(json ? JSON.stringify(result, null, 2) : result.diagnostics[0]!.message);
     return error instanceof CanvasInputError && error.operational ? 1 : 2;
   } finally {
+    if (avaloniaCacheDir) fs.rmSync(avaloniaCacheDir, { recursive: true, force: true });
     tree?.close();
   }
 }
 export async function layoutCanvas(file: string, flags: Map<string, string | true>, json: boolean, io: Io) {
   let tree: Worktree | undefined;
+  let avaloniaCacheDir: string | undefined;
   try {
     tree = Worktree.select(io.cwd);
-    const relative = tree.explicit(file, '.canvas.ts');
+    const relative = tree.explicit(file, ['.canvas.ts', '.canvas.cs']);
     if (flags.has('edit') || flags.has('repair')) {
       if (!json || (flags.has('edit') && flags.has('repair')) || (flags.has('repair') && !flags.has('confirm')))
         throw new CanvasInputError('InvalidMutation', relative, 'Use --edit --json or --repair --confirm --json');
@@ -229,7 +308,14 @@ export async function layoutCanvas(file: string, flags: Map<string, string | tru
       return 0;
     }
     const layout = readLayout(tree, relative);
-    const canvas = resolveCanvas(tree, relative, 'offline', layout);
+    let canvas: CanvasSource;
+    if (isAvaloniaCanvasPath(relative)) {
+      avaloniaCacheDir = fs.mkdtempSync(path.join(tmpdir(), 'construct-avalonia-layout-'));
+      canvas = (await checkAvaloniaCanvasStatic(tree, new WorktreeMutationLock(tree), relative, avaloniaCacheDir))
+        .canvas;
+    } else {
+      canvas = resolveCanvas(tree, relative, 'offline', layout);
+    }
     const result = {
       kind: 'canvas-layout',
       canvasId: canvas.id,
@@ -249,6 +335,7 @@ export async function layoutCanvas(file: string, flags: Map<string, string | tru
     io.out(json ? JSON.stringify(result, null, 2) : result.error.message);
     return error instanceof CanvasInputError && error.operational ? 1 : 2;
   } finally {
+    if (avaloniaCacheDir) fs.rmSync(avaloniaCacheDir, { recursive: true, force: true });
     tree?.close();
   }
 }
@@ -257,7 +344,7 @@ export function lookupCanvasId(selector: string, cwd: string) {
   if (canvasIdSchema.safeParse(selector).success) return selector;
   const tree = Worktree.select(cwd);
   try {
-    return canvasId(tree, tree.explicit(selector, '.canvas.ts'));
+    return canvasId(tree, tree.explicit(selector, ['.canvas.ts', '.canvas.cs']));
   } finally {
     tree.close();
   }

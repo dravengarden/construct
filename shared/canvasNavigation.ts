@@ -1,10 +1,10 @@
 import { z } from 'zod';
-import { digestSchema } from '../packages/construct-core/src/identity';
+import { digestSchema, relativePathSchema } from '../packages/construct-core/src/identity';
 import {
   httpsOriginSchema,
   localTestOriginSchema,
   type PublicCanvas,
-  publicCanvasSchema,
+  webPublicCanvasSchema,
 } from '../packages/construct-core/src/registry-contract';
 import { wireGeneration, wireKey } from '../packages/construct-core/src/wire';
 import { type DeviceId, isDeviceId, SHELLS } from '../packages/device-catalogue/src/index';
@@ -35,10 +35,9 @@ export function canvasDocumentPolicy(canvas: PublicCanvas, hostOrigin: string): 
     sessionId: live ? canvas.sessionId : null,
   });
 }
-export const canvasSummarySchema = publicCanvasSchema
+export const canvasSummarySchema = webPublicCanvasSchema
   .pick({
     id: true,
-    path: true,
     title: true,
     worktreeId: true,
     status: true,
@@ -48,6 +47,9 @@ export const canvasSummarySchema = publicCanvasSchema
   })
   .extend({
     id: canvasIdSchema,
+    path: relativePathSchema.refine((p) => p.endsWith('.canvas.ts') || p.endsWith('.canvas.cs')),
+    renderer: z.literal('avalonia-wasm').optional(),
+    overviewMode: z.literal('thumbnail').optional(),
     indexRevision: wireGeneration,
     memberCount: z.number().int().nonnegative(),
   });
