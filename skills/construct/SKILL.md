@@ -106,14 +106,14 @@ shows the same with a copyable note for you.
 ## Analysing errors and performance
 
 The Host and the service continuously record errors and performance locally
-(a Clio stream at `/var/lib/construct/telemetry`, 14 days, 64 MiB;
+(a Vela format-2 stream at `/var/lib/construct/telemetry`, 14 days, 64 MiB;
 nothing leaves Hawk). When asked to analyse or improve Construct:
 
 ```bash
 construct telemetry --from 7d          # error/warning groups + perf percentiles
 construct telemetry --from 7d --json   # same, structured
-clio query --dir /var/lib/construct/telemetry --from 7d --level error --json   # raw records
-clio agg --dir /var/lib/construct/telemetry --from 7d --group-by service,code
+vela query --dir /var/lib/construct/telemetry --from 7d --level error --json   # raw records
+vela agg --dir /var/lib/construct/telemetry --from 7d --group-by service,code
 ```
 
 - Services: `construct` (server) and `construct-host` (browser).

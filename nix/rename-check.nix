@@ -21,7 +21,6 @@ assert construct.meta.mainProgram == "construct";
 assert builtins.attrNames cfg == [
   "agentUids"
   "cdpUrl"
-  "clioPackage"
   "enable"
   "hostOrigin"
   "legacyOrigins"
@@ -30,6 +29,7 @@ assert builtins.attrNames cfg == [
   "routerSuffixes"
   "routerUrl"
   "user"
+  "velaPackage"
 ];
 assert cfg.hostOrigin == "https://construct.columbus.stormbird.xyz";
 assert cfg.legacyOrigins == [

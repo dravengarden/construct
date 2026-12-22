@@ -29,7 +29,7 @@ export interface AppDeps {
   hostOrigin: string;
   /** Former Host origins (e.g. before a rename); redirected to hostOrigin. */
   legacyOrigins?: string[];
-  /** Local error/perf telemetry (Clio LogFs); absent in some tests. */
+  /** Local error/perf telemetry (Vela LogFs); absent in some tests. */
   telemetry?: Telemetry;
   csrfToken: string;
   events: EventHub;

@@ -2,18 +2,16 @@ import { describe, expect, test } from 'bun:test';
 import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
-import { acceptHostBatch, POLICY, summarize, Telemetry } from '../service/telemetry';
+import { acceptHostBatch, defaultVelaBin, POLICY, summarize, Telemetry } from '../service/telemetry';
 import { tmpdir } from './fixtures';
 
-// The Hawk `clio` wrapper points VELA_SOURCES at the host-wide sources, which
-// take precedence over --dir. Name the test stream as the only source instead.
-function clioEnv(dir: string) {
-  const file = path.join(tmpdir('construct-sources-'), 'sources.json');
-  fs.writeFileSync(
-    file,
-    JSON.stringify({ version: 1, sources: [{ kind: 'log_fs', name: 'test', path: dir, priority: 1 }] }),
-  );
-  return { ...process.env, VELA_SOURCES: file };
+const VELA = defaultVelaBin();
+
+// Ensure VELA_SOURCES does not shadow `--dir` during tests.
+function velaEnv() {
+  const env = { ...process.env };
+  delete env.VELA_SOURCES;
+  return env;
 }
 
 describe('telemetry', () => {
@@ -44,23 +42,25 @@ describe('telemetry', () => {
     expect(events.every((e) => e.source === 'host')).toBe(true);
   });
 
-  test('records land in a Clio stream and summarise into error groups and percentiles', () => {
+  test('records land in a Vela format-2 stream and summarise into error groups and percentiles', () => {
     const dir = path.join(tmpdir('sbr-tel-'), 'stream');
-    const t = new Telemetry(dir, { clioBin: null });
+    const t = new Telemetry(dir, { velaBin: null });
     for (const ms of [100, 200, 300, 400, 1000])
       t.record({ level: 'info', source: 'host', event: 'perf.frame_load', attrs: { duration_ms: ms, kind: 'phone' } });
     t.record({ level: 'error', source: 'server', event: 'server.snapshot_failed', msg: 'story did not render' });
     t.record({ level: 'error', source: 'server', event: 'server.snapshot_failed', msg: 'story did not render' });
     t.flush();
-    expect(JSON.parse(fs.readFileSync(path.join(dir, 'policy.json'), 'utf8')).max_bytes).toBe(64 * 1024 * 1024);
+    const policy = JSON.parse(fs.readFileSync(path.join(dir, 'policy.json'), 'utf8'));
+    expect(policy.format).toBe(2);
+    expect(policy.max_bytes).toBe(64 * 1024 * 1024);
     const definitions = fs
       .readFileSync(path.join(dir, 'active-00000000000000000001.jsonl'), 'utf8')
       .split('\n')
       .slice(0, 2)
       .map((line) => JSON.parse(line));
     expect(definitions).toEqual([
-      { clio_def: 'res', id: 1, resource: { attributes: { 'service.name': 'construct' } } },
-      { clio_def: 'res', id: 2, resource: { attributes: { 'service.name': 'construct-host' } } },
+      { vela_def: 'res', id: 1, resource: { attributes: { 'service.name': 'construct' } } },
+      { vela_def: 'res', id: 2, resource: { attributes: { 'service.name': 'construct-host' } } },
     ]);
     const s = summarize(dir, 0);
     expect(s.errors[0]).toMatchObject({ event: 'server.snapshot_failed', count: 2 });
@@ -69,7 +69,7 @@ describe('telemetry', () => {
     ]);
   });
 
-  test('only the structural event determines the Clio event and query code', () => {
+  test('only the structural event determines the Vela event and query code', () => {
     const dir = tmpdir('construct-event-');
     const t = new Telemetry(dir);
     const attrs = { event_name: 'shadow', 'legacy.code': 'shadow', frames: 3 };
@@ -81,7 +81,7 @@ describe('telemetry', () => {
     expect(JSON.parse(row).attributes).toEqual({ frames: 3 });
     expect(attrs.event_name).toBe('shadow');
     const query = JSON.parse(
-      execFileSync('clio', ['query', '--dir', dir, '--json'], { encoding: 'utf8', env: clioEnv(dir) }),
+      execFileSync(VELA, ['query', '--dir', dir, '--json'], { encoding: 'utf8', env: velaEnv() }),
     );
     expect(query.records[0].code).toBe('perf.pan_frame');
   });
@@ -94,13 +94,15 @@ describe('telemetry', () => {
     expect(summarize(dir, 2).partial).toBe(false);
   });
 
-  test('real Clio maintenance preserves every event and service across generations', async () => {
-    const dir = tmpdir('construct-clio-');
-    const t = new Telemetry(dir, { clioBin: 'clio' });
-    // Force a real seal on each pass without waiting an hour.
-    fs.writeFileSync(path.join(dir, 'policy.json'), JSON.stringify({ ...POLICY, segment_bytes: 4096 }));
+  test('real Vela maintenance preserves every event and service across generations', async () => {
+    const dir = tmpdir('construct-vela-');
+    const t = new Telemetry(dir, { velaBin: VELA });
+    // Force a real VLC1 seal on each pass without waiting an hour.
+    fs.writeFileSync(path.join(dir, 'policy.json'), JSON.stringify({ ...POLICY, segment_bytes: 4096 }), {
+      mode: 0o600,
+    });
     const inspect = (command: string) =>
-      JSON.parse(execFileSync('clio', [command, '--dir', dir, '--json'], { encoding: 'utf8', env: clioEnv(dir) }));
+      JSON.parse(execFileSync(VELA, [command, '--dir', dir, '--json'], { encoding: 'utf8', env: velaEnv() }));
     const expected: string[] = [];
     for (let i = 1; i <= 3; i++) {
       t.record({ level: 'info', source: 'server', event: `server.batch${i}`, msg: 'x'.repeat(4200) });
@@ -114,6 +116,7 @@ describe('telemetry', () => {
       const next = path.join(dir, `active-${String(i + 1).padStart(20, '0')}.jsonl`);
       expect(fs.existsSync(next)).toBe(false);
       await pending;
+      expect(fs.existsSync(path.join(dir, `seg-${String(i).padStart(20, '0')}.col`))).toBe(true);
       expect(fs.readFileSync(next, 'utf8').trim().split('\n')).toHaveLength(3);
       t.record({ level: 'info', source: 'host', event: `host.after${i}` });
       expected.push(`construct-host/host.after${i}`);
@@ -128,7 +131,7 @@ describe('telemetry', () => {
       expect(query.records.map((r: { service: string; code: string }) => `${r.service}/${r.code}`).sort()).toEqual(
         [...expected].sort(),
       );
-      expect(summarize(dir, 0)).toMatchObject({ partial: false, records: expected.length });
+      expect(summarize(dir, 0, Date.now(), VELA)).toMatchObject({ partial: false, records: expected.length });
     }
     expect(t.dropped).toBe(0);
   });
@@ -145,33 +148,47 @@ describe('telemetry', () => {
     t.record(event);
     t.flush();
     expect(fs.existsSync(first)).toBe(false);
-    expect(fs.readFileSync(path.join(dir, 'active-00009007199254740995.jsonl'), 'utf8')).toStartWith('{"clio_def"');
+    expect(fs.readFileSync(path.join(dir, 'active-00009007199254740995.jsonl'), 'utf8')).toStartWith('{"vela_def"');
     expect(t.dropped).toBe(0);
   });
 
   test('stop during maintenance drains the bounded buffer and counts overflow', async () => {
     const dir = tmpdir('construct-buffer-');
-    const t = new Telemetry(dir, { clioBin: 'clio' });
+    const t = new Telemetry(dir, { velaBin: VELA });
     const pending = t.maintain();
     for (let i = 0; i < 2003; i++) t.record({ source: 'server', level: 'info', event: 'server.batch' });
     t.stop();
     expect(t.dropped).toBe(3);
     await pending;
-    expect(summarize(dir, 0).records).toBe(2000);
+    expect(summarize(dir, 0, Date.now(), VELA).records).toBe(2000);
   });
 
-  test('compressed Clio segments from before the rename are read too', () => {
+  test('sealed Vela segments with pre-rename service names are read too', async () => {
     const dir = path.join(tmpdir('sbr-tel-'), 'stream');
-    const t = new Telemetry(dir, { clioBin: null });
-    t.record({ level: 'warning', source: 'host', event: 'host.bridge_missing', attrs: { kind: 'phone' } });
+    const t = new Telemetry(dir, { velaBin: VELA });
+    fs.writeFileSync(path.join(dir, 'policy.json'), JSON.stringify({ ...POLICY, segment_bytes: 4096 }), {
+      mode: 0o600,
+    });
+    t.record({
+      level: 'warning',
+      source: 'host',
+      event: 'host.bridge_missing',
+      msg: 'x'.repeat(4200),
+      attrs: { kind: 'phone' },
+    });
     t.flush();
     const active = path.join(dir, 'active-00000000000000000001.jsonl');
     const legacy = fs
       .readFileSync(active, 'utf8')
       .replace('"service.name":"construct"', '"service.name":"storybook-canvas"')
       .replace('"service.name":"construct-host"', '"service.name":"storybook-canvas-host"');
-    fs.writeFileSync(path.join(dir, 'seg-00000000000000000001.jsonl.zst'), Bun.zstdCompressSync(Buffer.from(legacy)));
-    fs.rmSync(active);
-    expect(summarize(dir, 0).warnings[0]).toMatchObject({ event: 'host.bridge_missing', count: 1 });
+    fs.writeFileSync(active, legacy, { mode: 0o600 });
+    await t.maintain();
+    expect(fs.existsSync(path.join(dir, 'seg-00000000000000000001.col'))).toBe(true);
+    const s = summarize(dir, 0, Date.now(), VELA);
+    expect(s.partial).toBe(false);
+    expect(s.warnings[0]).toMatchObject({ event: 'host.bridge_missing', count: 1, sample: { kind: 'phone' } });
+    // Without velaBin, sealed .col segments cannot be decoded and must report partial.
+    expect(summarize(dir, 0, Date.now(), null).partial).toBe(true);
   });
 });

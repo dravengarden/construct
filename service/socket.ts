@@ -43,6 +43,8 @@ export interface SocketDeps {
   credOf?: (s: net.Socket) => PeerCred | null;
   /** Telemetry stream directory for the `telemetry` summary op. */
   telemetryDir?: string;
+  /** `vela` binary used to read sealed VLC1 segments during summaries. */
+  velaBin?: string | null;
 }
 
 type Reply =
@@ -213,7 +215,10 @@ export async function handleAgentRequest(deps: SocketDeps, actor: string, req: u
       const hours = typeof r.hours === 'number' && r.hours > 0 && r.hours <= 24 * 90 ? r.hours : 24;
       return {
         ok: true,
-        result: { dir: deps.telemetryDir, ...summarize(deps.telemetryDir, Date.now() - hours * 3600_000) },
+        result: {
+          dir: deps.telemetryDir,
+          ...summarize(deps.telemetryDir, Date.now() - hours * 3600_000, Date.now(), deps.velaBin),
+        },
       };
     }
     default:

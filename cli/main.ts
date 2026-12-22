@@ -321,7 +321,7 @@ export function parseServeOptions(
     runtimeDir: flag(flags, 'runtime-dir') ?? env.RUNTIME_DIRECTORY ?? '/run/construct',
     hostDir: flag(flags, 'host-dir') ?? env.SBR_HOST_DIR ?? null,
     cdpUrl: (flag(flags, 'cdp-url') ?? env.SBR_CDP_URL ?? 'http://127.0.0.1:9222') || null,
-    clioBin: flag(flags, 'clio-bin') ?? env.SBR_CLIO_BIN ?? null,
+    velaBin: flag(flags, 'vela-bin') ?? env.SBR_VELA_BIN ?? null,
     legacyOrigins: (flag(flags, 'legacy-origins') ?? env.SBR_LEGACY_ORIGINS ?? DEFAULT_LEGACY_ORIGINS)
       .split(',')
       .map((x) => x.trim())
@@ -661,7 +661,7 @@ export async function runCli(
         lines.push(
           `  ${String(p.n).padStart(5)} ${String(p.p50).padStart(7)} ${String(p.p95).padStart(7)} ${String(p.max).padStart(7)}  ${p.event}${p.key ? ` [${p.key}]` : ''}`,
         );
-      lines.push('', `Raw records: clio query --dir ${t.dir} --from ${from} --json`);
+      lines.push('', `Raw records: vela query --dir ${t.dir} --from ${from} --json`);
       io.out(lines.join('\n'));
       return 0;
     }

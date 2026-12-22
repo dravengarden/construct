@@ -2,13 +2,21 @@
 set -euo pipefail
 plans=$(dirname "$0")
 stream=$(mktemp -d -p "${TMPDIR:?}")
-file="$stream/active-00000000000000000001.jsonl"
-trap 'unlink "$file"; rmdir "$stream"' EXIT
+chmod 700 "$stream"
+trap 'rm -rf "$stream"' EXIT
 
-# Native LogFs definitions and records, with a bad minute followed by recovery.
+unset VELA_SOURCES
+VELA="${VELA_BIN:-$([ -x /run/current-system/sw/bin/vela ] && echo /run/current-system/sw/bin/vela || command -v vela)}"
+
+printf '{"format":2,"retain_seconds":1209600,"rotate_seconds":3600,"segment_bytes":4194304,"max_bytes":67108864,"zstd_level":3}\n' > "$stream/policy.json"
+chmod 600 "$stream/policy.json"
+
+file="$stream/active-00000000000000000001.jsonl"
+
+# Native Vela format-2 definitions and records, with a bad minute followed by recovery.
 jq -nc '
   def resource($id; $name):
-    {clio_def:"res", id:$id, resource:{attributes:{"service.name":$name}}};
+    {vela_def:"res", id:$id, resource:{attributes:{"service.name":$name}}};
   def row($s; $res; $event; $attrs; $error):
     ((1797156000 + $s) * 1000000000) as $ns |
     {time_unix_nano:$ns, received_unix_nano:$ns, res:$res, event_name:$event,
@@ -32,13 +40,14 @@ jq -nc '
   row(184; 2; "host.frame_recovered"; {had_toast:true}; false),
   row(185; 2; "host.frame_recovered"; {had_toast:false}; false)
 ' > "$file"
+chmod 600 "$file"
 
-clio schema --dir "$stream" --json |
+"$VELA" schema --dir "$stream" --json |
   jq -e '.coverage == "complete" and .paths.event_name.present == 18'
 check_plan() {
   local plan="$plans/$1.toml"
-  clio plan check --file "$plan" --json | jq -e '.ok'
-  clio plan run --dir "$stream" --file "$plan" --to 1797156360000 --json |
+  "$VELA" plan check --file "$plan" --json | jq -e '.ok'
+  "$VELA" plan run --dir "$stream" --file "$plan" --to 1797156360000 --json |
     jq -e "def group(\$k): [.results[] | select(.key == \$k) | .values | map_values(.value)][0];
            .coverage == \"complete\" and ($2)"
 }
@@ -51,9 +60,9 @@ check_plan performance 'group(["perf.navigation"]).peak_dom_ms == 320 and
 check_plan failures 'group([]) | .errors == 4 and .error_rate == (4/18) and
   .story_errors == 2 and .toast_rate == 0.5 and .cdp_failure_rate == 0.5'
 
-clio rule check --config "$plans/replay.toml" --json | jq -e '.ok'
+"$VELA" rule check --config "$plans/replay.toml" --json | jq -e '.ok'
 for rule in http-5xx snapshot-errors story-errors; do
-  clio replay --config "$plans/replay.toml" --dir "$stream" --rule "$rule" \
+  "$VELA" replay --config "$plans/replay.toml" --dir "$stream" --rule "$rule" \
     --since 1797156000000 --until 1797156360000 --mode recompute --json |
     jq -e '.coverage == "complete" and [.transitions[].firing] == [true,false]'
 done

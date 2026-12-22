@@ -36,13 +36,14 @@ in
           default = "https:" + "//construct.columbus.stormbird.xyz";
           description = "Exact Host origin; /api requests must carry it.";
         };
-        clioPackage = lib.mkOption {
+        velaPackage = lib.mkOption {
           type = lib.types.nullOr lib.types.package;
           default = null;
           description = ''
-            Clio package whose `clio maintain` compresses and retains the local
-            telemetry stream (/var/lib/construct/telemetry, a Clio LogFs
-            directory). Null keeps raw files and prunes them in the service.
+            Vela package whose `vela maintain` compresses and retains the local
+            telemetry stream (/var/lib/construct/telemetry, a Vela LogFs
+            format-2 directory) and whose `vela query` reads sealed segments
+            for summaries. Null keeps raw files and prunes them in the service.
           '';
         };
         legacyOrigins = lib.mkOption {
@@ -110,7 +111,7 @@ in
         SBR_HOST_DIR = "${cfg.package}/share/construct/host";
         SBR_AGENT_UIDS = lib.concatMapStringsSep "," toString cfg.agentUids;
         SBR_LEGACY_ORIGINS = lib.concatStringsSep "," cfg.legacyOrigins;
-        SBR_CLIO_BIN = lib.optionalString (cfg.clioPackage != null) "${cfg.clioPackage}/bin/clio";
+        SBR_VELA_BIN = lib.optionalString (cfg.velaPackage != null) "${cfg.velaPackage}/bin/vela";
       };
       serviceConfig = {
         # Copy the latest prior state into the empty StateDirectory before
