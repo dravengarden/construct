@@ -6,15 +6,19 @@ description: Read before changing repository ownership, publication delivery, th
 
 ### req-5bc001: Product and ownership boundary
 
-Construct reviews published stories and owns a typed CSF 4 extension, Canvas format, renderer libraries and indexer. Agent chat owns
-design decisions and feedback; Construct owns no worktrees, publication or build orchestration. Repo owns Host, review service, CLI,
-desktop, format packages and Nix packaging; Columbus owns publisher, Apple-device addon, Hawk routing/activation; Cowboy its adoption.
+Construct reviews published stories and owns a typed CSF 4 extension, Canvas format (supporting both TypeScript
+`*.canvas.ts` and C# Avalonia `*.canvas.cs` WebAssembly Canvases), renderer libraries, `Construct.Avalonia` SDK/analyzers,
+and indexer. Agent chat owns design decisions and feedback; Construct owns no worktrees, publication or build orchestration.
+Repo owns Host, review service, CLI, desktop, format packages, `Construct.Avalonia`, and Nix packaging (including
+`packages.dotnet-wasm`); Columbus owns publisher, Apple-device addon, Hawk routing/activation; Cowboy its adoption.
 
 - Legacy Variants are stories; tweaks are args. The review file selects existing stories. New Canvases reference real CSF 4
-  Stories/Scenes and Variant globs, not a parallel story or mockup format.
-- Host/service do not spawn builds or dev servers or relay Host-to-story interaction; the service never executes adopter code.
-  Published/external Storybook delivery is unchanged. The owner-run per-worktree `construct dev` is the new-format renderer
-  process, not a service-owned build system; register it over the agent socket and frame only its verified route (req-cp2002).
+  Stories/Scenes and Variant globs (`*.canvas.ts`) or single-declaration C# Avalonia Scenes (`*.canvas.cs`, req-av0001),
+  not a parallel story or mockup format.
+- Host/service do not spawn builds, `dotnet`, or dev servers or relay Host-to-story interaction; the service never executes
+  adopter code. Published/external Storybook delivery is unchanged. The owner-run per-worktree `construct dev` is the
+  new-format renderer process, not a service-owned build system; register it over the agent socket and frame only its
+  verified route (req-cp2002).
 - Verified-by: `check:verify`
 
 ### req-5bc002: Per-document bridge
@@ -125,14 +129,19 @@ or credential in a deep link. Preserve legacy query mappings and external naviga
 
 ### req-5bc005: Reproducible delivery
 
-Use the pinned Nix shell and locked dependencies. The Linux package ships Host assets, compiled CLI/service, schema, skills and
-Construct knowledge. Verify the local gate before committing; Hawk deployment builds run on Hawk, never OVH. Native desktop acceptance
-is separate from the Linux gate.
+Use the pinned Nix shell and locked dependencies. The Linux package ships Host assets, compiled CLI/service, schema, skills,
+`Construct.Avalonia` local NuGet/bootstrapper assets, and Construct knowledge. Verify the local gate before committing; Hawk
+deployment builds run on Hawk, never OVH. Native desktop acceptance is separate from the Linux gate.
 
 - The package.json name and Nix pname are `construct`. Flake outputs `packages.x86_64-linux.construct` and
-  `packages.x86_64-linux.default` designate the same package. Install Host assets, schema, skills and knowledge under `share/construct`;
-  ship `skills/construct/SKILL.md`, name `construct`, `skills/construct-author/SKILL.md`, name `construct-author`,
-  and `skills/construct-design/SKILL.md`, name `construct-design`.
+  `packages.x86_64-linux.default` designate the same package. Install Host assets, schema, skills, knowledge (`knowledge/avalonia/`
+  alongside existing trees), `share/construct/dotnet/nuget/Construct.Avalonia.*.nupkg`, and
+  `share/construct/avalonia/frame-bootstrap.js` under `share/construct`; ship `skills/construct/SKILL.md`, name `construct`,
+  `skills/construct-author/SKILL.md`, name `construct-author`, and `skills/construct-design/SKILL.md`, name `construct-design`.
+- Export `packages.x86_64-linux.dotnet-wasm` and `devShells.x86_64-linux.avalonia` separately (req-av0005) so `construct.service`
+  does not pull the Emscripten/WASM SDK closure, while offline `checks.x86_64-linux.avalonia-wasm` proves pure Nix sandbox
+  compilation with verified native SkiaSharp relinking (`libSkiaSharp.a`/`libHarfBuzzSharp.a`), `/nix/store` ELF tool smoke
+  checks, and a headless Skia render check without host `nix-ld`.
 - The canonical binary is `construct`. Also ship a `storybook-canvas` compatibility wrapper (retained in P2) that prints one deprecation
   line to stderr and execs Construct with the original arguments.
 - Keep `nixosModules.default`. The NixOS module uses `services.construct` with the same option set, with a renamed-option module from
@@ -142,9 +151,11 @@ is separate from the Linux gate.
   migration. Preserve migration from `/var/lib/storybook-review` when there is no Canvas state to copy. Never overwrite nonempty
   destination state; retain the old directories for rollback.
 - Verify the locked format packages, builds, lint/import graph, native and portable conformance, deterministic browser references and
-  knowledge gate in `just verify`; retain `verify-format` and add `verify-canvas` for local source/registry/dev/Host/Variant conformance.
-  Ship the locked P2 dev/renderer/index/CLI assets and check installed layout; keep Nix package builds reproducible/offline.
+  knowledge gate in `just verify`; retain `verify-format`, `verify-canvas`, and add `verify-avalonia` for `Construct.Avalonia`,
+  C# conformance, and Avalonia dev/bridge/overview integration. Ship the locked P2 dev/renderer/index/CLI assets and check
+  installed layout; keep Nix package builds reproducible/offline.
 - `construct-design` teaches brief -> parallel private drafts -> check/dev Canvas -> feedback/selection in chat -> explicit promote
-  plan/apply -> recheck, alongside `construct-author` and official Storybook skills. Gate its links and executable examples. No
-  automatic winner, external route activation, adoption, product Snapshot or recording workflow.
+  plan/apply -> recheck, alongside `construct-author` (covering both TS/React and C# Avalonia) and official Storybook skills.
+  Gate its links and executable examples. No automatic winner, external route activation, adoption, product Snapshot or
+  recording workflow.
 - Verified-by: `check:verify`

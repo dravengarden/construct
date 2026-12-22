@@ -40,9 +40,11 @@ the owning specs.
 - [ADR: Review architecture boundaries](decisions/adr-5bc001-review-boundaries.md) — Read before revisiting the original publication-only architecture, review ownership, feedback, or routing decisions.
 - [ADR: Construct format](decisions/adr-5bc002-construct-format.md) — Read before changing Construct's story, Fixture, Canvas, runtime, or renderer format boundaries.
 - [ADR: Construct dev topology](decisions/adr-5bc003-construct-dev-topology.md) — Read before changing the owner-run Construct dev process, Canvas registry, routing, or Host admission topology.
+- [ADR: Avalonia WebAssembly support](decisions/adr-5bc004-avalonia-wasm.md) — Read before changing Construct's Avalonia WebAssembly toolchain, C\# Scene SDK, thumbnail-only overview, or Bridge v2 WASM admission.
 
 ## specs/domains
 
+- [Avalonia WebAssembly](domains/avalonia-wasm.md) — Read before changing Construct's Avalonia WebAssembly Scene SDK, Roslyn manifest/analyzers, owner-run dotnet WASM dev server, Bridge v2 WASM bootstrapper, thumbnail-only overview, or Nix dotnet-wasm toolchain.
 - [Construct Canvas](domains/construct-canvas.md) — Read before changing worktree Canvases, construct dev, layout sidecars, Variants, promotion, the Host Frame pool, or Canvas removal.
 - [Review registry and delivery](domains/reviews.md) — Read before changing review files, registration, validation, service APIs, preview capture, or CLI operations.
 - [Story Bar](domains/story-bar.md) — Read before changing the story-owned control declaration, validation, extraction cache, or runtime dispatch.

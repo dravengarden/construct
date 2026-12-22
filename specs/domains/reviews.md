@@ -15,10 +15,13 @@ against the Storybook index. The published schema and CLI example must agree.
 The schema id is `construct/review.schema.json`, with the installed schema
 under `share/construct`. Existing review files need no content migration.
 
-Alongside legacy JSONC reviews, a Canvas is a real `*.canvas.ts` document and optional sibling `*.canvas.layout.json`, identified
-by its canonical worktree-relative path. Sections/Frames and literal Variant/Flow membership are semantic code (req-cp1006);
-layout positions are separate committed data. Use the safe consuming CLI resolver and bounded AST/index diagnostics
-(req-cp2001/3), not execution of source or a second mutable review manifest. Legacy schema/example and review id rules are unchanged.
+Alongside legacy JSONC reviews, a Canvas is a real `*.canvas.ts` or `*.canvas.cs` document and optional sibling
+`*.canvas.layout.json`, identified by its canonical worktree-relative path (rejecting sibling `<Name>.canvas.ts` and
+`<Name>.canvas.cs` basename collisions). For `*.canvas.ts`, Sections/Frames and literal Variant/Flow membership are semantic
+code (req-cp1006); for `*.canvas.cs`, Sections and Frames are declared once in C# via `[ConstructCanvas]`/`[ConstructScene]`
+and projected by the Roslyn source generator (req-av0001). Layout positions are separate committed data. Use the safe
+consuming CLI resolver and bounded diagnostics (req-cp2001/3), not service execution of adopter code or a second mutable
+review manifest. Legacy schema/example and review id rules are unchanged.
 
 - Verified-by: `test:tests/reviewConfig.test.ts::resolves titles, files, variant order, and notes; drafts first when omitted`
 - Verified-by: `test:tests/reviewConfig.test.ts::gives AI-repairable errors: paths, unknown keys with suggestions, and hints`
@@ -64,23 +67,28 @@ honored as a fallback.
 
 P2 adds closed dev-register/dev-renew/dev-unregister and dev-authorize-layout-commit agent-socket operations with
 peer-uid/session authorization (req-cp2002/3); commit authorization does not write files.
-`construct dev` runs as the owning user. `construct check <canvas.ts> --offline --json` reports separate static AST/path/type/
-authoring status and runtime not_run; a successful static-only check may exit 0 but is explicitly static-only, never fully valid.
+`construct dev` runs as the owning user. `construct check <canvas.ts|canvas.cs> --offline --json` reports separate static
+AST/path/type/authoring (or C# compile/Roslyn analyzer/manifest under `avalonia-build.lock` for `.canvas.cs`) status and
+runtime `not_run`; a successful static-only check may exit 0 but is explicitly static-only, never fully valid.
 Without offline, check requires actual matching ready/idle/document-dispose receipts from the T3b verified renderer client for
-each checked member, bound to current source/graph and complete normalized assignment/boot digest (req-5bc009, req-cp2006).
+each checked member, bound to current source/graph (including the canonical Avalonia runtime-asset `graphDigest`) and
+complete normalized assignment/boot digest (req-5bc009, req-cp2006).
 Report runtime pass/fail/unavailable separately; online success/fully valid requires static pass AND current runtime pass for
 every checked member, absent/stale/failed receipt cannot yield success.
-Runtime unavailable/timeout is operational failure; invalid checked input/graph is invalid, with typed diagnostics. This is mount
-validity, not a P3 interaction/visual verdict. Service static metadata and typecheck alone never count as render evidence.
-Use explicit `construct list --canvas`, `show --canvas <id-or-path>` and `open --canvas <id-or-path>` source selectors;
-resolve paths locally and send only registered ids. Legacy invocations/output remain unchanged; dev unregisters only its
-current owner session. New links carry opaque Canvas/Frame ids, never arbitrary origin/path (req-5bc004).
-`construct layout <canvas.ts> --edit --json` submits a bounded revisioned JSON edit from stdin to that serving dev's owner-only
-local control endpoint; Host drag edits go directly to its authorized HTTP endpoint.
-`construct layout <canvas.ts> --repair --confirm --json` is explicit invalid-sidecar repair via the same writer: stdin gives
-expected semantic revision, exact raw-byte SHA-256 and complete valid replacement document (req-cp2003). No offline repair.
-`construct promote <variant>` plans and explicitly applies chosen source replacement (req-cp2005). Machine-readable JSON diagnostics,
-0 success / 1 operational error / 2 invalid input or usage, including missing/offline/conflict; preserve legacy commands and exit codes.
+Runtime unavailable/timeout (including missing pinned `dotnet` / `wasm-tools` toolchain on the project's resolved SDK) is
+operational failure (exit 1); invalid checked input/graph or C# compiler/analyzer error is invalid (exit 2), with typed
+diagnostics. This is mount validity, not a P3 interaction/visual verdict. Service static metadata and typecheck/build alone
+never count as render evidence.
+Use explicit `construct list --canvas`, `show --canvas <id-or-path>` and `open --canvas <id-or-path>` source selectors
+(accepting `.canvas.ts` or `.canvas.cs` paths locally and sending only registered ids). Legacy invocations/output remain
+unchanged; dev unregisters only its current owner session. New links carry opaque Canvas/Frame ids, never arbitrary origin/path (req-5bc004).
+`construct layout <canvas.ts|canvas.cs> --edit --json` submits a bounded revisioned JSON edit from stdin to that serving dev's
+owner-only local control endpoint; Host drag edits go directly to its authorized HTTP endpoint.
+`construct layout <canvas.ts|canvas.cs> --repair --confirm --json` is explicit invalid-sidecar repair via the same writer:
+stdin gives expected semantic revision, exact raw-byte SHA-256 and complete valid replacement document (req-cp2003). No offline repair.
+`construct promote <variant>` plans and explicitly applies chosen source replacement (req-cp2005; TS Variants only in v1).
+Machine-readable JSON diagnostics, 0 success / 1 operational error / 2 invalid input or usage, including missing/offline/conflict;
+preserve legacy commands and exit codes.
 The service is neither writer nor relay for layout, interactive commands or promotion; no live dev means no layout mutation.
 
 - Verified-by: `test:tests/service.test.ts::refuses cross-origin, cross-site, and token-less requests`
@@ -96,20 +104,24 @@ selection. Cache snapshots by build, story, device and appearance, and report
 source changes (including index changes without a new build id) so the Host
 can refresh in place.
 
-New-format named Frames use their declared catalogue device unless explicitly changed by the reviewer; comparison members use
-one group device (req-cp2007), with shared orientation/shell/theme controls. The actual renderer, Host geometry and bounded
-preview capture use the shared T1a closed normalization of the **entire** assignment and boot environment. Digest canonical JSON
-(sorted keys, normalized defaults/finite values) including Story/export, Variant, effective args, globals, selected Fixture
-slots/presets, play mode and full supported boot options: catalogue device/orientation/shell, actual viewport/DPR, locale,
-timezone, theme, mode, epoch and animation policy. Source/graph revision identifies nonserialized seeds/Layer code, not raw
-runtime objects. Pin or reject any environment/assignment field not supported by that schema; never silently omit variation.
+New-format named Frames use their declared catalogue device unless explicitly changed by the reviewer (restricted to desktop
+devices, portrait orientation, and browser shell for `avalonia-wasm` across URL/storage/picker/admission/dev/verifier in v1);
+comparison members use one group device (req-cp2007), with shared orientation/shell/theme controls. The actual renderer, Host
+geometry and bounded preview capture use the shared T1a closed normalization of the **entire** assignment and boot
+environment. Digest canonical JSON (sorted keys, normalized defaults/finite values) including Story/Scene export, Variant,
+effective args, globals, selected Fixture slots/presets, play mode and full supported boot options: catalogue
+device/orientation/shell, actual viewport/DPR, locale, timezone, theme, mode, epoch and animation policy. Source/graph
+revision identifies nonserialized seeds/Layer code or compiled Avalonia WASM runtime-asset digests, not raw runtime objects.
+Pin or reject any environment/assignment field not supported by that schema; never silently omit variation.
 Preview key is session/member source/graph revision + SHA-256 of full normalized assignment and capture boot environment +
-preview policy version. Runtime receipts use the same complete normalization for their actual mode. Match the actual reported
-effective inputs and boot digest on ready; where defaults can only resolve in the renderer, do not infer a valid effective key
-from static metadata or hit a different prior cache entry. Publish only under the verified effective identity and current revision.
-Never reuse an image or live assignment as current for a different identity; a prior image may remain explicitly stale.
-Invalidate affected caches on source/draft/index change without losing navigation or unrelated last-good views. These are internal
-preview thumbnails only, not P3 Snapshot artifacts or verification verdicts.
+per-mode preview policy version (`1` for `overviewMode: "live"` web Frames so existing offline TS caches remain valid across
+upgrade/rollback; `2` for crisp 1× `overviewMode: "thumbnail"` captures up to 1920 px / 1 MiB). Runtime receipts use the same
+complete normalization for their actual mode. Match the actual reported effective inputs and boot digest on ready; where
+defaults can only resolve in the renderer, do not infer a valid effective key from static metadata or hit a different prior
+cache entry. Publish only under the verified effective identity and current revision. Never reuse an image or live assignment
+as current for a different identity; a prior image may remain explicitly stale. Invalidate affected caches on source/draft/index
+change without losing navigation or unrelated last-good views. These are internal preview thumbnails only, not P3 Snapshot
+artifacts or verification verdicts.
 
 - Verified-by: `test:tests/canvas.test.ts::canvas cells follow each variant`
 - Verified-by: `test:tests/service.test.ts::pollStorybooks detects /index.json changes even when buildId stays constant`

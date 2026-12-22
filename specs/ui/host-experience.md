@@ -20,24 +20,29 @@ or state and settles; never sacrifice stability for flourish.
 
 ### req-5bc00f: Canvas and staged views
 
-Canvas provides a pannable/zoomable overview of variant/device snapshots, with selected live frames on desktop. Focus stages the chosen
-device below the controls; page mode fills desktop tabs in review mode and emulates mobile device geometry. Raw-story links open without
-review mode. Keep navigation and appearance stable through republish; live and snapshot schemes match the Host unless overridden by the
-app.
+Canvas provides a pannable/zoomable overview of variant/device snapshots, with selected live frames on desktop for
+`overviewMode: "live"` web Frames and static crisp screenshots only for `overviewMode: "thumbnail"` Frames (`avalonia-wasm`,
+req-av0004). Focus stages the chosen device below the controls and mounts the live Frame on demand (including WebAssembly);
+leaving Focus immediately disposes `overviewMode: "thumbnail"` live Frames. Page mode fills desktop tabs in review mode and
+emulates mobile device geometry for web Frames. Raw-story links open without review mode. Keep navigation and appearance
+stable through republish; live and snapshot schemes match the Host unless overridden by the app.
 
-Phones and tablets support touch navigation, bounded live frame budgets and a compact phone dock. Use real input on touch hosts, rather
-than emulating a keyboard or finger. Keep the reviewed app responsive during pan and zoom. Legacy device emulation uses addon geometry
-and applied keyboard overlap, not competing layout rules. Support orientation, safe areas and browser/PWA/native shell modes. The
-legacy virtual keyboard follows editable focus or the reviewer's explicit mode; draw bridge-applied overlap, with native shell
-geometry resizing the frame. New-format stages use the shared catalogue and live focus/keyboard/applied overlap (req-cp1007).
+Phones and tablets support touch navigation, bounded live frame budgets and a compact phone dock for web Frames. Use real
+input on touch hosts, rather than emulating a keyboard or finger. Keep the reviewed app responsive during pan and zoom. Legacy
+device emulation uses addon geometry and applied keyboard overlap, not competing layout rules. Support orientation, safe areas
+and browser/PWA/native shell modes. The legacy virtual keyboard follows editable focus or the reviewer's explicit mode; draw
+bridge-applied overlap, with native shell geometry resizing the frame. New-format web stages use the shared catalogue and live
+focus/keyboard/applied overlap (req-cp1007); `avalonia-wasm` stages in v1 enforce desktop catalogue devices, portrait
+orientation, browser shell, and Light/Dark appearance across URL/storage restoration and controls.
 
 Open registered Canvas documents in the existing dotted/glass Host, with semantic Sections/Frames, committed positions and
-local Variant status tiles; drag persists only at gesture end via the serving dev, offline is last-good read-only (req-cp2003).
+local Variant/build status tiles; drag persists only at gesture end via the serving dev, offline is last-good read-only (req-cp2003).
 Every new-format live Frame is an iframe; use the bounded pool, thumbnails, off-gesture admission/swaps and explicit teardown
 (req-cp2006/8). Keep focus/page navigation and selected appearance/device stable across revisions; use explicit comparison and
-Flow controls (req-cp2007), not a new design surface or another feedback tool.
+Flow controls (req-cp2007) where supported, not a new design surface or another feedback tool.
 
-Source: `host/src/Canvas.tsx`, `host/src/DeviceStage.tsx`, `host/src/keyboard.ts`, `host/src/capability.ts`.
+Source: `host/src/Canvas.tsx`, `host/src/DeviceStage.tsx`, `host/src/keyboard.ts`, `host/src/capability.ts`,
+`host/src/canvas/CanvasDocument.tsx`, `host/src/canvas/view.ts`, `host/src/canvas/previews.tsx`.
 - Verified-by: `check:verify`
 
 ### req-5bc00g: Unified Story Bar and dock
