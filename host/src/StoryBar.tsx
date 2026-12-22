@@ -76,6 +76,17 @@ export function StoryDropdown({
       window.removeEventListener('resize', update);
     };
   }, [anchor, phone]);
+  useEffect(() => {
+    if (!anchor) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape' && !e.defaultPrevented) {
+        e.preventDefault();
+        onClose();
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [anchor, onClose]);
   const placement = anchor ? dropdownPlacement(anchor) : {};
   const sx = (placement.slotProps as { paper?: { sx?: object } } | undefined)?.paper?.sx;
   return (
