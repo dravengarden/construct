@@ -333,3 +333,51 @@ sidecar receipts passed: layout writes and the CLI restore succeeded and every r
 The three-slot candidate `4eeda3f` is not adopted; the future change decides between them from a retest on a quiet host.
 - Verified-by: `check:verify`
 - Verified-by: manual:recorded T13 trial with passing route, socket and sidecar receipts and an unmet performance envelope (owner decision 2026-12-21)
+
+### req-cr0001: Exact owner-confirmed Canvas removal
+
+Discover with existing `construct list --canvas --json`. Accept only
+`construct canvas remove <id> --dry-run [--json]` or
+`construct canvas remove <id> --confirm --revision <digest> [--json]`.
+Use shared/canvasNavigation.ts canvasIdSchema (literal `canvas:` plus 64 lowercase hex digits).
+Reject paths, names, prefixes, wildcards, extra arguments, duplicate, unknown or mixed flags before dispatch.
+
+In service/socket.ts accept only strict shapes `{op:"canvas-remove",id,dryRun:true}` and
+`{op:"canvas-remove",id,confirm:true,revision}`. Use the existing admitted Unix peer and match its kernel uid
+to canvas_worktrees.owner_uid for either mode on an existing row. No body identity, reviewer mutation API or prompt.
+Return the existing socket envelope and expose result or error code/message via CLI JSON. Exit zero for success,
+2 for usage and 1 for service failures. Use invalid for malformed requests, forbidden for wrong owner,
+not_found for absent preview, unavailable for unreadable state or storage failure. A well-formed apply against
+an absent id succeeds as `{id,outcome:"absent"}` with no effects, including after a lost reply.
+
+Preview returns the list summary plus `eligible`, nullable `blocker`, `revision` and the final loss of registration,
+last-good data and thumbnails. Compute `sha256:<64 lowercase hex>` over canonical JSON of [persisted Canvas,
+worktree write_fence]. The fence advances even when re-registration repeats identical content and indexRevision.
+Under CanvasRegistry.exclusive, inspect the current worktree lease and row for both modes. Any unexpired session,
+including pending write readiness or degraded source, blocks as live. Otherwise require offline status (blocker
+not_offline). Preview never mutates state. Apply rechecks immediately before mutation, fails with the blocker
+or stale on digest mismatch and requires a fresh preview after change. Never stop dev or alter a lease.
+- Verified-by: check:verify
+
+### req-cr0002: Final registry and preview retirement
+
+Within that serialized operation, first purge only matching canvas_id rows in canvas-previews.sqlite
+(requests cascade), then delete exactly that canvas_records row including saved index and layout projection
+in canvases.sqlite. These are separate WAL databases. On purge failure keep the registration. On interruption
+between commits only disposable previews may be lost. Retry with the same revision if unchanged. Fence pending
+capture, cache reads and stale fallback against retirement and successor registration, including asynchronous
+receipt validation. An absent Canvas cannot serve or repopulate a thumbnail.
+
+Preserve siblings, worktree fences and incarnation history. Never touch worktree files (including *.canvas.ts,
+*.canvas.layout.json, Stories and drafts), Git, routes, telemetry or legacy snapshots. P1/S1 examples indexed
+as Canvas records use the same rules, including spike/s1/review.canvas.ts. Actual JSONC reviews remain separate
+under req-5bc007 and req-5bc008. Only existing `construct unregister <review-id>` hides those registrations.
+Never fall through to review lookup.
+
+After commit return `{id,outcome:"removed"}` and emit one `canvas-removed` SSE invalidation with id
+(no synthetic dev session). List omits it, show/open and HTTP detail report not_found (HTTP 404).
+App and CanvasDocument refresh lists and revalidate on event or reconnect. On confirmed absence stop admission,
+discard retained content and late results, follow existing document disposal ACK/failure rules and show the
+unavailable state. Preserve other selections and re-fetch a successor instead of applying a late removal to it.
+No wait for browser acknowledgements or promise to erase already downloaded copies.
+- Verified-by: check:verify
