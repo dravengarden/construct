@@ -67,10 +67,12 @@ runCommand "construct-rename-compat" { nativeBuildInputs = [ git ]; } ''
   grep -Fx 'name: construct' "$share/skills/construct/SKILL.md"
   test ! -e "$share/skills/storybook-canvas"
   grep -Fx 'name: construct-author' "$share/skills/construct-author/SKILL.md"
-  for area in effect csf4 practice; do
+  for area in avalonia effect csf4 practice; do
     test -s "$share/knowledge/$area/README.md"
   done
   test -s "$share/knowledge/README.md"
+  test -s "$share/avalonia/frame-bootstrap.js"
+  test -s "$share/dotnet/nuget/Construct.Avalonia.0.1.0.nupkg"
   format="$share/packages"
   test -s "$format/bun.lock"
   for package in construct-core construct-react device-catalogue; do
@@ -112,7 +114,7 @@ runCommand "construct-rename-compat" { nativeBuildInputs = [ git ]; } ''
   export HOME="$TMPDIR/home"
   cp -R "$format/conformance" "$repo"
   chmod -R u+w "$repo"
-  rm -rf "$repo/example/measurement"
+  rm -rf "$repo/example/measurement" "$repo/avalonia" "$repo/avalonia-headless-check"
   echo '{"name":"adopter","private":true,"type":"module"}' >"$repo/package.json"
   git init -q "$repo"
   (cd "$repo" && "$bin/construct" check example/overview.canvas.ts --offline --json) >check.json || {
