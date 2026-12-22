@@ -2,6 +2,8 @@
 {
   lib,
   runCommand,
+  runtimeShell,
+  git,
   construct,
   canonicalConfig,
   legacyConfig,
@@ -52,7 +54,7 @@ assert unit.serviceConfig.RuntimeDirectory == "construct";
 assert legacyUnit.serviceConfig.StateDirectory == "construct";
 assert legacyUnit.serviceConfig.RuntimeDirectory == "construct";
 assert lib.hasPrefix "+" migrationCommand && lib.hasSuffix " /var/lib" migrationCommand;
-runCommand "construct-rename-compat" { } ''
+runCommand "construct-rename-compat" { nativeBuildInputs = [ git ]; } ''
   set -eu
   bin=${construct}/bin
   share=${construct}/share/construct
@@ -101,6 +103,37 @@ runCommand "construct-rename-compat" { } ''
   "$bin/construct" example >"$TMPDIR/construct example.jsonc"
   compare_cli 0 check "$TMPDIR/construct example.jsonc" --offline --json
   compare_cli 2 check --json
+
+  # The installed CLI must work in a repository that installed nothing: shared
+  # packages come from the format workspace beside the binary. The route command
+  # refuses, so reaching it proves the renderer loaded and bound its listener.
+  repo="$TMPDIR/adopter"
+  mkdir -p "$TMPDIR/home"
+  export HOME="$TMPDIR/home"
+  cp -R "$format/conformance" "$repo"
+  chmod -R u+w "$repo"
+  rm -rf "$repo/example/measurement"
+  echo '{"name":"adopter","private":true,"type":"module"}' >"$repo/package.json"
+  git init -q "$repo"
+  (cd "$repo" && "$bin/construct" check example/overview.canvas.ts --offline --json) >check.json || {
+    cat check.json
+    exit 1
+  }
+  cat >"$TMPDIR/hawk" <<EOF
+  #!${runtimeShell}
+  echo "\$*" >>$TMPDIR/hawk.calls
+  echo refused >&2
+  exit 1
+  EOF
+  chmod 0755 "$TMPDIR/hawk"
+  echo '{}' >"$TMPDIR/routes.json"
+  devStatus=0
+  (cd "$repo" && CONSTRUCT_G_ROUTE=1 CONSTRUCT_HAWK_ROUTE_BIN="$TMPDIR/hawk" \
+    CONSTRUCT_HAWK_ROUTE_CONFIG="$TMPDIR/routes.json" "$bin/construct" dev) >dev.out 2>dev.err || devStatus=$?
+  cat dev.out dev.err
+  test "$devStatus" -ne 0
+  grep -F ' claim ' "$TMPDIR/hawk.calls"
+  echo "Installed check and dev resolve their own format workspace"
 
   # Invoke the actual ExecStartPre migration script against isolated state
   # parents. Never touch the machine's /var/lib.

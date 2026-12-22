@@ -6,6 +6,14 @@ import type { CommitRequest, LeaseWindow } from '../../cli/canvas/layout';
 import { Worktree } from '../../cli/canvas/worktree';
 import type { CommitGrant } from '../../packages/construct-core/src/registry-contract';
 
+// What an adopter's own source or tsconfig names, it installs itself. Shared
+// packages (react, effect, @construct/*, ...) stay absent on purpose, so the
+// tests prove that Construct supplies those from its format workspace.
+export function installOwn(root: string, name: string) {
+  const link = path.join(root, 'node_modules', name);
+  fs.mkdirSync(path.dirname(link), { recursive: true });
+  fs.symlinkSync(fs.realpathSync(path.resolve(import.meta.dir, '../../packages/node_modules', name)), link);
+}
 export const design = (
   names = ['First', 'Second'],
   variant = true,

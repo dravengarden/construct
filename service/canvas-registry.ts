@@ -22,6 +22,7 @@ import type { ServerEvent } from '../shared/types';
 import { boundedDevFetch, type DevFetcher, verifyDevIndex } from './canvas-index';
 import type { CanvasPreviewCache } from './canvas-previews';
 import { disabledRoutes, type RouteReader, sameRoute } from './canvas-routes';
+import { HawkRouteError } from './hawk-routes';
 
 export class CanvasRegistryError extends Error {
   constructor(
@@ -202,8 +203,15 @@ export class CanvasRegistry {
     };
   }
   private async verifyRoute(route: RouteReceipt) {
+    const read = () => this.routes.read(route.origin);
     try {
-      if (sameRoute(await this.routes.read(route.origin), route)) return;
+      // A loaded machine can miss the lookup's wall-time limit; that alone
+      // proves nothing, so ask exactly once more before refusing.
+      const current = await read().catch((error) => {
+        if (error instanceof HawkRouteError && error.code === 'transport') return read();
+        throw error;
+      });
+      if (sameRoute(current, route)) return;
     } catch {
       // A registry I/O/parse/deadline error is a route verification failure,
       // not a recoverable index fetch error for this incarnation.

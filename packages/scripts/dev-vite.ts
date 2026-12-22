@@ -88,6 +88,7 @@ function scopedText(node: GraphNode, graph: ScopedGraph, seen = new Set<string>(
   return text;
 }
 
+const CLIENT_CONNECT = 'transport.connect(createHMRHandler(handleMessage));';
 const pinned = [
   '@construct/core',
   '@construct/react',
@@ -242,8 +243,15 @@ startDevFrame(${JSON.stringify({ ...config, variantKeys: glob.keys })},()=>impor
       }
       return scopedText(node, graph);
     },
+    transform(code, id) {
+      // The pinned client always dials the socket disabled below, and rejects.
+      if (!splitScope(id).file.endsWith('/vite/dist/client/client.mjs')) return;
+      if (code.split(CLIENT_CONNECT).length !== 2) throw new Error('Unexpected pinned Vite client');
+      return { code: code.replace(CLIENT_CONNECT, ''), map: null };
+    },
     configureServer(vite) {
       server = vite;
+      vite.watcher.add(options.root);
       vite.watcher.on('all', (event, file) => {
         if (file.startsWith(`${options.root}/`) && !file.includes('/node_modules/') && !file.includes('/.git/')) {
           options.changed();
@@ -318,10 +326,13 @@ startDevFrame(${JSON.stringify({ ...config, variantKeys: glob.keys })},()=>impor
 }
 function createDevServer(options: DevViteOptions, hostname: string) {
   return createServer({
-    root: options.root,
+    // Shared packages (`pinned`) come from the installed format workspace. Vite
+    // resolves dedupe and prebundle entries from its root, so rooting it in the
+    // adopter worktree would demand a second installation there.
+    root: options.formatRoot,
     configFile: false,
     appType: 'custom',
-    envFile: false,
+    envDir: false,
     publicDir: false,
     cacheDir: options.cacheDir,
     // Vite's info channel writes to stdout, which the owner CLI reserves for responses.
@@ -334,6 +345,9 @@ function createDevServer(options: DevViteOptions, hostname: string) {
       strictPort: true,
       allowedHosts: [hostname],
       hmr: false,
+      // Otherwise middleware mode listens on every interface at a fixed port,
+      // even without HMR, and a second dev process cannot bind it.
+      ws: false,
       cors: false,
       fs: {
         strict: true,

@@ -23,6 +23,7 @@ import {
   routeRetire,
   sameRoute,
 } from '../../service/canvas-routes';
+import { HawkRouteError } from '../../service/hawk-routes';
 import { monotonicMs, verifyLayoutCapability } from '../../shared/canvasCapabilities';
 import { CanvasInputError } from '../../shared/canvasPaths';
 import {
@@ -142,8 +143,23 @@ export async function startOwnerDev(cwd: string, adapters: OwnerDevAdapters): Pr
       if (renewing || stopping) return;
       renewing = true;
       void renew()
-        .catch(() => {
-          if (startupReady) return stop();
+        .catch((error) => {
+          // A killed or timed-out route command proves nothing about the
+          // claim. Try again while the lease is current; a real refusal or
+          // an expired lease still retires this incarnation.
+          if (startupReady && active() && error instanceof HawkRouteError && error.code === 'transport') {
+            console.error('Route renewal did not answer; retrying within the current lease');
+            return;
+          }
+          if (startupReady)
+            return stop(
+              new CanvasInputError(
+                'LeaseLost',
+                '.',
+                `Dev lease lost, restart construct dev: ${error instanceof Error ? error.message : String(error)}`,
+                true,
+              ),
+            );
           // Startup still owns its lock/route cleanup. Abort further
           // acquisition if a pending lease is retired during fence handoff.
           stopping = true;
@@ -291,7 +307,7 @@ export async function startOwnerDev(cwd: string, adapters: OwnerDevAdapters): Pr
       glob: { canvasPath: canvas.path, patterns, keys },
     };
   }
-  function stop() {
+  function stop(lost?: Error) {
     if (shutdown) return shutdown;
     stopping = true;
     if (heartbeat) clearInterval(heartbeat);
@@ -336,7 +352,8 @@ export async function startOwnerDev(cwd: string, adapters: OwnerDevAdapters): Pr
         }
       fs.rmSync(cacheDir, { recursive: true, force: true });
       tree.close();
-      if (errors.length) throw new AggregateError(errors, 'Dev cleanup incomplete');
+      if (errors.length) throw new AggregateError(lost ? [lost, ...errors] : errors, 'Dev cleanup incomplete');
+      if (lost) throw lost;
     })();
     shutdown.then(resolveDone, rejectDone);
     return shutdown;
@@ -405,7 +422,7 @@ export async function startOwnerDev(cwd: string, adapters: OwnerDevAdapters): Pr
       sessionId: fence.sessionId,
       writeFence: fence.writeFence,
       controlSocket: descriptor.socketPath,
-      stop,
+      stop: () => stop(),
       done,
     };
   } catch (error) {

@@ -5,6 +5,7 @@ import path from 'node:path';
 import { agentRequest, runCli } from '../../cli/main';
 import type { RouteReceipt } from '../../packages/construct-core/src/registry-contract';
 import type { ConditionalRouteClient } from '../../service/canvas-routes';
+import { HawkRouteError } from '../../service/hawk-routes';
 import { monotonicMs } from '../../shared/canvasCapabilities';
 
 const [root, socket, routeUrl, hostOrigin, signals, formatRoot] = process.argv.slice(2);
@@ -23,6 +24,7 @@ async function call<T>(endpoint: string, value: unknown): Promise<T> {
     body: JSON.stringify(value),
   });
   const result = (await response.json()) as { ok: boolean; result: T; error?: string };
+  if (result.error?.includes('Injected route timeout')) throw new HawkRouteError('transport');
   if (!response.ok || !result.ok) throw new Error(result.error ?? 'Fake route refused');
   return result.result;
 }
@@ -82,6 +84,7 @@ try {
   );
   process.exitCode = code;
 } catch (error) {
-  console.error(error instanceof Error ? error.stack : String(error));
+  // Bun may omit the message from a stack; the real CLI prints the message.
+  console.error(error instanceof Error ? `${error.message}\n${error.stack}` : String(error));
   process.exitCode = 1;
 }

@@ -21,6 +21,7 @@ import { createFetchHandler, EventHub } from '../../service/http';
 import { ReviewRegistry } from '../../service/reviews';
 import { startAgentSocket } from '../../service/socket';
 import { ReviewStore } from '../../service/store';
+import { installOwn } from './worktree-fixture';
 
 export const formatRoot = path.resolve(import.meta.dir, '../../packages');
 export const realCanvas = 'example/overview.canvas.ts';
@@ -76,7 +77,7 @@ export function realTree(parent: string, name: string) {
     // These tests own their Canvas registrations and expected source count.
     filter: (source) => source !== liveMeasurement,
   });
-  fs.symlinkSync(path.join(formatRoot, 'node_modules'), path.join(root, 'node_modules'));
+  installOwn(root, '@fontsource/roboto');
   fs.writeFileSync(
     path.join(root, 'package.json'),
     JSON.stringify({ name: 'construct-local-fixture', private: true, type: 'module' }),

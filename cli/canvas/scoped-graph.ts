@@ -85,6 +85,7 @@ export class ScopedGraphCompiler {
   private dependencyRoots: string[] = [];
   private dependencyCache = new Map<string, boolean>();
   private libDirectory: string;
+  private formatModules: string[];
   constructor(
     readonly tree: Worktree,
     typeCache = new Map<string, AuthoringDiagnostic[]>(),
@@ -105,6 +106,7 @@ export class ScopedGraphCompiler {
       path.resolve(import.meta.dir, '../../packages/node_modules'),
       path.resolve(path.dirname(process.execPath), '../share/construct/packages/node_modules'),
     ];
+    this.formatModules = installed.slice(1).filter((p) => canonicalDirectory(p));
     for (const modules of installed) {
       for (const dir of [
         modules,
@@ -645,7 +647,20 @@ export class ScopedGraphCompiler {
           if (target.kind === 'code' || target.kind === 'json')
             return { resolvedFileName: path.join(this.tree.root, target.path), extension: ext(target.path) };
         }
-        return ts.resolveModuleName(name, containing, this.options, host).resolvedModule;
+        const resolved = ts.resolveModuleName(name, containing, this.options, host).resolvedModule;
+        if (resolved || !sharedPackage.test(name)) return resolved;
+        // The renderer serves shared packages from the installed format
+        // workspace, so a worktree need not install its own copy.
+        for (const modules of this.formatModules) {
+          const shared = ts.resolveModuleName(
+            name,
+            path.join(modules, '../scripts/dev-vite.ts'),
+            this.options,
+            host,
+          ).resolvedModule;
+          if (shared) return shared;
+        }
+        return undefined;
       });
     const roots = [graph.storyPath, graph.previewPath, canvas.path, ...(member.variant ? [member.variant] : [])].map(
       (p) => path.join(this.tree.root, p),

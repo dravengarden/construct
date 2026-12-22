@@ -20,7 +20,7 @@ build-host:
     npx vite build --config host/vite.config.ts
 
 build-cli:
-    bun build --compile --no-compile-autoload-bunfig --no-compile-autoload-dotenv --no-compile-autoload-tsconfig --no-compile-autoload-package-json --target=bun-linux-x64 cli/main.ts --outfile dist/construct
+    bun build --compile --no-compile-autoload-bunfig --no-compile-autoload-dotenv --no-compile-autoload-tsconfig --compile-autoload-package-json --target=bun-linux-x64 cli/main.ts --outfile dist/construct
 
 build: build-host build-cli
 

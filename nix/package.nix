@@ -119,7 +119,7 @@ stdenvNoCC.mkDerivation {
       done
     )
     bun node_modules/vite/bin/vite.js build --config host/vite.config.ts
-    bun build --compile --no-compile-autoload-bunfig --no-compile-autoload-dotenv --no-compile-autoload-tsconfig --no-compile-autoload-package-json --target=bun-linux-x64 cli/main.ts --outfile dist/construct
+    bun build --compile --no-compile-autoload-bunfig --no-compile-autoload-dotenv --no-compile-autoload-tsconfig --compile-autoload-package-json --target=bun-linux-x64 cli/main.ts --outfile dist/construct
 
     (
       cd packages
@@ -167,7 +167,10 @@ stdenvNoCC.mkDerivation {
     done
   '';
   # The CLI runs inside arbitrary repositories: never autoload their
-  # bunfig.toml / .env / tsconfig / package.json (flags above).
+  # bunfig.toml / .env / tsconfig (flags above). package.json stays readable
+  # because `dev` and `promote` import the installed format workspace, whose
+  # packages resolve only through their own `exports`; every such import
+  # starts from an absolute path in this output, never from the caller.
   # `bun build --compile` appends the bundle to the executable; stripping or
   # patching would corrupt it.
   dontStrip = true;

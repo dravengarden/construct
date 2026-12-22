@@ -11,6 +11,7 @@ import { chromiumArgs, chromiumPath } from '../../packages/scripts/chromium';
 import type { IssuedJob } from '../../service/canvas-verifier';
 import { hashBytes } from '../../shared/canvasPaths';
 import { devHarness, ownerCli, realCanvas, realSidecar } from './dev-harness';
+import { installOwn } from './worktree-fixture';
 
 const browser = await chromium.launch({ executablePath: chromiumPath(), args: chromiumArgs, headless: true });
 let lastTrace: string[] = [];
@@ -59,6 +60,7 @@ try {
     read = (relative: string) => fs.readFileSync(absolute(relative), 'utf8');
   const prod = 'example/task.view.tsx';
   const original = read(prod);
+  installOwn(tree.root, 'vite');
   put(
     'tsconfig.json',
     JSON.stringify({
@@ -269,6 +271,7 @@ try {
     fs.mkdirSync(path.dirname(mappedPath(relative)), { recursive: true });
     fs.writeFileSync(mappedPath(relative), bytes);
   };
+  installOwn(mapped.root, 'vite');
   mput('tsconfig.json', read('tsconfig.json'));
   mput(
     realCanvas,

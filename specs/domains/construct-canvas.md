@@ -39,7 +39,7 @@ member source/graph identity and do not expire their previews or live documents.
 
 `construct dev` starts one pinned Vite server with the serve-only Construct renderer plugin in the selected worktree as its
 owning user. Listen on loopback, use actual P1 CSF/React adapter and local graph, no automatic dependency installation/build
-or second runtime. Host and hardened service never spawn it, evaluate adopter modules, relax home write protection, memory/task
+or second runtime. Renderer and type checks take shared packages from the installed format workspace; a worktree needs no copy. Host and hardened service never spawn it, evaluate adopter modules, relax home write protection, memory/task
 bounds, or become a proxy for commands. Service owns its registry, bounded indexes/previews and Host assets.
 
 Use closed `dev-register`, `dev-renew`, `dev-unregister` and `dev-authorize-layout-commit` on the agent socket. Bind owner to
@@ -49,7 +49,8 @@ read-only route registry maps that origin to this owner-run endpoint and the fix
 incarnation; an unverified/unreachable/mismatched route is not live. No registration by arbitrary origin string or suffix.
 At most one active incarnation per owner/worktree and one per route origin; re-register same identity idempotently, reject
 conflicting active claims. Return opaque session lease and durable monotone writeFence (req-5bc007); renew every 5 seconds
-with 20-second server-monotonic expiry. Only current owner/lease renews, authorizes layout commit or unregisters. Stale session/
+with 20-second server-monotonic expiry. An unanswered route command is retried within the current lease; a refusal or expiry ends
+dev with a stated reason and nonzero status. Only current owner/lease renews, authorizes layout commit or unregisters. Stale session/
 revision cannot revive a source; restart saved sessions offline. Route/lease loss revokes live admission and new write admission,
 retains last-good read-only data; an already-admitted commit settles under the worktree lock (req-cp2003).
 New incarnation installs its fence under the worktree lock before write-ready (req-cp2003).

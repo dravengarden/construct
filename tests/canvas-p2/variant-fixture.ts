@@ -1,7 +1,9 @@
 import fs from 'node:fs';
 import path from 'node:path';
+import { installOwn } from './worktree-fixture';
 
 export function installVariants(root: string) {
+  installOwn(root, 'vite');
   const put = (relative: string, text: string) => {
     const file = path.join(root, relative);
     fs.mkdirSync(path.dirname(file), { recursive: true });

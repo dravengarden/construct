@@ -331,8 +331,16 @@ describe('T2 registry, attested lease and durable fences', () => {
       await f.registry.request(uid, { op: 'dev-renew', ...leaseReq(first), installedFence: first.writeFence });
       const id = f.registry.list()[0]!.id;
       expect(f.registry.detail(id)?.writeReady).toBe(true);
-      const fetches = f.fetches;
       const read = f.route.read.bind(f.route);
+      // One missed lookup deadline is asked again; it does not end the lease.
+      let timeouts = 1;
+      f.route.read = async (origin) => {
+        if (timeouts-- > 0) throw new HawkRouteError('transport');
+        return read(origin);
+      };
+      await f.registry.layoutCapability(id);
+      expect(f.registry.detail(id)).toMatchObject({ status: 'live', writeReady: true });
+      const fetches = f.fetches;
       f.route.read = async () => {
         throw new HawkRouteError('invalid_response');
       };

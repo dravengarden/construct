@@ -203,15 +203,38 @@ describe('T3a owner-run Vite and direct single writer', () => {
   }, 45000);
 });
 
+// Local addresses (kernel hex form) of every TCP socket a process listens on.
+function listenAddresses(pid: number) {
+  const held = new Set<string>();
+  for (const fd of fs.readdirSync(`/proc/${pid}/fd`))
+    try {
+      const inode = fs.readlinkSync(`/proc/${pid}/fd/${fd}`).match(/^socket:\[(\d+)\]$/)?.[1];
+      if (inode) held.add(inode);
+    } catch {}
+  return ['tcp', 'tcp6'].flatMap((table) =>
+    fs
+      .readFileSync(`/proc/${pid}/net/${table}`, 'utf8')
+      .split('\n')
+      .slice(1)
+      .map((line) => line.trim().split(/\s+/))
+      .filter((fields) => fields[3] === '0A' && held.has(fields[9] ?? ''))
+      .map((fields) => fields[1]!.split(':')[0]!),
+  );
+}
 describe('T3a conditional route lifecycle and cross-incarnation handoff', () => {
-  test('owner heartbeat renews the same route; renewal refusal retires the lease and releases its receipt', async () => {
+  test('owner heartbeat renews the same route and survives one timeout; renewal refusal reports, retires the lease and releases its receipt', async () => {
     const f = await devHarness();
     try {
       const renew = f.route.renew.bind(f.route);
       let renewals = 0;
       let refuse = false;
+      let timeouts = 0;
       f.route.renew = async (receipt) => {
         renewals++;
+        if (timeouts > 0) {
+          timeouts--;
+          throw new Error('Injected route timeout');
+        }
         if (refuse) throw new Error('Injected route renewal refusal');
         return renew(receipt);
       };
@@ -222,17 +245,25 @@ describe('T3a conditional route lifecycle and cross-incarnation handoff', () => 
       await untilValue(() => (renewals > initial ? true : undefined), 10_000);
       expect(await f.route.read(ready.origin)).toEqual(receipt);
       expect(f.registry.list().find((c) => c.sessionId === ready.sessionId)?.writeReady).toBe(true);
+      const attempts = renewals;
+      timeouts = 1;
+      await untilValue(() => (renewals > attempts + 1 ? true : undefined), 15_000);
+      expect(timeouts).toBe(0);
+      expect(worker.child.exitCode).toBeNull();
+      expect(f.registry.list().find((c) => c.sessionId === ready.sessionId)?.writeReady).toBe(true);
       const renewed = renewals;
       refuse = true;
       await untilValue(() => (worker.child.exitCode === null ? undefined : worker.child.exitCode), 15_000);
       expect(renewals).toBeGreaterThan(renewed);
+      expect(worker.child.exitCode).toBe(1);
+      expect(await worker.stderr).toContain('Dev lease lost');
       expect(await f.route.read(ready.origin)).toBeUndefined();
       const saved = f.registry.list().find((c) => c.path === realCanvas);
       expect(saved).toMatchObject({ status: 'offline', sessionId: null, writeReady: false });
     } finally {
       await f.dispose();
     }
-  }, 30_000);
+  }, 45_000);
   test('conditional refusal leaves no registration; two worktrees independent, retired cleanup cannot delete a replacement receipt', async () => {
     const denied = await devHarness();
     try {
@@ -250,6 +281,12 @@ describe('T3a conditional route lifecycle and cross-incarnation handoff', () => 
       const first = await a.ready(),
         second = await b.ready();
       expect(first.origin).not.toBe(second.origin);
+      for (const worker of [a, b]) {
+        const pid = Number(fs.readFileSync(path.join(worker.signals, 'pid'), 'utf8'));
+        const addresses = listenAddresses(pid);
+        expect(addresses.length).toBeGreaterThan(0);
+        expect(addresses.filter((address) => address !== '0100007F')).toEqual([]);
+      }
       expect(f.registry.list()).toHaveLength(2);
       expect(new Set(f.registry.list().map((c) => c.id)).size).toBe(2);
       const old = (await f.route.read(first.origin))!;
