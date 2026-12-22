@@ -92,6 +92,7 @@ function installCaptureFreezeController(epoch, isCapture) {
   const realDateNow = Date.now.bind(Date);
   const realPerfNow = performance.now.bind(performance);
   let frozen = false;
+  let frozenAt = 0;
   let frozenDate = epoch;
   let frozenPerf = 0;
   let steps = 0;
@@ -100,6 +101,7 @@ function installCaptureFreezeController(epoch, isCapture) {
   const activeIntervals = new Map();
   const activeRafs = new Map();
   const suspendedTimers = new Map();
+  const suspendedIntervals = new Map();
   const suspendedRafs = new Map();
 
   if (isCapture) {
@@ -127,21 +129,23 @@ function installCaptureFreezeController(epoch, isCapture) {
       realCaf(id);
     };
     globalThis.setTimeout = (fn, delay, ...rest) => {
+      const ms = Math.max(0, Number(delay) || 0);
       if (frozen) {
         const synId = nextSyntheticId++;
-        suspendedTimers.set(synId, { fn, rest, delay: Number(delay) || 0 });
+        suspendedTimers.set(synId, { fn, rest, remaining: ms });
         return synId;
       }
+      const fireAt = realPerfNow() + ms;
       const id = realSetTimeout(() => {
         activeTimers.delete(id);
         if (frozen) {
-          suspendedTimers.set(id, { fn, rest, delay: 0 });
+          suspendedTimers.set(id, { fn, rest, remaining: 0 });
           return;
         }
         steps++;
         if (typeof fn === 'function') fn(...rest);
-      }, delay);
-      activeTimers.set(id, { fn, rest, delay: Number(delay) || 0 });
+      }, ms);
+      activeTimers.set(id, { fn, rest, fireAt });
       return id;
     };
     globalThis.clearTimeout = (id) => {
@@ -150,17 +154,23 @@ function installCaptureFreezeController(epoch, isCapture) {
       realClearTimeout(id);
     };
     globalThis.setInterval = (fn, delay, ...rest) => {
-      if (frozen) return nextSyntheticId++;
+      const ms = Math.max(0, Number(delay) || 0);
+      if (frozen) {
+        const synId = nextSyntheticId++;
+        suspendedIntervals.set(synId, { fn, delay: ms, rest });
+        return synId;
+      }
       const id = realSetInterval(() => {
         if (frozen) return;
         steps++;
         if (typeof fn === 'function') fn(...rest);
-      }, delay);
-      activeIntervals.set(id, { fn, delay, rest });
+      }, ms);
+      activeIntervals.set(id, { fn, delay: ms, rest });
       return id;
     };
     globalThis.clearInterval = (id) => {
       activeIntervals.delete(id);
+      suspendedIntervals.delete(id);
       realClearInterval(id);
     };
   }
@@ -169,6 +179,7 @@ function installCaptureFreezeController(epoch, isCapture) {
     freeze() {
       if (frozen) return;
       frozen = true;
+      frozenAt = realPerfNow();
       frozenDate = epoch;
       frozenPerf = 0;
       for (const [id, cb] of activeRafs) {
@@ -178,10 +189,13 @@ function installCaptureFreezeController(epoch, isCapture) {
       activeRafs.clear();
       for (const [id, entry] of activeTimers) {
         realClearTimeout(id);
-        suspendedTimers.set(id, entry);
+        suspendedTimers.set(id, { fn: entry.fn, rest: entry.rest, remaining: Math.max(0, entry.fireAt - frozenAt) });
       }
       activeTimers.clear();
-      for (const id of activeIntervals.keys()) realClearInterval(id);
+      for (const [id, entry] of activeIntervals) {
+        realClearInterval(id);
+        suspendedIntervals.set(id, entry);
+      }
       activeIntervals.clear();
     },
     unfreeze() {
@@ -193,14 +207,22 @@ function installCaptureFreezeController(epoch, isCapture) {
       globalThis.clearTimeout = realClearTimeout;
       globalThis.setInterval = realSetInterval;
       globalThis.clearInterval = realClearInterval;
-      // Resume suspended callbacks so Avalonia's BrowserDispatcherImpl and
-      // .NET's TimerQueue never lose a previously signaled wakeup handle.
+      // Resume suspended callbacks preserving remaining delays so Avalonia's
+      // BrowserDispatcherImpl (0 ms) wakes up immediately while long future timers
+      // do not fire prematurely during document disposal.
       const timers = [...suspendedTimers.values()];
       suspendedTimers.clear();
       for (const entry of timers) {
         realSetTimeout(() => {
           if (typeof entry.fn === 'function') entry.fn(...entry.rest);
-        }, 0);
+        }, entry.remaining);
+      }
+      const intervals = [...suspendedIntervals.values()];
+      suspendedIntervals.clear();
+      for (const entry of intervals) {
+        realSetInterval(() => {
+          if (typeof entry.fn === 'function') entry.fn(...entry.rest);
+        }, entry.delay);
       }
       const rafs = [...suspendedRafs.values()];
       suspendedRafs.clear();

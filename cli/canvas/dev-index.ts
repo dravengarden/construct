@@ -36,7 +36,9 @@ export class DevIndexStore {
     return this.last;
   }
   scan(): DevIndex {
-    const canvases: CanvasSource[] = this.tree.discover().map((relative) => {
+    const discovered = this.tree.discover();
+    this.avalonia?.syncDiscoveredCanvases(discovered.filter(isAvaloniaCanvasPath));
+    const canvases: CanvasSource[] = discovered.map((relative) => {
       if (isAvaloniaCanvasPath(relative)) {
         const built = this.avalonia?.getCanvas(relative);
         if (built) return built;

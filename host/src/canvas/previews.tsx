@@ -15,22 +15,40 @@ export type PreviewInput = {
   story: FrameTargetReference;
   variant: string | null;
 };
-export type PreviewEntry = { key: string; result?: PreviewResult; loading?: boolean };
+export type PreviewEntry = { key?: string; result?: PreviewResult; loadingKey?: string; loading?: boolean };
 export type PreviewState = 'unscheduled' | 'loading' | 'current' | 'stale' | 'unavailable';
 export const CLIENT_PREVIEW_CACHE_MAX = 128;
-export const CLIENT_PREVIEW_CONCURRENCY = 2;
 export function previewInputKey(value: PreviewInput) {
   return canonicalJson(value);
 }
 export function previewState(entry: PreviewEntry | undefined, input: PreviewInput, offline: boolean): PreviewState {
+  const inputKey = previewInputKey(input);
   const result = entry?.result;
-  const current = input.eligible && entry?.key === previewInputKey(input) && result?.status === 'current';
+  const current = input.eligible && entry?.key === inputKey && result?.status === 'current';
   const image = result && result.status !== 'unavailable' ? result.image : null;
   if (current && image) return 'current';
   if (image) return 'stale';
-  if (entry?.loading && input.eligible && !offline) return 'loading';
+  if (entry?.loading && (entry.loadingKey === undefined || entry.loadingKey === inputKey) && input.eligible && !offline)
+    return 'loading';
   if (!result && input.eligible && !offline) return 'unscheduled';
   return 'unavailable';
+}
+export const CLIENT_PREVIEW_CONCURRENCY = 2;
+export function prunePreviewEntries(
+  entries: Record<string, PreviewEntry>,
+  preferredOrder: readonly string[],
+  maxImages = CLIENT_PREVIEW_CACHE_MAX,
+): Record<string, PreviewEntry> {
+  const withImage = Object.entries(entries).filter(([, entry]) => hasImage(entry));
+  if (withImage.length <= maxImages) return entries;
+  const rank = new Map(preferredOrder.map((id, i) => [id, i]));
+  withImage.sort((a, b) => (rank.get(a[0]) ?? Number.MAX_SAFE_INTEGER) - (rank.get(b[0]) ?? Number.MAX_SAFE_INTEGER));
+  const keepImages = new Set(withImage.slice(0, maxImages).map(([id]) => id));
+  const next: Record<string, PreviewEntry> = {};
+  for (const [id, entry] of Object.entries(entries)) {
+    if (!hasImage(entry) || keepImages.has(id)) next[id] = entry;
+  }
+  return next;
 }
 export async function runProgressivePreviewQueue<T>(
   items: readonly T[],
@@ -73,7 +91,12 @@ export function useCanvasPreviews(id: string, inputs: PreviewInput[], paused: bo
       if (!result || result.status === 'unavailable') {
         setEntries((prior) => ({
           ...prior,
-          [member]: { key, ...(prior[member]?.result ? { result: prior[member]!.result } : {}), loading: true },
+          [member]: {
+            ...(prior[member]?.key !== undefined ? { key: prior[member]!.key } : {}),
+            ...(prior[member]?.result ? { result: prior[member]!.result } : {}),
+            loadingKey: key,
+            loading: true,
+          },
         }));
         try {
           result = await api.preview(id, input.request, abort.signal);
@@ -111,7 +134,14 @@ export function useCanvasPreviews(id: string, inputs: PreviewInput[], paused: bo
         cache.current.set(key, result);
       }
       const accepted = result;
-      setEntries((prior) => ({ ...prior, [member]: { key, result: accepted, loading: false } }));
+      const preferredOrder = plan.map((p) => p.request.memberId);
+      setEntries((prior) =>
+        prunePreviewEntries(
+          { ...prior, [member]: { key, result: accepted, loading: false } },
+          preferredOrder,
+          CLIENT_PREVIEW_CACHE_MAX,
+        ),
+      );
     });
     return () => abort.abort();
   }, [id, plan, paused]);

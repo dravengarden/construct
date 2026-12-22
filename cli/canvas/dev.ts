@@ -239,9 +239,16 @@ export async function startOwnerDev(cwd: string, adapters: OwnerDevAdapters): Pr
   void done.catch(() => undefined);
 
   const onAbort = () => {
-    void stop().catch(() => undefined);
+    // Only invoke one-shot stop() after startupReady so startup can roll back
+    // any in-flight listener/route/lease acquisition without racing stop().
+    if (startupReady) void stop().catch(() => undefined);
+    else avalonia?.cancelInFlight();
   };
   adapters.signal?.addEventListener('abort', onAbort, { once: true });
+  const checkNotAborted = (stage: string) => {
+    if (stopping || adapters.signal?.aborted)
+      throw new CanvasInputError('Cancelled', '.', `Dev startup cancelled during ${stage}`, true);
+  };
 
   const active = () => (!stopping && lease && performance.now() < lease.expiresAt ? lease : undefined);
   const acceptLease = (value: unknown, started: number) => {
@@ -560,8 +567,7 @@ export async function startOwnerDev(cwd: string, adapters: OwnerDevAdapters): Pr
         adapters.signal,
       );
       await avalonia.initialBuild(avaloniaPaths);
-      if (stopping || adapters.signal?.aborted)
-        throw new CanvasInputError('Cancelled', '.', 'Dev startup cancelled during initial Avalonia build', true);
+      checkNotAborted('initial Avalonia build');
     }
     indexes = new DevIndexStore(tree, incarnation, avalonia);
     writer = new LayoutWriter(
@@ -584,6 +590,7 @@ export async function startOwnerDev(cwd: string, adapters: OwnerDevAdapters): Pr
     // Initial static index is bounded before a listener or route is acquired.
     const initialIndex = await lock.indexSnapshot(() => indexes.scan(), true);
     if (!initialIndex.acquired) throw new Error('Complete initial publication unavailable');
+    checkNotAborted('initial index scan');
     if (webPaths.length === 0 && avaloniaPaths.length > 0 && avalonia) {
       // Pure C# Avalonia worktree: skip starting Vite completely.
       server = await startPureAvaloniaServer({
@@ -620,6 +627,7 @@ export async function startOwnerDev(cwd: string, adapters: OwnerDevAdapters): Pr
           : {}),
       });
     }
+    checkNotAborted('listener startup');
     const endpoint = server.endpoint;
     const claim: RouteClaim = {
       ownerUid: tree.ownerUid,
@@ -629,16 +637,19 @@ export async function startOwnerDev(cwd: string, adapters: OwnerDevAdapters): Pr
       operationId: routeOperationId(incarnation),
     };
     route = await adapters.routes.create(claim);
+    checkNotAborted('route creation');
     if (
       !sameRoute(await adapters.routes.read(route.origin), route) ||
       !sameRoute(route, { ...claim, routeId: route.routeId })
     )
       throw new CanvasInputError('Route', '.', 'Conditional route read-back mismatch', true);
+    checkNotAborted('route read-back');
     const started = performance.now();
     const initial = acceptLease(
       await adapters.agent({ op: 'dev-register', worktree: tree.root, incarnation, route }),
       started,
     );
+    checkNotAborted('dev registration');
     startHeartbeat();
     const fence = currentFence(initial.value);
     await lock.installFence(fence, async () => {
@@ -649,12 +660,15 @@ export async function startOwnerDev(cwd: string, adapters: OwnerDevAdapters): Pr
         return false;
       }
     });
+    checkNotAborted('fence installation');
     const ready = await renew(fence.writeFence);
     if (!ready.value.writeReady) throw new Error('Registry did not accept installed fence');
+    checkNotAborted('write-ready confirmation');
     descriptor = { ...fence, socketPath: controlSocketPath(lock, incarnation) };
     control = await startOwnerControl(descriptor, tree.ownerUid, write);
+    checkNotAborted('control socket startup');
     await publishControl(lock, descriptor);
-    if (stopping) throw new Error('Lease retired during startup');
+    checkNotAborted('control publication');
     startupReady = true;
     return {
       incarnation,

@@ -153,15 +153,13 @@ public static class ConstructBrowserApp
             registry = _activeRegistry ?? throw new InvalidOperationException("No Construct scene registry registered");
             _generationCts?.Cancel();
             _generationCts?.Dispose();
+            // Keep _generationCts un-timed so staying in Focus past deadlineMs does not cancel
+            // the live Scene's ConstructSceneContext.CancellationToken or later AwaitIdleAsync calls.
             cts = new CancellationTokenSource();
-            if (deadlineMs > 0)
-            {
-                cts.CancelAfter(deadlineMs);
-            }
             _generationCts = cts;
         }
 
-        var task = MountCoreAsync(boot, registry, cts.Token);
+        var task = MountCoreAsync(boot, registry, cts.Token, deadlineMs);
         lock (Gate)
         {
             _inFlightMount = task;
@@ -225,8 +223,15 @@ public static class ConstructBrowserApp
     private static async Task MountCoreAsync(
         ConstructBootOptions boot,
         IConstructSceneRegistry registry,
-        CancellationToken ct)
+        CancellationToken generationCt,
+        int deadlineMs)
     {
+        using var mountTimeoutCts = CancellationTokenSource.CreateLinkedTokenSource(generationCt);
+        if (deadlineMs > 0)
+        {
+            mountTimeoutCts.CancelAfter(deadlineMs);
+        }
+        var ct = mountTimeoutCts.Token;
         ct.ThrowIfCancellationRequested();
 
         var lifetime = Application.Current?.ApplicationLifetime as ISingleViewApplicationLifetime
@@ -244,7 +249,7 @@ public static class ConstructBrowserApp
             boot.Width,
             boot.Height,
             string.Equals(boot.Mode, "capture", StringComparison.Ordinal),
-            ct);
+            generationCt);
 
         ConstructSceneView? created = null;
         await Dispatcher.UIThread.InvokeAsync(() =>

@@ -18,7 +18,13 @@ import {
 } from '../../cli/canvas/avalonia';
 import { WorktreeMutationLock } from '../../cli/canvas/lock';
 import { Worktree } from '../../cli/canvas/worktree';
-import { CLIENT_PREVIEW_CONCURRENCY, previewState, runProgressivePreviewQueue } from '../../host/src/canvas/previews';
+import {
+  CLIENT_PREVIEW_CONCURRENCY,
+  type PreviewEntry,
+  previewState,
+  prunePreviewEntries,
+  runProgressivePreviewQueue,
+} from '../../host/src/canvas/previews';
 import {
   defaultDeviceChoice,
   memberBoot,
@@ -288,7 +294,20 @@ describe('Avalonia core contracts, schemas, and rollback compatibility', () => {
       },
     };
     expect(previewState(undefined, input, false)).toBe('unscheduled');
-    expect(previewState({ key: canonicalJson(input), loading: true }, input, false)).toBe('loading');
+    expect(previewState({ loadingKey: canonicalJson(input), loading: true }, input, false)).toBe('loading');
+    // Stale image from a prior key must stay marked 'stale' (never 'current') while loading a new key!
+    const priorResult = {
+      status: 'current' as const,
+      image: { mime: 'image/png' as const, base64: makeTinyPng().toString('base64') },
+      receipt: {} as never,
+    };
+    expect(
+      previewState(
+        { key: 'old-key', result: priorResult, loadingKey: canonicalJson(input), loading: true },
+        input,
+        false,
+      ),
+    ).toBe('stale');
     expect(
       previewState(
         { key: canonicalJson(input), result: { status: 'unavailable', message: 'nope' }, loading: false },
@@ -297,6 +316,20 @@ describe('Avalonia core contracts, schemas, and rollback compatibility', () => {
       ),
     ).toBe('unavailable');
     expect(previewState(undefined, { ...input, eligible: false }, true)).toBe('unavailable');
+
+    // Prune keeps image-bearing entries bounded to maxImages prioritizing preferredOrder.
+    const bigEntries: Record<string, PreviewEntry> = {};
+    const order: string[] = [];
+    for (let i = 0; i < 140; i++) {
+      const id = `m-${i}`;
+      order.push(id);
+      bigEntries[id] = { key: id, result: priorResult, loading: false };
+    }
+    const pruned = prunePreviewEntries(bigEntries, order, 128);
+    expect(Object.keys(pruned).length).toBe(128);
+    expect(pruned['m-0']).toBeDefined();
+    expect(pruned['m-127']).toBeDefined();
+    expect(pruned['m-128']).toBeUndefined();
 
     // Verify progressive queue visits all 72 (>64) visible members with bounded concurrency.
     const items = Array.from({ length: 72 }, (_, i) => i);
@@ -696,6 +729,20 @@ describe('Owner-side Avalonia worktree, blob store, diagnostics, and HTTP securi
         ]),
         runtimeAssetTable: [],
       },
+      drainingGen: {
+        generation: 10,
+        projectId,
+        assetsJsonBytes: Buffer.from('{}'),
+        assetsJsonSha256: hashBytes('{}'),
+        generationFiles: new Map(),
+        blobFiles: new Map([
+          [
+            wasmIngest.sha256Hex,
+            { filenames: new Set(['legacy-name.wasm']), contentType: 'application/wasm', size: wasmIngest.size },
+          ],
+        ]),
+        runtimeAssetTable: [],
+      },
       nextGen: 3,
       dirty: false,
       building: false,
@@ -732,6 +779,11 @@ describe('Owner-side Avalonia worktree, blob store, diagnostics, and HTTP securi
       expect(blobRes.headers.get('cache-control')).toBe('public, max-age=31536000, immutable');
       expect(blobRes.headers.get('content-type')).toBe('application/wasm');
       expect(blobRes.headers.get('vary')).toBe('Accept-Encoding, Sec-Fetch-Dest');
+
+      // Draining generation with same SHA-256 under an older filename still serves 200 instead of 404.
+      const drainBlobRes = await fetch(`${base}/b/${wasmIngest.sha256Hex}/legacy-name.wasm`);
+      expect(drainBlobRes.status).toBe(200);
+      expect(drainBlobRes.headers.get('cache-control')).toBe('public, max-age=31536000, immutable');
 
       // Forbidden Sec-Fetch-Dest (document/iframe/embed) rejected with 403.
       for (const dest of ['document', 'iframe', 'frame', 'object', 'embed', 'navigate']) {

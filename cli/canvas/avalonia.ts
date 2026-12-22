@@ -303,9 +303,9 @@ export class ProcessTracker {
         if (stderr.length < maxOutput) stderr += chunk.toString('utf8');
       });
       let timer: ReturnType<typeof setTimeout> | undefined;
-      let aborted = false;
-      const killChild = () => {
-        aborted = true;
+      let abortReason: 'signal' | 'timeout' | undefined;
+      const killChild = (reason: 'signal' | 'timeout') => {
+        if (!abortReason) abortReason = reason;
         try {
           child.kill('SIGTERM');
         } catch {
@@ -319,22 +319,26 @@ export class ProcessTracker {
           }
         }, 2000).unref();
       };
+      const onSignalAbort = () => killChild('signal');
       if (options.timeoutMs) {
-        timer = setTimeout(killChild, options.timeoutMs);
+        timer = setTimeout(() => killChild('timeout'), options.timeoutMs);
         timer.unref();
       }
-      options.signal?.addEventListener('abort', killChild, { once: true });
+      options.signal?.addEventListener('abort', onSignalAbort, { once: true });
       child.on('error', (error) => {
         this.children.delete(child);
         if (timer) clearTimeout(timer);
-        options.signal?.removeEventListener('abort', killChild);
+        options.signal?.removeEventListener('abort', onSignalAbort);
         reject(error);
       });
       child.on('close', (code) => {
         this.children.delete(child);
         if (timer) clearTimeout(timer);
-        options.signal?.removeEventListener('abort', killChild);
-        if (aborted) reject(new CanvasInputError('Cancelled', options.cwd, 'Avalonia command interrupted', true));
+        options.signal?.removeEventListener('abort', onSignalAbort);
+        if (abortReason === 'timeout')
+          reject(new CanvasInputError('BuildTimeout', options.cwd, 'Avalonia command timed out', true));
+        else if (abortReason === 'signal')
+          reject(new CanvasInputError('Cancelled', options.cwd, 'Avalonia command interrupted', true));
         else resolve({ exitCode: code ?? 1, stdout, stderr });
       });
     });
@@ -808,12 +812,28 @@ function collectRuntimeAssets(
 
   const validateSourceFile = (absPath: string, relRoute: string) => {
     const resolved = path.resolve(absPath);
-    if (!isWithinDirectory(treeRoot, resolved) && !isTrustedExternalPath(resolved, trustedRoots))
-      throw new CanvasInputError('UnsafePath', relRoute, `Asset escapes allowed roots: ${resolved}`);
-    const stat = fs.lstatSync(resolved);
-    if (stat.isSymbolicLink() || !stat.isFile())
-      throw new CanvasInputError('UnsafePath', relRoute, `Asset must be a regular non-symlink file: ${relRoute}`);
-    return resolved;
+    if (isWithinDirectory(treeRoot, resolved)) {
+      // Component-wise symlink refusal on every parent segment inside the worktree.
+      assertNoSymlinkRelative(treeRoot, resolved, relRoute);
+      const stat = fs.lstatSync(resolved);
+      if (stat.isSymbolicLink() || !stat.isFile())
+        throw new CanvasInputError('UnsafePath', relRoute, `Asset must be a regular non-symlink file: ${relRoute}`);
+      return resolved;
+    }
+    if (isTrustedExternalPath(resolved, trustedRoots)) {
+      const real = fs.realpathSync(resolved);
+      if (!isTrustedExternalPath(real, trustedRoots))
+        throw new CanvasInputError(
+          'UnsafePath',
+          relRoute,
+          `Trusted external asset symlink escapes allowed roots: ${relRoute}`,
+        );
+      const stat = fs.statSync(real);
+      if (!stat.isFile())
+        throw new CanvasInputError('UnsafePath', relRoute, `Asset must be a regular file: ${relRoute}`);
+      return real;
+    }
+    throw new CanvasInputError('UnsafePath', relRoute, `Asset escapes allowed roots: ${resolved}`);
   };
 
   const registerFile = (routePath: string, absPath: string) => {
@@ -848,6 +868,7 @@ function collectRuntimeAssets(
   const swaEndpointsPath = path.join(evaluated.intermediateDir, 'staticwebassets.build.endpoints.json');
   const assetByRel = new Map<string, string>();
   if (fs.existsSync(swaJsonPath)) {
+    validateSourceFile(swaJsonPath, 'staticwebassets.build.json');
     const swa = JSON.parse(fs.readFileSync(swaJsonPath, 'utf8')) as StaticWebAssetsBuildJson;
     for (const asset of swa.Assets ?? []) {
       if (!asset.Identity || !asset.RelativePath || !fs.existsSync(asset.Identity)) continue;
@@ -863,6 +884,7 @@ function collectRuntimeAssets(
       }
     }
     if (fs.existsSync(swaEndpointsPath)) {
+      validateSourceFile(swaEndpointsPath, 'staticwebassets.build.endpoints.json');
       const epDoc = JSON.parse(fs.readFileSync(swaEndpointsPath, 'utf8')) as StaticWebAssetsBuildJson;
       for (const ep of epDoc.Endpoints ?? []) {
         if (!ep.Route || !ep.AssetFile) continue;
@@ -899,6 +921,7 @@ function collectRuntimeAssets(
   // 2. Also walk $(OutputPath)wwwroot/ for any emitted runtime files and precompressed siblings.
   const wwwrootDir = path.join(evaluated.outputDir, 'wwwroot');
   if (fs.existsSync(wwwrootDir)) {
+    assertNoSymlinkRelative(treeRoot, wwwrootDir, 'wwwroot');
     const walkWww = (dir: string, prefix: string) => {
       for (const entry of fs.readdirSync(dir, { withFileTypes: true }).sort((a, b) => a.name.localeCompare(b.name))) {
         const abs = path.join(dir, entry.name);
@@ -1236,8 +1259,18 @@ export async function runAvaloniaProjectBuild(options: {
       canvases.push(projected);
     }
 
-    // Re-snapshot inputs after build so pre-commit layout validation compares against exact built state.
+    // Verify build inputs did not drift between pre-build snapshot and post-build collection.
+    // Publishing artifacts built from older files under a newer postSnapshot would let
+    // verifyLayoutPreCommit accept stale builds.
     const postSnapshot = hashFileList(tree.root, allWatchFiles);
+    if (postSnapshot.fingerprint !== inputFingerprint) {
+      throw new CanvasInputError(
+        'InputChangedDuringBuild',
+        projectRel,
+        'Avalonia build inputs changed during compilation; rebuilding cleanly',
+        true,
+      );
+    }
     return {
       toolchain,
       build: {
@@ -1247,12 +1280,12 @@ export async function runAvaloniaProjectBuild(options: {
         canvases,
         diagnostics: [],
         generation,
-        inputSnapshot: postSnapshot.hashes,
-        discoveredCanvases: tree.discover(),
+        inputSnapshot,
+        discoveredCanvases: canvasPaths.slice().sort(),
         watchFiles: allWatchFiles,
         watchDirs: evaluated.watchDirs,
         restoreFingerprint,
-        inputFingerprint: postSnapshot.fingerprint,
+        inputFingerprint,
       },
     };
   });
@@ -1300,8 +1333,81 @@ export class AvaloniaDevManager {
       else signal.addEventListener('abort', () => this.abortController.abort(), { once: true });
     }
   }
+  cancelInFlight() {
+    this.abortController.abort();
+    void this.tracker.killAll().catch(() => undefined);
+  }
   hasProjects() {
     return this.projects.size > 0;
+  }
+  syncDiscoveredCanvases(avaloniaCanvasPaths: string[]) {
+    if (this.closed) return;
+    const grouped = new Map<string, string[]>();
+    const nextCanvasToProject = new Map<string, string>();
+    for (const canvasRel of avaloniaCanvasPaths) {
+      try {
+        const projectRel = resolveAvaloniaProject(this.tree, canvasRel);
+        const list = grouped.get(projectRel) ?? [];
+        list.push(canvasRel);
+        grouped.set(projectRel, list);
+        nextCanvasToProject.set(canvasRel, projectRel);
+      } catch {
+        // Unresolvable canvas stays reported invalid by DevIndexStore.
+      }
+    }
+    this.canvasToProject.clear();
+    for (const [k, v] of nextCanvasToProject) this.canvasToProject.set(k, v);
+
+    // Update existing projects or mark newly discovered projects for build.
+    for (const [projectRel, list] of grouped) {
+      const sorted = list.sort();
+      const existing = this.projects.get(projectRel);
+      if (!existing) {
+        const projectId = avaloniaProjectId(this.tree, projectRel);
+        const state: ActiveProjectState = {
+          projectRel,
+          projectId,
+          canvasPaths: sorted,
+          evictedGens: new Set(),
+          nextGen: 1,
+          dirty: true,
+          building: false,
+          watchers: [],
+          layoutWatchers: [],
+        };
+        this.projects.set(projectRel, state);
+        this.projectById.set(projectId, state);
+        this.installWatchers(state);
+        this.scheduleRebuild(state);
+      } else if (canonicalJson(existing.canvasPaths) !== canonicalJson(sorted)) {
+        existing.canvasPaths = sorted;
+        this.installWatchers(existing);
+        this.scheduleRebuild(existing);
+      }
+    }
+
+    // Clean up projects whose last *.canvas.cs was removed.
+    for (const [projectRel, state] of [...this.projects.entries()]) {
+      if (!grouped.has(projectRel)) {
+        state.canvasPaths = [];
+        if (state.rebuildTimer !== undefined) {
+          clearTimeout(state.rebuildTimer);
+          state.rebuildTimer = undefined;
+        }
+        for (const w of [...state.watchers, ...state.layoutWatchers]) {
+          try {
+            w.close();
+          } catch {
+            // Ignore.
+          }
+        }
+        state.watchers.length = 0;
+        state.layoutWatchers.length = 0;
+        this.projects.delete(projectRel);
+        this.projectById.delete(state.projectId);
+        this.pruneBlobs();
+      }
+    }
   }
   canvases(): AvaloniaCanvasSource[] {
     const result: AvaloniaCanvasSource[] = [];
@@ -1334,11 +1440,27 @@ export class AvaloniaDevManager {
       };
     if (state.latestBuild.status !== 'ok')
       return { ok: false, reason: 'Avalonia project has compile errors; layout writes blocked until clean build' };
-    // Verify sibling collision state is unchanged.
+    // Verify sibling basename collisions globally and verify this project's
+    // own Canvas membership & ownership have not drifted (unrelated projects do not block).
     try {
       const currentDiscovered = this.tree.discover();
-      if (canonicalJson(currentDiscovered) !== canonicalJson(state.latestBuild.discoveredCanvases))
-        return { ok: false, reason: 'Discovered Canvas set changed since published Avalonia build' };
+      assertNoCanvasBasenameCollision(currentDiscovered);
+      if (!currentDiscovered.includes(canvasRel))
+        return { ok: false, reason: `Avalonia Canvas no longer exists: ${canvasRel}` };
+      if (resolveAvaloniaProject(this.tree, canvasRel) !== state.projectRel)
+        return { ok: false, reason: `Avalonia Canvas project ownership changed: ${canvasRel}` };
+      const projectCanvases = currentDiscovered
+        .filter((p) => {
+          if (!isAvaloniaCanvasPath(p)) return false;
+          try {
+            return resolveAvaloniaProject(this.tree, p) === state.projectRel;
+          } catch {
+            return false;
+          }
+        })
+        .sort();
+      if (canonicalJson(projectCanvases) !== canonicalJson(state.latestBuild.discoveredCanvases))
+        return { ok: false, reason: 'Avalonia project Canvas set changed since published build' };
     } catch (error) {
       return { ok: false, reason: error instanceof Error ? error.message : String(error) };
     }
@@ -1408,10 +1530,35 @@ export class AvaloniaDevManager {
       return;
     }
     const work = (async () => {
+      let midBuildRetries = 0;
       do {
         state.dirty = false;
         state.building = true;
         try {
+          // Refresh this project's canvasPaths from current worktree discovery so
+          // added, renamed, or deleted *.canvas.cs files are compiled cleanly.
+          try {
+            const currentAvalonia = this.tree.discover().filter(isAvaloniaCanvasPath);
+            const belonging: string[] = [];
+            for (const rel of currentAvalonia) {
+              try {
+                if (resolveAvaloniaProject(this.tree, rel) === state.projectRel) {
+                  belonging.push(rel);
+                  this.canvasToProject.set(rel, state.projectRel);
+                }
+              } catch {
+                // Ignore unresolvable unrelated files.
+              }
+            }
+            state.canvasPaths = belonging.sort();
+          } catch {
+            // Keep existing canvasPaths if discovery failed; build/check reports error.
+          }
+          if (state.canvasPaths.length === 0) {
+            state.latestBuild = undefined;
+            if (notify && !this.closed) this.callbacks.onBuildPublished();
+            break;
+          }
           const genNumber = state.nextGen;
           const { build, toolchain } = await runAvaloniaProjectBuild({
             tree: this.tree,
@@ -1428,8 +1575,11 @@ export class AvaloniaDevManager {
             signal: this.abortController.signal,
           });
           this.toolchain = toolchain;
+          midBuildRetries = 0;
           const prevWatchDirs = state.latestBuild?.watchDirs ?? [];
-          state.restoreFingerprint = build.restoreFingerprint;
+          // Only cache restoreFingerprint after a verified passing build; a failed build/restore
+          // clears it so the next rebuild never falsely passes --no-restore.
+          state.restoreFingerprint = build.status === 'ok' ? build.restoreFingerprint : undefined;
           state.latestBuild = build;
           if (build.status === 'ok' && build.generation) {
             state.nextGen = genNumber + 1;
@@ -1444,7 +1594,20 @@ export class AvaloniaDevManager {
           if (notify && !this.closed) this.callbacks.onBuildPublished();
         } catch (error) {
           if (this.closed || (error instanceof CanvasInputError && error.code === 'Cancelled')) return;
+          if (error instanceof CanvasInputError && error.code === 'InputChangedDuringBuild') {
+            if (midBuildRetries < 3) {
+              midBuildRetries++;
+              state.dirty = true;
+              continue;
+            }
+          }
+          // Any failed rebuild invalidates cached restoreFingerprint.
+          state.restoreFingerprint = undefined;
+          // Only abort startup on fatal toolchain/containment/TFM errors during initialBuild (!notify).
+          // During watcher-triggered rebuilds, publish status: 'invalid' with diagnostics instead of
+          // silently retaining the stale healthy snapshot.
           if (
+            !notify &&
             error instanceof CanvasInputError &&
             (error.code === 'ToolchainUnavailable' ||
               error.code === 'UnsafePath' ||
@@ -1462,10 +1625,10 @@ export class AvaloniaDevManager {
             ),
             diagnostics: [diag],
             inputSnapshot: state.latestBuild?.inputSnapshot ?? new Map(),
-            discoveredCanvases: state.latestBuild?.discoveredCanvases ?? [],
+            discoveredCanvases: state.canvasPaths.slice().sort(),
             watchFiles: state.latestBuild?.watchFiles ?? [],
             watchDirs: state.latestBuild?.watchDirs ?? [],
-            restoreFingerprint: state.restoreFingerprint ?? '',
+            restoreFingerprint: '',
             inputFingerprint: '',
           };
           if (notify && !this.closed) this.callbacks.onBuildPublished();
@@ -1504,6 +1667,7 @@ export class AvaloniaDevManager {
     closeWatchers(state.watchers);
     closeWatchers(state.layoutWatchers);
 
+    const watchFileSet = new Set<string>(state.latestBuild?.watchFiles ?? []);
     const watchDirSet = new Set<string>(state.latestBuild?.watchDirs ?? [path.posix.dirname(state.projectRel)]);
     const layoutNamesByDir = new Map<string, Set<string>>();
     for (const canvasRel of state.canvasPaths) {
@@ -1519,7 +1683,7 @@ export class AvaloniaDevManager {
       const absDir = relDir ? path.join(this.tree.root, relDir) : this.tree.root;
       if (!fs.existsSync(absDir)) continue;
       try {
-        const watcher = fs.watch(absDir, { persistent: false }, (_eventType, fileName) => {
+        const watcher = fs.watch(absDir, { persistent: false }, (eventType, fileName) => {
           if (this.closed || !fileName) return;
           const name = String(fileName);
           if (name.startsWith('.construct-')) return; // Ignore atomic layout temp files.
@@ -1529,6 +1693,26 @@ export class AvaloniaDevManager {
             return;
           }
           if (isExcludedWatchPath(rel)) return;
+          if (watchFileSet.has(rel)) {
+            this.scheduleRebuild(state);
+            return;
+          }
+          // Also watch for newly added/renamed subdirectories or any project/source/resource file.
+          if (eventType === 'rename') {
+            try {
+              const st = fs.lstatSync(path.join(this.tree.root, rel));
+              if (st.isDirectory()) {
+                this.scheduleRebuild(state);
+                return;
+              }
+            } catch {
+              // File/dir removed inside watched dir -> trigger re-evaluation if relevant.
+              if (name.endsWith('.cs') || name.endsWith('.axaml') || name.endsWith('.csproj') || !name.includes('.')) {
+                this.scheduleRebuild(state);
+                return;
+              }
+            }
+          }
           if (
             name.endsWith('.cs') ||
             name.endsWith('.axaml') ||
@@ -1536,13 +1720,16 @@ export class AvaloniaDevManager {
             name.endsWith('.csproj') ||
             name.endsWith('.props') ||
             name.endsWith('.targets') ||
+            name.endsWith('.resx') ||
             name.endsWith('.json') ||
             name.endsWith('.config') ||
             name.endsWith('.Config') ||
             name.endsWith('.otf') ||
             name.endsWith('.ttf') ||
+            name.endsWith('.woff2') ||
             name.endsWith('.png') ||
-            name.endsWith('.svg')
+            name.endsWith('.svg') ||
+            name.endsWith('.webp')
           ) {
             this.scheduleRebuild(state);
           }
@@ -1680,8 +1867,10 @@ export class AvaloniaDevManager {
         res.end('Unknown project');
         return;
       }
-      const mapped = state.currentGen?.blobFiles.get(shaHex) ?? state.drainingGen?.blobFiles.get(shaHex);
-      if (!mapped?.filenames.has(filename)) {
+      const cur = state.currentGen?.blobFiles.get(shaHex);
+      const drain = state.drainingGen?.blobFiles.get(shaHex);
+      const mapped = cur?.filenames.has(filename) ? cur : drain?.filenames.has(filename) ? drain : undefined;
+      if (!mapped) {
         res.writeHead(404, { ...baseHeaders, 'cache-control': 'no-store' });
         res.end('Unmapped blob');
         return;
