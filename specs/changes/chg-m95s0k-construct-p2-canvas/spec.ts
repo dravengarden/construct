@@ -20,10 +20,10 @@ export default defineSpecChange({
   created: '2026-12-11T02:10:30.583Z',
   refs: ['chg-r4vyjb', 'chg-nsbkf8', 'chg-t5w5eb'],
   approved: {
-    digest: 'sha256:d5fe69a0475a7c2c761873a788a28a5adfabe1e95a6a07d3c39605dfe846c6c1',
-    blob: 'd07c460031815b4b8478c7871d394e3cb8600d55',
-    at: '2026-12-15T03:28:32.645Z',
-    by: 'owner (approval relayed by planner on 2026-12-15 for doc-af3146n9)',
+    digest: 'sha256:14dad031f06065dbe9f142aa99f7a8a56247c033a3d956406a639d91a0183579',
+    blob: '1d93b56a5477c73741f91e4c5938616dce46dc92',
+    at: '2026-12-22T06:48:33.646Z',
+    by: 'owner (chat approval on 2026-12-22)',
   },
   amendments: [
     {
@@ -37,6 +37,12 @@ export default defineSpecChange({
         'Owner decision on 2026-12-14: limit P2 admission to Hawk Chromium desktop, defer physical-device and Safari/WKWebView measurements to a future change, and propose the desktop envelope for approval.',
       at: '2026-12-14T11:54:35.473Z',
       priorDigest: 'sha256:1aa3a25ea6b047ac8277f9c8458803590f12adf0dd474129366840fe70d87f8f',
+    },
+    {
+      reason:
+        'Owner decision on 2026-12-21: close P2 without a passing T13 performance verdict. Record the failed six-slot trial, defer the performance retest to a future change, and keep the six-slot pool.',
+      at: '2026-12-21T02:42:20.396Z',
+      priorDigest: 'sha256:d5fe69a0475a7c2c761873a788a28a5adfabe1e95a6a07d3c39605dfe846c6c1',
     },
   ],
 });
