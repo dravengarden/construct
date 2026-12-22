@@ -48,8 +48,9 @@ existing registry/socket, reserved Host and activation ownership remain
 in force. [ADR-5bc003](adr-5bc003-construct-dev-topology.md) supersedes
 only the new-format renderer topology and routing, not the P1 format.
 
-The P2 topology decision is approved; its real route integration and
-target-device admission evidence remain pending. P3 adds the product
+The P2 topology and its real route integration are delivered. The Hawk
+desktop performance trial did not meet its envelope and awaits a retest
+in a future change. P3 adds the product
 Snapshot and interaction-test workflows;
 P1 conformance references do not certify that product. P4 covers adoption
 and legacy retirement.

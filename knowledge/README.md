@@ -15,10 +15,10 @@ For worktree Canvas design briefs, use the
 [construct-design skill](../skills/construct-design/SKILL.md).
 Its local P2 conformance covers literal Canvas/Variant authoring,
 static and renderer checks, comparison and explicit promotion.
-X1 delivery and isolated adapter conformance are recorded in the
-[Canvas evidence](../packages/canvas-evidence/README.md). Actual route
-authorization (G-route) and physical-device acceptance remain separate
-prerequisites.
+Real route delivery and the Hawk desktop trial are recorded in the
+[Canvas evidence](../packages/canvas-evidence/README.md). That trial did
+not meet the performance envelope; its retest and physical-device
+acceptance belong to future changes.
 
 The pinned dependency workspace is [packages](../packages/package.json).
 From the Construct checkout, run:

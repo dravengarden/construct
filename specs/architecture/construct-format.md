@@ -119,26 +119,37 @@ bounded Effect Cause reach v2.
 ### req-cp1006: Closed Canvas syntax and AST index (req-cx0001)
 
 One `*.canvas.ts` module contains only named value imports (aliases allowed) from the core Canvas DSL and relative `*.stories` modules
-plus one top-level `export default canvas({ title: String, sections: [Section, ...] })`. Section = `section(String, [Entry, ...])`;
-Entry = `frame(String, StoryRef, { device: DeviceId, fixture?: String, theme?: Theme })` or `variants(StoryRef,
-"./drafts/<brief>/*.variant.tsx")`. Strings (not templates), arrays and objects are literals; StoryRef is a named Story import, DeviceId
+plus one top-level `export default canvas({ title: String, sections: [Section, ...] })`. Section = `section(String, [Entry, ...])`
+or `section(String, [Entry, ...], { flow: [String, String, ...] })`. Entry = `frame(String, StoryRef, { device: DeviceId,
+fixture?: String, theme?: Theme })` or `variants(StoryRef, "./drafts/<brief>/*.variant.tsx")`. Strings (not templates), arrays and objects are literals; StoryRef is a named Story import, DeviceId
 a catalogue key, Theme 'light' or 'dark' (omit to inherit). The glob's brief is a nonempty literal name
 (letters/digits/underscore/hyphen). Bind helper calls to their named core imports, including aliases. No other statements,
 default/namespace/side-effect imports, spreads, computed keys/properties, dynamic expressions/calls, unknown fields, duplicates or
-malformed syntax. Require unique section titles and frame titles within each section. Return JSON references (original module
-specifier/export name), sections, options, literal globs and 1-based source locations with repairable diagnostics. Use only AST parsing
+malformed syntax. Require unique section titles, named frame titles and Variant groups (StoryRef + glob) within each section. The optional literal
+flow array is an ordered list of at least two distinct named Frame titles in that same Section (no Variant entries or unknown
+titles); actual Scene/typed Script eligibility is verified by the renderer (req-cp2007). Existing two-argument sections are valid.
+Return JSON references (original module specifier/export name), sections, options, literal globs, optional flow membership and
+1-based source locations with repairable diagnostics. Use only AST parsing
 of supplied source text; compiled indexer neither resolves nor opens/evaluates adopter story modules. Value DSL type-checks the same
 documents for renderer consumption; only renderer evaluates them. Keep `*.canvas.layout.json` out of the semantic AST; no layout
-writing, path resolution, glob expansion or Variant graph building in this indexer.
+writing, path resolution, glob expansion or Variant graph building in this indexer; those belong to the separate authorized
+consumer boundary in req-cp2001/3/4.
 - Verified-by: `check:verify`
 
 ### req-cp1007: Shared device catalogue (req-cx0003, req-cx0008)
 
 Port current device geometry and keyboard data to one framework-agnostic catalogue package: validated ids, viewport/orientation,
 safe areas, browser/PWA/native shell dimensions and pure keyboard geometry/overlap calculations. New renderer, Host-facing
-calculation helpers and test fixtures consume the same source, no competing presets. Actual new-format focus/keyboard dispatch,
-applied overlap reports and UI integration are P2; P1 tests data/calculations, not a new keyboard wire path. Preserve legacy manifest
-geometry adapter; do not edit/replace the external addon in P1.
+calculation helpers and test fixtures consume the same source, no competing presets. P2 actual new-format focus/keyboard uses the
+v2 commands/reports (req-5bc002). Observe editable focus without transmitting text; follow focus or explicit reviewer layout
+from the catalogue (ios-en, ios-zh, ipad-docked, ipad-floating, hardware, none). Derive requested height/accessory from assigned
+geometry before keyboard resize and bounded override (null or finite CSS px within assigned viewport), apply one viewport/overlap
+rule, then ACK effective layout/height, viewport and measured finite overlap within the current viewport. Host draws the
+bridge-applied overlap, not a predicted duplicate table. Native shell resizes the actual frame once using catalogue base geometry
+(zero additional overlay); browser/PWA use the applied overlap and safe areas. Real touch hosts
+use real keyboard/focus/input/viewport, not synthetic finger or key emulation. Device/orientation/shell/boot environment change
+requires a fresh document with declared inputs retained. Reject invalid layout/device/height and stale reports. Preserve legacy
+manifest geometry and v1 keyboard path; do not edit/replace the external addon in P2.
 - Verified-by: `check:verify`
 
 ### req-cp1008: Enforced authoring layers (req-cx0002, req-cx0006)
@@ -148,8 +159,14 @@ Domain (`*.domain.ts`) contains Schema/pure functions and no UI/upper layer; Ser
 Domain and is the thin atom-to-props bridge. View (`*.view.tsx`) has layer edges to View and Domain types only. It may keep ephemeral
 open/focus/IME state (useState), refs (useRef), ids (useId) and observers, not domain state, data effects, API clients or
 fetch/WebSocket/EventSource/localStorage. Live modules are entry-only, Fixtures story/canvas/test-only; Scenes require scene() and
-Connector-only render. No production import of drafts; exclude drafts from production builds/default typecheck (per-Variant checking is
-P2). Enforce this DAG/purity using Biome overrides and an import-graph checker covering resolved aliases, reexports, type imports and
+Connector-only render. No production import of drafts; exclude drafts from production builds/default typecheck.
+`construct check` checks each Variant separately against its selected Story and **full effective scoped graph** (req-cp2004).
+Each replacement inherits the replaced original module's logical layer role, regardless of its physical draft path/suffix;
+resolve and check all reachable private companions with their verified logical role (reject missing/ambiguous roles).
+In Variant mode do not classify-and-skip draft edges/files: inspect effective imports (including aliases, reexports, types and
+supported lazy edges) and syntax/provider boundaries for originals and replacements. Type-compatible View or Model replacement
+that violates its role/DAG/purity fails even if TS assignability passes. Retain production exclusion and no cross-Variant imports.
+Enforce this DAG/purity using Biome overrides and an import-graph checker covering resolved aliases, reexports, type imports and
 relevant script blocks in .vue/.svelte files. Gate authoring examples and adopter-shaped fixtures, not a rewrite of the existing Host or
 Matrix.
 - Verified-by: `check:verify`

@@ -29,8 +29,13 @@ Phones and tablets support touch navigation, bounded live frame budgets and a co
 than emulating a keyboard or finger. Keep the reviewed app responsive during pan and zoom. Legacy device emulation uses addon geometry
 and applied keyboard overlap, not competing layout rules. Support orientation, safe areas and browser/PWA/native shell modes. The
 legacy virtual keyboard follows editable focus or the reviewer's explicit mode; draw bridge-applied overlap, with native shell
-geometry resizing the frame. P1 provides new-format catalogue geometry and keyboard calculations (req-cp1007), not new Host UI;
-new-format focus, keyboard dispatch and applied-overlap behavior remain P2.
+geometry resizing the frame. New-format stages use the shared catalogue and live focus/keyboard/applied overlap (req-cp1007).
+
+Open registered Canvas documents in the existing dotted/glass Host, with semantic Sections/Frames, committed positions and
+local Variant status tiles; drag persists only at gesture end via the serving dev, offline is last-good read-only (req-cp2003).
+Every new-format live Frame is an iframe; use the bounded pool, thumbnails, off-gesture admission/swaps and explicit teardown
+(req-cp2006/8). Keep focus/page navigation and selected appearance/device stable across revisions; use explicit comparison and
+Flow controls (req-cp2007), not a new design surface or another feedback tool.
 
 Source: `host/src/Canvas.tsx`, `host/src/DeviceStage.tsx`, `host/src/keyboard.ts`, `host/src/capability.ts`.
 - Verified-by: `check:verify`
@@ -51,8 +56,16 @@ including the iframe; the frame is inert while a picker is open.
 Absent declarations retain up to two compatible runtime settings inline
 and the full legacy editor; false disables the bar.
 
+New-format uses the same bridged focus/page story-owned Bar layout and compatibility behavior, joined to v2 live targets
+(req-5bc00b/c). Absent retains up to two compatible runtime settings and full editor; false disables the story-owned business Bar
+and compatibility editor. Construct-owned Frame controls (Fixture/preset/device, Script/Flow progress and run/step/reset) remain
+available when supported, in the same existing chrome/dock/overflow, not a competing bar. Expose only valid reported fixture slot
+choices and typed Script state; pending/mixed/failed values are explicit, not optimistic applied controls. Preserve overflow
+priority, danger confirmation, inert frame during anchored picker, compact touch dock and legacy false/absence semantics.
+
 - Verified-by: `test:tests/story-bar.test.ts::layout reserves overflow and admits visible pinned controls before priority`
 - Verified-by: `test:tests/story-bar.test.ts::default bar uses two compatible settings and the inline renderer mounts`
+- Verified-by: `check:verify`
 
 ### req-5bc00h: Resilient rendering
 

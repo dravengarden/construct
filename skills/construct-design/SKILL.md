@@ -12,15 +12,17 @@ official [write-stories skill](https://storybook.js.org/docs/ai/skills/write-sto
 Use [construct](../construct/SKILL.md) for legacy published Storybook
 reviews, not the worktree Canvas workflow.
 
-**Availability:** local P2 conformance through T11 uses the X1
-target-contract test adapter. X1 has been delivered and the real adapter
-verified against an isolated registry; routing authorization (G-route)
-and target-device acceptance (T12/T13) are pending. Production
-`construct dev` fails closed with `GRoutePending` until separately
-authorized route configuration is provided. Complete available offline
-work and report live review/promotion as pending. Never enable routing
-yourself or bypass this with hostname-only routing, a different renderer
-parent or fabricated receipts. The live steps below require G-route.
+**Availability:** `construct dev` works on Hawk, where the operator has
+configured route access. Elsewhere it fails closed with `GRoutePending`;
+complete the offline work and report live review and promotion as pending.
+Never enable routing yourself or bypass this with hostname-only routing, a
+different renderer parent or fabricated receipts. Large Canvases can load
+and pan slowly on a busy host: the Hawk desktop performance trial did not
+meet its targets. Tablet, phone and Safari performance is unmeasured.
+
+`construct dev` can report `ready` while a dependency is missing, which
+leaves blank or loading Frames. Install the worktree's locked dependencies
+first and trust the online check below, not `ready` alone.
 
 ## 1. Brief and private alternatives
 
@@ -119,8 +121,7 @@ Exit 0 offline means static AST/path/type/authoring pass with
 `runtime: "not_run"` and `fullyValid: false`, not renderer validity.
 Fix invalid input (exit 2); operational failures (exit 1) are not success.
 
-Once the route configuration is separately authorized, start `construct dev`
-as the owner in a foreground terminal. It runs the worktree renderer
+With route access configured, start `construct dev` as the owner in a foreground terminal. It runs the worktree renderer
 and registers the verified session itself; do not use legacy
 `construct register` for a Canvas. In another terminal:
 

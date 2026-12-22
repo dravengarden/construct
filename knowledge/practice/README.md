@@ -110,8 +110,9 @@ harness is built by `bun run build:index` in the locked packages workspace;
 `dist/index-canvas conformance/example/overview.canvas.ts` emits references
 and source locations without loading the imported Stories.
 
-P1 only ships authoring/runtime conformance. Per-worktree dev server
-registration, Host Canvas layout/Variant comparison, generic settings/action
-controls and keyboard dispatch belong to P2. Product Snapshot/interaction
+This practice covers authoring and runtime conformance. Per-worktree dev
+server registration, Host Canvas layout, Variant comparison, generic
+settings/action controls and keyboard dispatch are part of the worktree
+Canvas; see the [construct-design skill](../../skills/construct-design/SKILL.md). Product Snapshot/interaction
 workflows, visual diff and external capture belong to P3. Do not rewrite old
 published reviews or v1 bridge behavior.

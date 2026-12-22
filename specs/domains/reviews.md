@@ -15,9 +15,15 @@ against the Storybook index. The published schema and CLI example must agree.
 The schema id is `construct/review.schema.json`, with the installed schema
 under `share/construct`. Existing review files need no content migration.
 
+Alongside legacy JSONC reviews, a Canvas is a real `*.canvas.ts` document and optional sibling `*.canvas.layout.json`, identified
+by its canonical worktree-relative path. Sections/Frames and literal Variant/Flow membership are semantic code (req-cp1006);
+layout positions are separate committed data. Use the safe consuming CLI resolver and bounded AST/index diagnostics
+(req-cp2001/3), not execution of source or a second mutable review manifest. Legacy schema/example and review id rules are unchanged.
+
 - Verified-by: `test:tests/reviewConfig.test.ts::resolves titles, files, variant order, and notes; drafts first when omitted`
 - Verified-by: `test:tests/reviewConfig.test.ts::gives AI-repairable errors: paths, unknown keys with suggestions, and hints`
 - Verified-by: `test:tests/example.test.ts::the JSON schema parses and lists the same top-level keys`
+- Verified-by: `check:verify`
 
 ### req-5bc007: Durable registry and last good view
 
@@ -27,8 +33,20 @@ file. Re-read review files and Storybook metadata; report ok, invalid,
 missing or unreachable without discarding the last good resolution.
 Unregister hides the review. Comments, pins and verdicts are not stored.
 
+Keep Canvas/dev sources in the service-owned registry alongside, not replacing, reviews. Give each canonical owner/worktree and
+Canvas path a stable opaque id, each dev run a fresh incarnation, and index/semantic/member source/graph/layout states distinct
+verified revisions (req-cp2001).
+Register/renew/unregister only the attested owner session (req-cp2002); forbid active collisions or stale incarnation updates.
+Persist monotonically increasing per-worktree writeFence epochs across incarnations/service restart. Revoke an old lease before
+issuing its successor fence; the successor is not write-ready until it installs that fence under the shared cross-process
+mutation lock (req-cp2003). Commit authorization and lease retirement are ordered by the current registry, not cached credentials.
+Source events carry identities/revisions so clients discard retired results. Retain bounded last-good index/layout/preview when a
+source is invalid, missing, offline or unreachable, with explicit status; without a current reachable registered dev it is read-only.
+Restart never treats a saved origin as a live lease; re-registration is required. No worktree database or design verdict storage.
+
 - Verified-by: `test:tests/service.test.ts::rejects a second file claiming a registered id`
 - Verified-by: `test:tests/service.test.ts::an unreachable Storybook is reported; a new build reloads`
+- Verified-by: `check:verify`
 
 ### req-5bc008: Separate reviewer and agent surfaces
 
@@ -44,9 +62,31 @@ The default agent socket is `/run/construct/agent.sock`.
 `CONSTRUCT_SOCKET` overrides this path, with `STORYBOOK_CANVAS_SOCKET`
 honored as a fallback.
 
+P2 adds closed dev-register/dev-renew/dev-unregister and dev-authorize-layout-commit agent-socket operations with
+peer-uid/session authorization (req-cp2002/3); commit authorization does not write files.
+`construct dev` runs as the owning user. `construct check <canvas.ts> --offline --json` reports separate static AST/path/type/
+authoring status and runtime not_run; a successful static-only check may exit 0 but is explicitly static-only, never fully valid.
+Without offline, check requires actual matching ready/idle/document-dispose receipts from the T3b verified renderer client for
+each checked member, bound to current source/graph and complete normalized assignment/boot digest (req-5bc009, req-cp2006).
+Report runtime pass/fail/unavailable separately; online success/fully valid requires static pass AND current runtime pass for
+every checked member, absent/stale/failed receipt cannot yield success.
+Runtime unavailable/timeout is operational failure; invalid checked input/graph is invalid, with typed diagnostics. This is mount
+validity, not a P3 interaction/visual verdict. Service static metadata and typecheck alone never count as render evidence.
+Use explicit `construct list --canvas`, `show --canvas <id-or-path>` and `open --canvas <id-or-path>` source selectors;
+resolve paths locally and send only registered ids. Legacy invocations/output remain unchanged; dev unregisters only its
+current owner session. New links carry opaque Canvas/Frame ids, never arbitrary origin/path (req-5bc004).
+`construct layout <canvas.ts> --edit --json` submits a bounded revisioned JSON edit from stdin to that serving dev's owner-only
+local control endpoint; Host drag edits go directly to its authorized HTTP endpoint.
+`construct layout <canvas.ts> --repair --confirm --json` is explicit invalid-sidecar repair via the same writer: stdin gives
+expected semantic revision, exact raw-byte SHA-256 and complete valid replacement document (req-cp2003). No offline repair.
+`construct promote <variant>` plans and explicitly applies chosen source replacement (req-cp2005). Machine-readable JSON diagnostics,
+0 success / 1 operational error / 2 invalid input or usage, including missing/offline/conflict; preserve legacy commands and exit codes.
+The service is neither writer nor relay for layout, interactive commands or promotion; no live dev means no layout mutation.
+
 - Verified-by: `test:tests/service.test.ts::refuses cross-origin, cross-site, and token-less requests`
 - Verified-by: `test:tests/service.test.ts::rejects peers outside the uid allowlist`
 - Verified-by: `test:tests/service.test.ts::CLI: check, register, list, show, open (navigates), unregister`
+- Verified-by: `check:verify`
 
 ### req-5bc009: Device and build consistency
 
@@ -56,8 +96,24 @@ selection. Cache snapshots by build, story, device and appearance, and report
 source changes (including index changes without a new build id) so the Host
 can refresh in place.
 
+New-format named Frames use their declared catalogue device unless explicitly changed by the reviewer; comparison members use
+one group device (req-cp2007), with shared orientation/shell/theme controls. The actual renderer, Host geometry and bounded
+preview capture use the shared T1a closed normalization of the **entire** assignment and boot environment. Digest canonical JSON
+(sorted keys, normalized defaults/finite values) including Story/export, Variant, effective args, globals, selected Fixture
+slots/presets, play mode and full supported boot options: catalogue device/orientation/shell, actual viewport/DPR, locale,
+timezone, theme, mode, epoch and animation policy. Source/graph revision identifies nonserialized seeds/Layer code, not raw
+runtime objects. Pin or reject any environment/assignment field not supported by that schema; never silently omit variation.
+Preview key is session/member source/graph revision + SHA-256 of full normalized assignment and capture boot environment +
+preview policy version. Runtime receipts use the same complete normalization for their actual mode. Match the actual reported
+effective inputs and boot digest on ready; where defaults can only resolve in the renderer, do not infer a valid effective key
+from static metadata or hit a different prior cache entry. Publish only under the verified effective identity and current revision.
+Never reuse an image or live assignment as current for a different identity; a prior image may remain explicitly stale.
+Invalidate affected caches on source/draft/index change without losing navigation or unrelated last-good views. These are internal
+preview thumbnails only, not P3 Snapshot artifacts or verification verdicts.
+
 - Verified-by: `test:tests/canvas.test.ts::canvas cells follow each variant`
 - Verified-by: `test:tests/service.test.ts::pollStorybooks detects /index.json changes even when buildId stays constant`
+- Verified-by: `check:verify`
 
 ### req-5bc00a: Review diagnostics
 

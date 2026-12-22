@@ -1,6 +1,6 @@
 # P2 local execution evidence
 
-The approved contract is [chg-m95s0k](../../specs/changes/chg-m95s0k-construct-p2-canvas/spec.md),
+The approved contract is [chg-m95s0k](../../specs/domains/construct-canvas.md),
 amended digest `sha256:1aa3a25ea6b047ac8277f9c8458803590f12adf0dd474129366840fe70d87f8f`.
 Re-approval checkpoint: `9a06bad980b1d8a5e1fc4130f3a8047c94a65d57`.
 The original approval was `94f765d3c04ff4a21a7633752f185c0ffc136360`
@@ -788,13 +788,35 @@ intake, and the Hawk collector reconstructs complete samples. The
 physical MacBook, iPad, iPhone Safari and iOS WKWebView runs remain pending.
 Their Canvas URLs, setup and upload procedure are in the operator handoff.
 
-## Intentional remaining checkpoints
+## T13 — Hawk desktop trial (performance not met)
 
-T1a–T11 are local correctness tasks. X1 delivery and isolated adapter
-conformance are recorded above. G-route authorization, canonical Host
-deployment and the first real route and Hawk desktop measurements are
-recorded. Physical measurements, G-admission envelope approval and T13
-final acceptance remain pending. T14's independent topology and skill/knowledge
-work is recorded; reproducible delivery and final integration/closure
-remain pending. No P3 capture API, deployment, activation, external
-repository edit or spec closure is implied.
+The owner approved the desktop envelope on 2026-12-15 (`6fa7fe9`). The
+single trial that day ran the deployed Host at `b877a36` with six slots.
+
+| Metric | Result | Limit | Verdict |
+| --- | --- | --- | --- |
+| Cold ready | 17.969 s and 22.642 s, plus two 24 s timeouts | 13 s p95, zero timeouts | Fail |
+| Warm settle p95 | 10.099 s | 9 s | Fail |
+| Regular pan | p95 up to 50 ms, up to nine intervals over 50 ms | p95 at most 34 ms, fewer than four | Fail |
+| Peak browser memory | 1,088.874 MiB | 1,280 MiB | Pass |
+| Route, agent socket and layout writes | All receipts passed, routes released | — | Pass |
+
+The host was busy (one-minute load 38 to 68 on 24 cores), so the trial
+does not separate Host cost from contention. Receipts are in the
+acceptance store under `construct/construct-p2-t13.s7WGh6/`. The six-slot
+cap stays. The three-slot candidate `4eeda3f` is not adopted.
+
+## T14 — delivery
+
+The `construct-design` skill, link gate, area map and ADR lineage are
+recorded above and in the ADRs. `just verify` builds the frozen offline
+package, which ships the three skills, the knowledge and the format
+workspace. The owner approved closure on 2026-12-22 (`0d881e6`).
+
+## Deferred to future changes
+
+- Performance retest against the unchanged envelope on a quiet host.
+- Physical MacBook, iPad and iPhone, Safari and WKWebView measurements.
+- `construct dev` reports `ready` when a renderer dependency is missing,
+  which leaves blank Frames.
+- Tablet Frames have rounded top corners but square bottom corners.

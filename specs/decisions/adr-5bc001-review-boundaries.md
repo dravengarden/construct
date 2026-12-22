@@ -13,8 +13,8 @@ authoring by [ADR-5bc002](adr-5bc002-construct-format.md) in P1; retain
 the original publication, chat, service and routing boundaries and
 legacy review behavior through their applicable migration phases.
 [ADR-5bc003](adr-5bc003-construct-dev-topology.md) records the approved P2
-supersession of new-format renderer topology and routing only; its
-external integration and acceptance remain pending.
+supersession of new-format renderer topology and routing only. Its
+route integration is delivered.
 
 ## Context
 

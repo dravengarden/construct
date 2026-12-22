@@ -6,19 +6,16 @@ description: Read before changing the owner-run Construct dev process, Canvas re
 
 ## Status
 
-Accepted target topology in approved P2 `chg-m95s0k` (re-approval
-checkpoint `9a06bad`). Supersedes only the new-format renderer topology
+Accepted and delivered in P2 `chg-m95s0k`. Supersedes only the new-format renderer topology
 and routing decisions of [ADR-5bc001](adr-5bc001-review-boundaries.md)
 and [ADR-5bc002](adr-5bc002-construct-format.md). Use
-`vasco spec history chg-m95s0k` for the approval and eventual closure
-lineage.
+`vasco spec history chg-m95s0k` for the approval and closure lineage.
 
-The local implementation through T11 uses the approved X1 route contract
-via a test adapter. X1 was delivered by Columbus `chg-d943yt` at
-`58b8dccb`; the real adapter has isolated CLI conformance. Separate
-G-route authorization and T12/T13 target-device acceptance remain
-pending. This ADR records the decision, not approval of activation or
-completion of P2.
+X1 was delivered by Columbus `chg-d943yt` at `58b8dccb`, and the real
+route, agent socket and layout paths passed on Hawk. The Hawk desktop
+performance trial did not meet its envelope. The owner closed P2 on that
+record and deferred the retest, physical-device and Safari/WKWebView
+measurements to future changes.
 
 ## Context
 
@@ -70,5 +67,4 @@ Host. Agent chat owns design choices and feedback; Construct owns no
 worktrees, publication or build orchestration. Columbus owns publisher,
 addon, external route contract and activation; Matrix owns its adoption.
 No external route activation or physical-device acceptance is
-implied by the local gate. P2 closure still requires the authorized real
-route and target-device receipts specified by the approved change.
+implied by the local gate.

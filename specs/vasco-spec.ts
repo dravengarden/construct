@@ -3,7 +3,6 @@ import { defineSpecConfig } from 'vasco/dsl';
 export default defineSpecConfig({
   version: 1,
   visibility: 'private',
-  // Reserve the P2 Canvas domain target here; its requirements land at closure.
   areas: {
     host: {
       // Covers host/src/canvas/** and the Canvas/preview parent documents.

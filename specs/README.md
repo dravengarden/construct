@@ -43,6 +43,7 @@ the owning specs.
 
 ## specs/domains
 
+- [Construct Canvas](domains/construct-canvas.md) — Read before changing worktree Canvases, construct dev, layout sidecars, Variants, promotion, the Host Frame pool, or Canvas removal.
 - [Review registry and delivery](domains/reviews.md) — Read before changing review files, registration, validation, service APIs, preview capture, or CLI operations.
 - [Story Bar](domains/story-bar.md) — Read before changing the story-owned control declaration, validation, extraction cache, or runtime dispatch.
 

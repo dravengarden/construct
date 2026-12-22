@@ -14,9 +14,20 @@ Action, ActionMenu and Divider.
 The shared schema is authoritative: strict type-specific fields, unique element ids, one mount per node, no cycles, at most 64 elements,
 depth 3 and 16 KiB per story. ActionMenu contains only Actions; bindings reference one args/settings key, actions reference runtime
 actions. No serialized Layer/atom or arbitrary expressions/event handlers/json-render actions. Legacy service/Host validate, only a
-reconstructed spec reaches json-render. P1 validates/indexes new-format declarations, and v2 exposes allowed names/targets and applied
-args, Fixture, latency/data/failure alternatives and Script state. Generic settings/actions declarations remain metadata-only in P1;
-their new-format dispatch, compatibility controls and Story Bar UI are P2 work, not a P1 promise.
+reconstructed spec reaches json-render. New-format declarations are validated/indexed by the static parser; the v2 ready/report
+state exposes actual allowed arg targets, Fixture/latency/data/failure alternatives, Script and runtime setting/action targets.
+
+Add optional typed `controls` bindings to the existing Fixture/Scene helper's per-level non-serialized loader closure, not
+a new serialized annotation or arbitrary top-level field. Each named setting binds a typed read/write of the current Frame Model
+or standalone atom; actions bind typed tracked Frame operations. No additional runtime/Layer binding, arbitrary selector, global
+store or Live fallback. Preview/meta/story/extend later declarations replace the same whole binding in its namespace.
+Setting schema is closed (key, label, select with scalar options, boolean, finite number with optional min/max/positive step,
+or bounded text, optional grouping); action schema is key/label and optional group/enabled. Keys use Bar identifiers, unique per
+namespace; at most 64 settings, 64 actions, 64 options/setting, label <= 256 chars, with protocol bounds. Use closed setting
+descriptors `{ key, label, type, options?, min?, max?, step?, group? }` with type-specific fields, and action descriptors
+`{ key, label, group?, enabled? }`. Arg targets derive from actual CSF argTypes/args using the data-only arg type/control
+vocabulary (not the v1 envelope); only usable compatible controls enable. Report validated descriptors and applied values;
+typed callbacks/atoms never leave the renderer. Missing/invalid targets are disabled or diagnosed, never fabricated by metadata.
 
 Source: `shared/storyBar.ts`.
 - Verified-by: `test:tests/story-bar.test.ts::accepts an array, absent and disabled`
@@ -30,11 +41,19 @@ writes produce patches, revalidated against live targets and option/range constr
 and runtime/story reports before enabling a control; missing targets stay disabled. Serialize settings updates until acknowledged;
 discard pending changes and confirmations on generation change. Actions are not replayable.
 
-For P1 v2, the two-endpoint harness keeps applied args, selected Fixture alternatives and Script state scoped to document and Frame
-generation (req-5bc002). Only explicit valid commands against currently reported targets can change state; reports never echo.
-Replacement carries only declared input selections, never pending/one-shot Script operations; discard retired-generation results.
-Unsupported generic settings/actions never dispatch or receive a success ACK. New-format inline/overflow stores and generic control
-dispatch are P2; retain the complete legacy behavior.
+For v2 the real Host uses one controlled store shared by inline/overflow, scoped to registered session/source/graph,
+story, document and ready Frame generation (req-5bc002). Join matching static Bar and actual arg/runtime/Fixture/Script reports;
+revalidate live targets, types, options/ranges/step and enabled state at dispatch on both endpoints. Only explicit writes send
+commands. Keep one active command and bounded current-generation pending writes, coalescing only value edits, never actions;
+serialize through ACKs. Reports and confirmed applied values never echo. Reject wrong origin/identity, stale sequence/receipt,
+unknown/disabled target, invalid value or busy generation.
+Do not label requested values applied until correlated success; on failure report actual state/error, not a fabricated rollback.
+
+Settings writes use the typed binding in the ready Frame and await bounded work/idle; actions execute once, with request receipt
+deduplication, never replayed on retry or replacement. Retain P1 remount/reset for args/Fixture changes (req-cp1002/1005):
+only declared inputs carry, not transient setting writes, pending confirmations, action or Script progress. New ready reports reset
+the store. Fixture switcher addresses the reported slot and named choice/preset; no implicit overlapping Layers or fallback.
+Keep complete legacy behavior.
 
 Source: `host/src/storyBarModel.ts`.
 - Verified-by: `test:tests/story-bar.test.ts::reports do not echo, typed writes queue, and a new generation drops pending writes`
@@ -54,6 +73,12 @@ name/Bar fields without evaluating Layer/atom expressions; resolve helper identi
 computed/dynamic metadata and ambiguous/overwriting parameter spreads with locations. Apply preview/meta/story/extend precedence,
 atomic Bar replacement, schema/bounds and absence/false distinctions. Name/Bar projection must equal both native and portable
 effective annotations; no adopter execution/headless evaluation. Legacy extraction/cache and routing are unchanged.
+
+P2 uses that same non-executing parser on explicitly supplied, bounded preview/story texts for each validated dev source
+revision (req-cp2001/2). The CLI resolves permitted paths only at the consumer boundary, not in the semantic AST reader.
+The service validates the registered index/Bar projection before publishing it, associates it with the exact session/source and
+affected graph revision, distinguishes invalid/missing/unavailable and last-good stale data, and rejects mismatched or late
+results. The Host enables no control on stale metadata; no separate headless evaluation of new-format annotations.
 
 Source: `service/bars.ts`, `cli/main.ts` (legacy).
 - Verified-by: `test:tests/story-bar.test.ts::failed extraction is not cached and retries after backoff without crossing builds`
