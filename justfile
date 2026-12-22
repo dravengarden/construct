@@ -40,11 +40,11 @@ verify-format:
 verify-canvas:
     bash packages/verify-canvas.sh
 
-verify-clio:
-    bash observability/clio/check.sh
+verify-vela:
+    bash observability/vela/check.sh
 
 # Gate: required before every commit.
-verify: spec-check typecheck lint test verify-clio build verify-format verify-canvas
+verify: spec-check typecheck lint test verify-vela build verify-format verify-canvas
     nix build .#default --no-link
     nix flake check
 

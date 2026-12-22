@@ -2,7 +2,7 @@
  * Host error and performance telemetry (after Matrix's observability and
  * PerformanceMonitor): events queue in memory and ship in small batches to
  * the service's same-origin `/api/telemetry`, which stores them locally as a
- * Clio stream for later AI analysis. Losing a few records is acceptable;
+ * Vela stream for later AI analysis. Losing a few records is acceptable;
  * never record story content, text the reviewer typed, or full URLs.
  */
 type Level = 'debug' | 'info' | 'warning' | 'error';

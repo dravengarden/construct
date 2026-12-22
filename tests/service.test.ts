@@ -406,7 +406,7 @@ describe('telemetry intake', () => {
   test('accepts same-origin browser batches behind the CSRF gate', async () => {
     const { fetch, dir } = await setup();
     const { Telemetry, summarize } = await import('../service/telemetry');
-    const telemetry = new Telemetry(path.join(dir, 'tel'), { clioBin: null });
+    const telemetry = new Telemetry(path.join(dir, 'tel'), { velaBin: null });
     const { createFetchHandler: make, EventHub: Hub } = await import('../service/http');
     const handler = make({
       ...(await setup()),

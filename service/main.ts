@@ -29,8 +29,8 @@ export interface ServeOptions {
   agentUids: number[];
   /** Former Host origins; requests for them are redirected to hostOrigin. */
   legacyOrigins?: string[];
-  /** `clio` binary that compresses and retains the telemetry stream; null prunes raw files. */
-  clioBin?: string | null;
+  /** `vela` binary that compresses and retains the telemetry stream; null prunes raw files. */
+  velaBin?: string | null;
   /** Independent route reader; production remains disabled until G-route. */
   canvasRoutes?: RouteReader;
   canvasFetcher?: DevFetcher;
@@ -98,8 +98,8 @@ export function serve(opts: ServeOptions): { stop(): void } {
       canvasBusy = false;
     }
   }, 2000);
-  // Errors and performance for later AI analysis (Clio LogFs, local only).
-  const telemetry = new Telemetry(path.join(opts.stateDir, 'telemetry'), { clioBin: opts.clioBin ?? null });
+  // Errors and performance for later AI analysis (Vela LogFs, local only).
+  const telemetry = new Telemetry(path.join(opts.stateDir, 'telemetry'), { velaBin: opts.velaBin ?? null });
   telemetry.start();
   const crash = (event: string) => (e: unknown) =>
     telemetry.record({
@@ -289,6 +289,7 @@ export function serve(opts: ServeOptions): { stop(): void } {
     navigate: (t) => events.navigate(t),
     allowedUids: opts.agentUids,
     telemetryDir: telemetry.dir,
+    velaBin: opts.velaBin ?? null,
   });
   console.log(`construct serving ${opts.hostOrigin} on ${opts.listen}:${server.port}; agent socket ${sockPath}`);
 

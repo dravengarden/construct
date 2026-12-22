@@ -15,7 +15,7 @@ references. Living Specs take precedence for normative requirements.
 
 - [Living Specs](../specs/README.md) — canonical requirements and area map.
 - [Agent skill](../skills/construct/SKILL.md) — review workflow.
-- [Clio telemetry](clio-telemetry.md) — local diagnostics, offline plans and replay.
+- [Vela telemetry](vela-telemetry.md) — local diagnostics, offline plans and replay.
 - [Desktop shell guide](../desktop/README.md) — Mac build and installation.
 - [Brand asset guide](../brand/README.md) — ray-traced mark and regeneration.
 
