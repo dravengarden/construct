@@ -5,6 +5,17 @@ import path from 'node:path';
 import { acceptHostBatch, POLICY, summarize, Telemetry } from '../service/telemetry';
 import { tmpdir } from './fixtures';
 
+// The Hawk `clio` wrapper points VELA_SOURCES at the host-wide sources, which
+// take precedence over --dir. Name the test stream as the only source instead.
+function clioEnv(dir: string) {
+  const file = path.join(tmpdir('construct-sources-'), 'sources.json');
+  fs.writeFileSync(
+    file,
+    JSON.stringify({ version: 1, sources: [{ kind: 'log_fs', name: 'test', path: dir, priority: 1 }] }),
+  );
+  return { ...process.env, VELA_SOURCES: file };
+}
+
 describe('telemetry', () => {
   test('host batches are validated: closed event names, no secret keys, bounded text', () => {
     const now = Date.now();
@@ -69,7 +80,9 @@ describe('telemetry', () => {
     expect(JSON.parse(row)).toMatchObject({ event_name: 'perf.pan_frame' });
     expect(JSON.parse(row).attributes).toEqual({ frames: 3 });
     expect(attrs.event_name).toBe('shadow');
-    const query = JSON.parse(execFileSync('clio', ['query', '--dir', dir, '--json'], { encoding: 'utf8' }));
+    const query = JSON.parse(
+      execFileSync('clio', ['query', '--dir', dir, '--json'], { encoding: 'utf8', env: clioEnv(dir) }),
+    );
     expect(query.records[0].code).toBe('perf.pan_frame');
   });
 
@@ -87,7 +100,7 @@ describe('telemetry', () => {
     // Force a real seal on each pass without waiting an hour.
     fs.writeFileSync(path.join(dir, 'policy.json'), JSON.stringify({ ...POLICY, segment_bytes: 4096 }));
     const inspect = (command: string) =>
-      JSON.parse(execFileSync('clio', [command, '--dir', dir, '--json'], { encoding: 'utf8' }));
+      JSON.parse(execFileSync('clio', [command, '--dir', dir, '--json'], { encoding: 'utf8', env: clioEnv(dir) }));
     const expected: string[] = [];
     for (let i = 1; i <= 3; i++) {
       t.record({ level: 'info', source: 'server', event: `server.batch${i}`, msg: 'x'.repeat(4200) });
