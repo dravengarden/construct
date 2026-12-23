@@ -1,6 +1,6 @@
-// The part of the story check that runs inside the story document. It is sent
-// as source text before any page script, so it must not reference anything
-// outside its own body.
+// The parts of the story check that run inside the story document. They are
+// sent as source text, so a function here must not reference anything outside
+// its own body.
 export type StoryContent = 'content' | 'paint' | 'nothing';
 export interface StoryState {
   readonly finished: boolean;
@@ -164,4 +164,52 @@ export function observeStory(stateKey: string, probeKey: string): void {
       };
     },
   });
+}
+
+// Gives the document the variables that a Frame of the interactive Canvas has.
+export function declareSafeArea(insets: Readonly<Record<string, number>>): void {
+  if (window !== window.top) return;
+  const set = () => {
+    if (!document.documentElement) return false;
+    for (const [side, value] of Object.entries(insets))
+      document.documentElement.style.setProperty(`--construct-safe-area-${side}`, `${value}px`);
+    return true;
+  };
+  if (set()) return;
+  const observer = new MutationObserver(() => {
+    if (set()) observer.disconnect();
+  });
+  observer.observe(document, { childList: true });
+}
+
+// Before a picture: stops what looks different at every moment, in the story
+// and in the same-origin pages that it contains. Returns whether they are
+// loaded. It is called again until they are, because a page in a frame may
+// have its own clock and cannot wait by itself.
+export function holdStill(): boolean {
+  let ready = true;
+  const visit = (page: Document) => {
+    const view = page.defaultView as (Window & typeof globalThis) | null;
+    if (!view) return;
+    if (page.readyState !== 'complete' || page.fonts.status === 'loading') ready = false;
+    if ([...page.images].some((image) => image.src && !image.complete && image.loading !== 'lazy')) ready = false;
+    const held = '--construct-held';
+    if (page.documentElement && !page.documentElement.style.getPropertyValue(held)) {
+      page.documentElement.style.setProperty(held, '1');
+      const sheet = new view.CSSStyleSheet();
+      sheet.replaceSync('*, ::before, ::after { caret-color: transparent !important; }');
+      page.adoptedStyleSheets.push(sheet);
+    }
+    for (const animation of page.getAnimations()) {
+      // One that follows a scroll position does not move by itself.
+      if (animation.playState !== 'running' || animation.timeline !== page.timeline) continue;
+      if (animation.effect?.getComputedTiming().endTime === Number.POSITIVE_INFINITY) {
+        animation.pause();
+        animation.currentTime = 0;
+      } else animation.finish();
+    }
+    for (const frame of page.querySelectorAll('iframe')) if (frame.contentDocument) visit(frame.contentDocument);
+  };
+  visit(document);
+  return ready;
 }

@@ -6,6 +6,7 @@ import {
   readdirSync,
   readFileSync,
   rmSync,
+  symlinkSync,
   writeFileSync,
 } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -22,8 +23,9 @@ import {
   StoryCheckInputError,
   type StoryWindow,
   summary,
+  windowName,
 } from '../construct-core/src/story-check';
-import { declaredWindows, deviceWindow } from '../construct-core/src/story-devices';
+import { declaredWindows, deviceWindow, frameWindow } from '../construct-core/src/story-devices';
 import type { StoryState } from '../construct-core/src/story-page';
 
 let scratch: string;
@@ -206,7 +208,10 @@ function receive({ id, method, params, sessionId }) {
   if (method === 'Target.attachToTarget') return answer(id, { sessionId: params.targetId });
   if (method.startsWith('Emulation.')) appendFileSync(${JSON.stringify(log)}, JSON.stringify({ method, params }) + '\\n');
   if (method === 'Emulation.setDeviceMetricsOverride') widths[sessionId] = params.width;
+  if (method === 'Page.setFontSizes') appendFileSync(${JSON.stringify(log)}, JSON.stringify({ method, params }) + '\\n');
+  if (method === 'Page.captureScreenshot') return answer(id, { data: btoa('picture') }, sessionId);
   if (method !== 'Runtime.evaluate') return answer(id, {}, sessionId);
+  if (params.expression.startsWith('(function holdStill')) return answer(id, { result: { value: true } }, sessionId);
   const content = widths[sessionId] < ${until} ? 'content' : 'nothing';
   answer(id, { result: { value: { finished: true, phase: 'finished', problems: [], missing: [], busy: [], endless: [], revision: 1, content } } }, sessionId);
 }`;
@@ -256,6 +261,115 @@ function receive({ id, method, params, sessionId }) {
         screenOrientation: { type: 'landscapePrimary', angle: 0 },
       },
     ]);
+  });
+
+  it('applies the settings of a Frame, and names them in the result', async () => {
+    const window = frameWindow({
+      device: 'iphone18Pro',
+      orientation: 'landscape',
+      shell: 'pwa',
+      theme: 'dark',
+      textScale: 1.5,
+      reducedMotion: true,
+    });
+    const report = await run(900, new Map([['a--1', [deviceWindow('iphone18Pro'), window]]]));
+    expect(report.results[0]).not.toHaveProperty('settings');
+    expect(report.results[1]).toMatchObject({
+      device: 'iphone18Pro',
+      settings: { orientation: 'landscape', shell: 'pwa', theme: 'dark', textScale: 1.5, reducedMotion: true },
+    });
+    const calls = readFileSync(join(scratch, 'log'), 'utf8')
+      .trim()
+      .split('\n')
+      .map((line) => JSON.parse(line));
+    const only = (method: string) => calls.filter((call) => call.method === method).map((call) => call.params);
+    expect(only('Emulation.setDeviceMetricsOverride')[1]).toMatchObject({
+      width: 874,
+      height: 402,
+      screenWidth: 874,
+      screenHeight: 402,
+      screenOrientation: { type: 'landscapePrimary', angle: 90 },
+    });
+    expect(only('Emulation.setEmulatedMedia')).toEqual([
+      {
+        features: [
+          { name: 'prefers-color-scheme', value: 'dark' },
+          { name: 'prefers-reduced-motion', value: 'reduce' },
+        ],
+      },
+    ]);
+    expect(only('Page.setFontSizes')).toEqual([{ fontSizes: { standard: 24, fixed: 20 } }]);
+    expect(only('Emulation.setSafeAreaInsetsOverride')).toEqual([
+      { insets: { top: 0, topMax: 0, right: 62, rightMax: 62, bottom: 21, bottomMax: 21, left: 62, leftMax: 62 } },
+    ]);
+  });
+
+  // A stand-in browser takes seconds to close, because it does not answer.
+  describe('pictures', { timeout: 60_000 }, () => {
+    const directory = () => join(scratch, 'pictures');
+    const pictures = (options: Partial<Parameters<typeof checkStories>[0]> = {}) =>
+      checkStories({
+        jobs: 1,
+        settleMs: 300,
+        pictures: directory(),
+        ...options,
+        // Both write to a fixed place, so only one may be made.
+        storybook: options.storybook ?? storybook(['a--1']),
+        chromium: options.chromium ?? fakeBrowser(responsive(2000, join(scratch, 'log'))),
+      });
+
+    it('writes one per rendering, named after story, device and settings', async () => {
+      const dark = frameWindow({ device: 'iphone18Pro', shell: 'pwa', theme: 'dark', textScale: 1.5 });
+      const report = await pictures({
+        storybook: storybook(['a--1', 'a--2']),
+        windows: new Map([['a--1', [deviceWindow('iphone18Pro'), dark]]]),
+      });
+      const names = ['a--1@iphone18Pro.png', 'a--1@iphone18Pro@pwa@dark@text-1.5.png', 'a--2@default.png'];
+      expect(report.results.map((r) => r.picture)).toEqual(names.map((file) => ({ file, stable: true })));
+      expect(readdirSync(directory()).sort()).toEqual([...names].sort());
+      expect(readFileSync(join(directory(), names[0]!), 'utf8')).toBe('picture');
+    });
+
+    it('says when a picture never settles, and reports none without the option', async () => {
+      const changing = responsive(2000, join(scratch, 'log')).replace(
+        "btoa('picture')",
+        'btoa(String(process.hrtime()))',
+      );
+      const report = await pictures({ chromium: fakeBrowser(changing), storyTimeoutMs: 1000 });
+      expect(report).toMatchObject({ ok: true, results: [{ picture: { file: 'a--1@default.png', stable: false } }] });
+      expect((await pictures({ pictures: undefined })).results[0]).not.toHaveProperty('picture');
+    });
+
+    it('never writes outside its directory', async () => {
+      for (const id of ['../a--1', 'a/../../b', 'a\\b', '.a', 'a\u0000b'])
+        await expect(pictures({ storybook: storybook([id]) }), id).rejects.toThrow(/cannot name a picture/);
+      expect(existsSync(directory())).toBe(false);
+      await expect(pictures({ storybook: storybook(['A--1', 'a--1']) })).rejects.toThrow(/the same picture/);
+
+      // A link with the name of a picture is replaced, not followed.
+      const outside = join(scratch, 'outside.png');
+      writeFileSync(outside, 'not ours');
+      mkdirSync(directory());
+      symlinkSync(outside, join(directory(), 'a--1@default.png'));
+      await pictures();
+      expect(readFileSync(outside, 'utf8')).toBe('not ours');
+      expect(readFileSync(join(directory(), 'a--1@default.png'), 'utf8')).toBe('picture');
+
+      await expect(pictures({ pictures: outside })).rejects.toThrow(/Not a directory for pictures/);
+    });
+
+    it('leaves no picture of an earlier run for a story that did not finish', async () => {
+      await pictures();
+      const windows = devices('a--1', 'iphoneSE', 'iphone17');
+      await pictures({ windows });
+      expect(readdirSync(directory())).toHaveLength(3);
+      const slow = { storyTimeoutMs: 300, totalTimeoutMs: 300 };
+      const report = await pictures({ chromium: fakeBrowser(mute), windows, ...slow });
+      expect(report.results.map((r) => r.status)).toEqual(['fail', 'not-run']);
+      for (const result of report.results) expect(result).not.toHaveProperty('picture');
+      // Files that this run does not name stay.
+      expect(readdirSync(directory())).toEqual(['a--1@default.png']);
+    });
   });
 
   it('still rejects a story that shows nothing on any of its devices', async () => {
@@ -323,7 +437,7 @@ export default c({ title: 'A', sections: [section('S', [${frames}]), section('T'
   }
   const read = async (root: string, ...paths: string[]) =>
     Object.fromEntries(
-      [...(await declaredWindows(join(root, 'out'), paths, root))].map(([id, all]) => [id, all.map((w) => w.device)]),
+      [...(await declaredWindows(join(root, 'out'), paths, root))].map(([id, all]) => [id, all.map(windowName)]),
     );
 
   it('collects each device of a story once, in the order of its Frames', async () => {
@@ -333,9 +447,38 @@ export default c({ title: 'A', sections: [section('S', [${frames}]), section('T'
       ),
       'ui/b/b.canvas.ts': document("frame('t', Second, { device: 'ipadMini' })", '../a.stories.tsx'),
     });
-    expect(await read(root, 'ui')).toEqual({ 'a--one': ['iphone18Pro', 'iphoneSE'], 'a--two': ['ipadMini'] });
-    expect(await read(root, 'ui/a.canvas.ts')).toEqual({ 'a--one': ['iphone18Pro', 'iphoneSE'] });
+    expect(await read(root, 'ui')).toEqual({
+      'a--one': ['iphone18Pro', 'iphone18Pro dark', 'iphoneSE'],
+      'a--two': ['ipadMini'],
+    });
+    expect(await read(root, 'ui/a.canvas.ts')).toEqual({ 'a--one': ['iphone18Pro', 'iphone18Pro dark', 'iphoneSE'] });
     expect(await read(root, 'ui/a.canvas.ts', 'ui')).toEqual(await read(root, 'ui'));
+  });
+
+  it('renders a declared default like an omitted one', async () => {
+    const root = project({
+      'ui/a.canvas.ts': document(
+        [
+          "device: 'iphone18Pro'",
+          "device: 'iphone18Pro', orientation: 'portrait', shell: 'browser', theme: 'light', textScale: 1, reducedMotion: false",
+          "device: 'ipadMini'",
+          // A tablet browser has a safe area, which a Frame gets by saying so.
+          "device: 'ipadMini', shell: 'browser'",
+          "device: 'desktop-1512', shell: 'pwa'",
+        ]
+          .map((options, i) => `frame('${i}', One, { ${options} })`)
+          .join(', '),
+      ),
+    });
+    const windows = (await declaredWindows(join(root, 'out'), ['ui'], root)).get('a--one')!;
+    expect(windows.map(windowName)).toEqual([
+      'iphone18Pro',
+      'ipadMini',
+      'ipadMini browser',
+      'desktop-1512 pwa',
+      'iphoneSE',
+    ]);
+    expect(windows.map((window) => window.safeArea?.bottom)).toEqual([undefined, undefined, 20, undefined, undefined]);
   });
 
   it('is an input error when it cannot be followed, never the default window', async () => {

@@ -58,6 +58,16 @@ try {
       width: innerWidth,
       height: innerHeight,
       visual: visualViewport?.height,
+      // What the same insets are in standard CSS. No page can set env(), so a
+      // Frame has them only as variables.
+      env: (() => {
+        const probe = document.body.appendChild(document.createElement('div'));
+        probe.style.cssText =
+          'padding-bottom: env(safe-area-inset-bottom, 1px); padding-top: var(--construct-safe-area-bottom, env(safe-area-inset-bottom, 1px))';
+        const { paddingBottom, paddingTop } = getComputedStyle(probe);
+        probe.remove();
+        return { standard: paddingBottom, withVariable: paddingTop };
+      })(),
       overlap: document.documentElement.style.getPropertyValue('--construct-keyboard-overlap'),
       safe: Object.fromEntries(
         ['top', 'right', 'bottom', 'left'].map((side) => [
@@ -128,6 +138,8 @@ try {
     tabletMeasured.safe,
     Object.fromEntries(Object.entries(geometry.safe).map(([k, v]) => [k, `${v}px`])),
   );
+  assert.equal(geometry.safe.bottom, 20);
+  assert.deepEqual(tabletMeasured.env, { standard: '0px', withVariable: '20px' });
   assert.equal(await renderer.evaluate(() => document.documentElement.dataset.constructTheme), 'dark');
   expectOutcome(await bridge('document'), true);
 

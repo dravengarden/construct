@@ -135,8 +135,10 @@ bounded Effect Cause reach v2.
 One `*.canvas.ts` module contains only named value imports (aliases allowed) from the core Canvas DSL and relative `*.stories` modules
 plus one top-level `export default canvas({ title: String, sections: [Section, ...] })`. Section = `section(String, [Entry, ...])`
 or `section(String, [Entry, ...], { flow: [String, String, ...] })`. Entry = `frame(String, StoryRef, { device: DeviceId,
-fixture?: String, theme?: Theme })` or `variants(StoryRef, "./drafts/<brief>/*.variant.tsx")`. Strings (not templates), arrays and objects are literals; StoryRef is a named Story import, DeviceId
-a catalogue key, Theme 'light' or 'dark' (omit to inherit). The glob's brief is a nonempty literal name
+fixture?: String, theme?: Theme, orientation?: Orientation, shell?: Shell, textScale?: Number, reducedMotion?: Boolean })` or `variants(StoryRef, "./drafts/<brief>/*.variant.tsx")`. Strings (not templates), arrays and objects are literals; StoryRef is a named Story import, DeviceId
+a catalogue key, Theme 'light' or 'dark' (omit to inherit), Orientation and Shell the catalogue's values (no landscape desktop),
+textScale from 0.5 to 4. The check of built Stories (req-cp1010) applies these settings; the interactive Canvas applies only the
+theme, and its reviewer chooses orientation and shell. The glob's brief is a nonempty literal name
 (letters/digits/underscore/hyphen). Bind helper calls to their named core imports, including aliases. No other statements,
 default/namespace/side-effect imports, spreads, computed keys/properties, dynamic expressions/calls, unknown fields, duplicates or
 malformed syntax. Require unique section titles, named frame titles and Variant groups (StoryRef + glob) within each section. The optional literal
@@ -231,10 +233,16 @@ explicitly allowed, and a refused update leaves the file unchanged. Usage and in
 Core also ships the `construct-stories` bin. Given a built Storybook and a Chromium executable it renders every Story in its own
 browser context and fails on render, play, uncaught and console errors, failed reports, a missing Service (named with Story and
 reader), and an undeclared empty or wrongly declared Story. It applies the Canvas idle rule to
-animations: an endless CSS animation is accepted and listed. Given Canvas documents, it renders a Story once on every distinct
-device its Frames declare (upright browser web view, screen, pixel ratio, touch, pointer and hover from the catalogue) instead of the
-default 1280x800 window, and the Story must pass on each. A Frame that cannot be matched to the build is an input error. A Story may
-show nothing on one device if it shows something on another; that is listed. Each result names its device. It speaks the DevTools protocol over inherited pipes with no further
+animations: an endless CSS animation is accepted and listed. Given Canvas documents, it renders a Story once for every distinct
+device and settings its Frames declare (web view, screen, pixel ratio, touch, pointer and hover from the catalogue; upright in a
+browser unless declared) instead of the default 1280x800 window, and the Story must pass in each. Settings are orientation, shell,
+theme and reduced motion (media features) and text scale (default font size); a declared default equals an omitted one. A Frame
+that declares orientation or shell has the catalogue's safe area in `env(safe-area-inset-*)`, same-origin child pages included, and in
+the variables of an interactive Frame; one that declares neither keeps zero insets. A Frame that cannot be matched to the build is an input error. A Story may
+show nothing on one device if it shows something on another; that is listed. Each result names its device and settings.
+On request it writes one PNG per judged rendering, named by Story, device and settings, into one given directory and nowhere else,
+whatever a Story id or an existing link says. Moving content is held still first, after the judgement; equal inputs give equal bytes, and a
+picture that does not settle is reported. It compares nothing. It speaks the DevTools protocol over inherited pipes with no further
 dependency. Protocol calls, Stories and the run have deadlines; unreached Stories fail. It terminates the browser's process group
 and deletes only the one temporary directory it created, never a path derived from its contents.
 

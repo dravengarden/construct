@@ -35,6 +35,41 @@ it('indexes the closed Canvas grammar with aliases, options, literal globs and s
   );
 });
 
+it('indexes the settings of a Frame, and only the ones it declares', () => {
+  const frameWith = (options: string) =>
+    indexCanvas('a.canvas.ts', valid.replace("theme:'dark'", options)).sections[0]?.entries[0];
+  expect(frameWith("orientation:'landscape',shell:'pwa',textScale:1.5,reducedMotion:true")).toMatchObject({
+    orientation: 'landscape',
+    shell: 'pwa',
+    textScale: 1.5,
+    reducedMotion: true,
+  });
+  expect(Object.keys(frameWith("theme:'dark'")!)).toEqual([
+    'kind',
+    'title',
+    'story',
+    'device',
+    'fixture',
+    'theme',
+    'at',
+  ]);
+  for (const [options, message] of [
+    ["orientation:'up'", 'Unknown orientation'],
+    ["shell:'standalone'", 'Unknown shell'],
+    ["textScale:'large'", 'Text scale must be a number from 0.5 to 4'],
+    ['textScale:9', 'Text scale must be a number from 0.5 to 4'],
+    ['textScale:big', 'Expected literal JSON'],
+    ["reducedMotion:'reduce'", 'Reduced motion must be true or false'],
+  ] as const)
+    expect(() => frameWith(options), options).toThrow(new RegExp(`a\\.canvas\\.ts:4:\\d+: ${message}`));
+  expect(() =>
+    indexCanvas(
+      'a.canvas.ts',
+      valid.replace('iphone18Pro', 'desktop-1512').replace("theme:'dark'", "orientation:'landscape'"),
+    ),
+  ).toThrow(/A desktop device has no orientation/);
+});
+
 it('rejects malformed, computed, spread, duplicate, dynamic, unknown and nonliteral Canvas nodes with locations', () => {
   const bad = [
     valid.replace("device:'iphone18Pro'", 'device:chosen'),

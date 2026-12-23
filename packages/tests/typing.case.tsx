@@ -89,6 +89,15 @@ application.AppRuntime.atom(Other);
 // Canvas accepts actual CSF 4 factories and catalogue ids only.
 const indexedStory = meta.story({ ...scene({ fixtureName: 'typed', fixtures: emptyFixture() }) });
 frame('State', indexedStory, { device: 'iphone18Pro', theme: 'dark' });
+frame('Settings', indexedStory, {
+  device: 'iphone18Pro',
+  orientation: 'landscape',
+  shell: 'pwa',
+  textScale: 1.5,
+  reducedMotion: true,
+});
+// @ts-expect-error the home screen shell is 'pwa'
+frame('Invalid', indexedStory, { device: 'iphone18Pro', shell: 'standalone' });
 // @ts-expect-error unknown catalogue device
 frame('Invalid', indexedStory, { device: 'not-a-device' });
 // @ts-expect-error a framework component is not a Story reference

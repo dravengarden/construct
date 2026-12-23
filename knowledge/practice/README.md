@@ -259,14 +259,14 @@ an omitted one is not fetched for you:
 ```json
 {
   "dependencies": {
-    "@construct/runtime": "https://…/construct-runtime-0.2.1.tgz",
+    "@construct/runtime": "https://…/construct-runtime-0.3.0.tgz",
     "@effect/atom-react": "4.2.1",
     "effect": "4.2.1"
   },
   "devDependencies": {
-    "@construct/core": "https://…/construct-core-0.2.1.tgz",
-    "@construct/device-catalogue": "https://…/construct-device-catalogue-0.2.1.tgz",
-    "@construct/react": "https://…/construct-react-0.2.1.tgz",
+    "@construct/core": "https://…/construct-core-0.3.0.tgz",
+    "@construct/device-catalogue": "https://…/construct-device-catalogue-0.3.0.tgz",
+    "@construct/react": "https://…/construct-react-0.3.0.tgz",
     "@storybook/react": "11.0.4",
     "@storybook/react-vite": "11.0.4",
     "storybook": "11.0.4"
@@ -369,19 +369,125 @@ Rendered on: default window (39), iphone18Pro (3), desktop-1512 (1)
 - `--canvas` takes a `*.canvas.ts` file or a directory to search, and can be
   repeated. Run it in the directory where the Storybook was built. A Frame whose
   story is not in the Storybook is an error, never a silent fallback.
-- A story is rendered once on **every** distinct device that its Frames declare,
-  and must pass on each. It is then not rendered in the default window; declare
+- A story is rendered once for **every** distinct combination of device and
+  settings that its Frames declare, and must pass in each. It is then not rendered in the default window; declare
   a desktop device to keep a wide rendering. Other stories use the default.
-- The device comes from the catalogue: the web view of the device in a browser,
-  upright, with its screen size, pixel ratio, touch, and the `pointer` and
-  `hover` media features. The user agent stays that of the browser. The `theme`
-  and `fixture` of a Frame, and Variants, are not applied.
+- The device comes from the catalogue: its web view, screen size, pixel ratio,
+  touch, and the `pointer` and `hover` media features. Without settings it is
+  held upright and shows a browser. The user agent stays that of the browser.
+  The `fixture` of a Frame, and Variants, are not applied.
 - The default window has no pointer at all: neither `(pointer: fine)` nor
   `(hover: hover)` matches. A desktop device has a mouse.
 - A story may show nothing on one device if it shows something on another; the
   output lists where. `renders-nothing` still means nothing on all of them.
 - `--timeout` applies to each rendering, `--jobs` and `--total-timeout` to all of
-  them together. `--json` has one result per rendering, with its `device`.
+  them together. `--json` has one result per rendering, with its `device` and
+  `settings`.
+
+#### Orientation, shell, theme, text size and motion
+
+A Frame can declare more than its device:
+
+```ts
+frame('Home screen', Player, { device: 'iphone18Pro', shell: 'pwa' }),
+frame('Turned, large text', Player, {
+  device: 'iphone18Pro',
+  orientation: 'landscape',
+  theme: 'dark',
+  textScale: 1.5,
+  reducedMotion: true,
+}),
+```
+
+```text
+Rendered on: iphone18Pro pwa (1), iphone18Pro landscape dark text-1.5 reduced-motion (1)
+```
+
+| Field | Values | What the check applies |
+|---|---|---|
+| `orientation` | `portrait`, `landscape` | Web view, screen, `orientation` and `screen.orientation`. A desktop has none. |
+| `shell` | `browser`, `pwa` (home screen), `native` (web view of an app) | Size of the web view and its safe area |
+| `theme` | `light`, `dark` | `prefers-color-scheme` |
+| `textScale` | 0.5 to 4 | The browser's default font size, see below |
+| `reducedMotion` | `true`, `false` | `prefers-reduced-motion: reduce` |
+
+An omitted field and its default (`portrait`, `browser`, `light`, 1, `false`) are
+the same rendering. All of them also reach same-origin pages in an `iframe`. The
+interactive Canvas applies only `theme`: there the reviewer chooses the
+orientation and the shell, and text size and motion are those of their browser.
+
+- **Theme.** The check changes the media feature, nothing else. An environment
+  prelude that always passes `theme: 'light'` keeps `color-scheme: light`; read
+  the media feature there, as the
+  [consumer fixture](../../packages/tests/consumer/.storybook/environment.ts) does.
+- **Text size.** `textScale: 1.5` is what a reader gets who sets the browser's
+  default font size to 24 px. It scales `rem` and `em` sizes that start from the
+  default, the keywords such as `medium`, form controls and unstyled text, and
+  `em` in media queries. Sizes are rounded to whole pixels of the default size. It does
+  not scale text in `px`, or anything below a root font size in `px`. It is not
+  page zoom, not Android's enlargement of all text, and not iOS Dynamic Type
+  (`-apple-system-body`), and `env(preferred-text-scale)` stays 1.
+- **Shell.** `(display-mode: standalone)` does not match and `navigator.standalone`
+  is not set, because Chromium cannot emulate them. No status bar, browser bar or
+  home indicator is drawn, and no keyboard is shown.
+
+#### Safe areas
+
+With an `orientation` or a `shell`, the check gives the page the safe area of
+that web view from the catalogue, in standard CSS and in same-origin pages in an
+`iframe`:
+
+```css
+padding-bottom: env(safe-area-inset-bottom);
+```
+
+A real device reports these insets only to a page with `viewport-fit=cover` in
+its viewport tag, and otherwise keeps the page out of the area. The check always
+reports them, so it does not find a missing tag. A tablet browser has a safe area
+too. A Frame gets it by naming the shell, `shell: 'browser'`; without any of the
+two fields the insets stay 0.
+
+In the interactive Canvas a Frame is an `iframe` in the reviewer's browser, and no
+page can set `env()` for another one. It is 0 there, and the insets are the
+variables `--construct-safe-area-top`, `-right`, `-bottom` and `-left` on the root
+element. The check sets them as well. To see the safe area in both, and on a
+device, write once in the adopter's CSS:
+
+```css
+:root { --safe-bottom: var(--construct-safe-area-bottom, env(safe-area-inset-bottom, 0px)); }
+```
+
+A page in an `iframe` inside the story does not inherit variables. In the
+interactive Canvas it has no safe area unless the story copies them.
+
+#### Pictures
+
+```sh
+construct-stories --storybook storybook-static --chromium "$(command -v chromium)" \
+  --canvas src --pictures out/pictures
+```
+
+This writes one PNG per rendering, of the web view at the pixel ratio of the
+device: `<story>@<device>[@<setting>]….png`, for example
+`shell--menu@iphone18Pro@landscape@dark.png`, or `shell--menu@default.png` for the
+default window. In `--json` the name is `picture.file` of the result. Use them for
+review, or as input to a comparison of your own; the command compares nothing.
+
+- The directory is created if needed. Nothing is written outside it: a story whose
+  id contains a path is an error, and a link with the name of a picture is
+  replaced, not followed. Pictures that this run will write are removed first;
+  other files stay.
+- A picture is taken after the story was judged, also of a failed story. A story
+  that did not finish has none, and the last line counts them.
+- For the picture, endless animations are held at their first frame, finite ones
+  are finished, and the text caret is hidden, also in same-origin pages in an
+  `iframe`. Nothing else is held: a video, an animated image, a canvas, a clock or
+  random data differs between runs. A picture that still changed after five
+  seconds is listed, and has `picture.stable: false`.
+- The same build, browser, fonts and platform give the same bytes. Another browser
+  version or machine may not.
+- The browser runs with fixed color and font rasterization, so text can be placed
+  slightly differently than without `--pictures`.
 
 #### Limits
 

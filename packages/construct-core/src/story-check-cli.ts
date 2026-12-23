@@ -5,10 +5,10 @@ import { accessSync, constants, statSync } from 'node:fs';
 import { availableParallelism } from 'node:os';
 import { parseArgs } from 'node:util';
 import { BrowserError } from './browser';
-import { checkStories, StoryCheckInputError, type StoryResult } from './story-check';
+import { checkStories, StoryCheckInputError, type StoryResult, windowName } from './story-check';
 
 const USAGE = `Usage: construct-stories --storybook <dir> --chromium <file> [--story <id>]...
-                         [--canvas <path>]... [--jobs <n>] [--timeout <s>] [--settle <s>] [--total-timeout <s>]
+                         [--canvas <path>]... [--pictures <dir>] [--jobs <n>] [--timeout <s>] [--settle <s>] [--total-timeout <s>]
                          [--chromium-arg <arg>]... [--json]
 
 Renders every story of a built Storybook and fails on a render error, an
@@ -23,7 +23,10 @@ animation is accepted and listed; a finite one is waited for.
                        them; repeatable. A story is rendered on every device that
                        its Canvas Frames declare, instead of the default window of
                        1280x800, and must pass on each. Run it in the directory
-                       where the Storybook was built
+                       where the Storybook was built. The orientation, shell,
+                       theme, textScale and reducedMotion of a Frame are applied
+  --pictures <dir>     write one PNG per rendering into this directory, which is
+                       created if needed: <story>@<device>[@<setting>]....png
   --jobs <n>           stories rendered at the same time (default: half the CPUs, 1 to 8)
   --timeout <s>        limit for one story on one device (default 30)
   --settle <s>         wait for pending work after a story finished (default 2)
@@ -53,6 +56,7 @@ function parse(args: string[]) {
         chromium: { type: 'string' },
         story: { type: 'string', multiple: true },
         canvas: { type: 'string', multiple: true },
+        pictures: { type: 'string' },
         jobs: { type: 'string' },
         timeout: { type: 'string' },
         settle: { type: 'string' },
@@ -66,7 +70,7 @@ function parse(args: string[]) {
     throw new UsageError(error instanceof Error ? error.message : String(error));
   }
 }
-const where = ({ id, device }: StoryResult) => (device ? `${id} on ${device}` : id);
+const where = (result: StoryResult) => (result.device ? `${result.id} on ${windowName(result)}` : result.id);
 function report(result: StoryResult) {
   const { title, name, status, problems } = result;
   if (status === 'pass') return;
@@ -90,6 +94,7 @@ async function main(args: string[]): Promise<number> {
   } catch {
     throw new UsageError(`Not an executable file: ${chromium}`);
   }
+  if (values.pictures === '') throw new UsageError('--pictures requires a directory');
   const abort = new AbortController();
   let interrupted: NodeJS.Signals | undefined;
   const signals = ['SIGINT', 'SIGTERM', 'SIGHUP'] as const;
@@ -107,6 +112,7 @@ async function main(args: string[]): Promise<number> {
       storybook,
       chromium,
       ...(windows ? { windows } : {}),
+      ...(values.pictures ? { pictures: values.pictures } : {}),
       chromiumArgs: values['chromium-arg'],
       ...(values.story ? { stories: values.story } : {}),
       jobs: number('jobs', values.jobs, Math.min(8, Math.max(1, Math.floor(availableParallelism() / 2))), true),
@@ -134,11 +140,17 @@ async function main(args: string[]): Promise<number> {
     const failed = new Set(results.filter((r) => r.status !== 'pass').map((r) => r.id));
     if (windows) {
       const devices = new Map<string, number>();
-      for (const { device } of results) {
-        const name = device ?? 'default window';
+      for (const result of results) {
+        const name = windowName(result);
         devices.set(name, (devices.get(name) ?? 0) + 1);
       }
       console.log(`Rendered on: ${[...devices].map(([name, times]) => `${name} (${times})`).join(', ')}`);
+    }
+    if (values.pictures) {
+      const written = results.filter((r) => r.picture);
+      for (const r of written)
+        if (!r.picture!.stable) console.log(`Picture still changing when it was taken: ${r.picture!.file}`);
+      console.log(`Pictures: ${written.length} of ${results.length} written to ${values.pictures}`);
     }
     const scope = ids.size < result.total ? ` (selected from ${result.total})` : '';
     const notRun = new Set(results.filter((r) => r.status === 'not-run').map((r) => r.id)).size;

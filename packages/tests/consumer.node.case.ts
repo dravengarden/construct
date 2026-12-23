@@ -225,10 +225,14 @@ export class Items extends Context.Service<Items, { readonly url: string }>()('$
     await buildStorybook('storybook-static');
     const passed = await stories('storybook-static', '--settle', '0.5', '--canvas', 'stories');
     expect(passed).toMatchObject({ status: 0, left: false });
-    expect(passed.output).toContain('11 of 11 stories passed');
-    // Every device that a Canvas Frame declares, once; the rest as before.
-    expect(passed.output).toContain(
-      'Rendered on: iphone18Pro (5), default window (6), desktop-1512 (2), ipadPro11 (1)\n',
+    expect(passed.output).toContain('12 of 12 stories passed');
+    // Every device and setting that a Canvas Frame declares, once; the rest as before.
+    const line = /^Rendered on: (.*)$/m.exec(passed.output)?.[1]?.split(', ').sort();
+    expect(line).toEqual(
+      [
+        ...['default window (6)', 'desktop-1512 (2)', 'ipadPro11 (2)', 'ipadPro11 native (1)', 'iphone18Pro (6)'],
+        ...['iphone18Pro dark (1)', 'iphone18Pro landscape dark text-1.5 reduced-motion (1)', 'iphone18Pro pwa (1)'],
+      ].sort(),
     );
     // The control is absent on the wide one, and that is reported.
     expect(passed.output).toContain('Shows nothing here, but on another device: toolbar--everywhere on desktop-1512\n');
@@ -250,14 +254,49 @@ export class Items extends Context.Service<Items, { readonly url: string }>()('$
     );
     expect(JSON.parse(one.output)).toMatchObject({
       ok: true,
-      total: 11,
-      results: [{ id: 'toolbar--compact', device: 'iphone18Pro', status: 'pass', showsNothing: false }],
+      total: 12,
+      results: [
+        { id: 'toolbar--compact', device: 'iphone18Pro', status: 'pass', showsNothing: false },
+        { id: 'toolbar--compact', device: 'iphone18Pro', settings: { theme: 'dark' }, status: 'pass' },
+      ],
     });
     expect(await stories('storybook-static', '--canvas', 'src')).toMatchObject({
       status: 2,
       output: expect.stringContaining('No Canvas document (*.canvas.ts): src'),
     });
     expect(await stories('src')).toMatchObject({ status: 2, output: expect.stringContaining('Not a built Storybook') });
+  }, 120_000);
+
+  it('writes the same pictures in every run', async () => {
+    const run = async (name: string) => {
+      const directory = join(scratch, name);
+      const result = await stories(
+        'storybook-static',
+        '--settle',
+        '0.5',
+        '--canvas',
+        'stories',
+        '--pictures',
+        directory,
+      );
+      expect(result.output.slice(-4000)).toContain('Pictures: 20 of 20 written to ');
+      expect(result.output).not.toContain('Picture still changing');
+      expect(result).toMatchObject({ status: 0, left: false });
+      return Object.fromEntries(
+        readdirSync(directory).map((file) => [file, readFileSync(join(directory, file)).toString('base64')]),
+      );
+    };
+    const first = await run('pictures-1');
+    const second = await run('pictures-2');
+    expect(Object.keys(first)).toContain('settings--device@iphone18Pro@landscape@dark@text-1.5@reduced-motion.png');
+    // With endless animations, a focused field and a page in a frame.
+    expect(Object.keys(first).filter((file) => first[file] !== second[file])).toEqual([]);
+    const size = (file: string) => {
+      const png = Buffer.from(first[file]!, 'base64');
+      return [png.readUInt32BE(16), png.readUInt32BE(20)];
+    };
+    expect(size('settings--device@iphone18Pro.png')).toEqual([402 * 3, 728 * 3]);
+    expect(size('ripple--after-play@default.png')).toEqual([1280, 800]);
   }, 120_000);
 
   it('names the story and the Service after a merge that broke a composition, and every other failure', async () => {
@@ -338,6 +377,7 @@ export const Spins = meta.story({ render: () => { for (;;); } });
         'items--default': [],
         'items--pending': [],
         'items--empty': [],
+        'settings--device': [expect.stringMatching(/^play function: Unexpected settings, 1280x800/)],
         'sheet--open': [],
         'toolbar--compact': [expect.stringMatching(/^renders nothing: /)],
         'toolbar--device': [],

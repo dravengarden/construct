@@ -60,7 +60,10 @@ service dependencies.
    `--unlayered` file. Then render every story:
    `construct-stories --storybook <built dir> --chromium <file> --canvas <dir>`.
    A story that only a narrow screen shows needs a Canvas Frame with that
-   device, not the tag for an empty story. Fix a
+   device, not the tag for an empty story. Declare `orientation`, `shell`
+   (`browser`, `pwa`, `native`), `theme`, `textScale` and `reducedMotion` on a
+   Frame where the story looks different with them. Add `--pictures <dir>` to
+   look at every rendering. Fix a
    reported missing Service by providing its Fixture in the story; tag a story
    `renders-nothing` only when it is meant to be empty. In a unit test seed
    only the Services under test with `seedTest`. Do not widen pixel tolerance, auto-update reference

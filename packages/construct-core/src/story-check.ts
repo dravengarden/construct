@@ -5,14 +5,25 @@ import { readFile, stat } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { extname, join, resolve, sep } from 'node:path';
+import type { Orientation, SafeInsets, Shell } from '@construct/device-catalogue';
 import { Browser, BrowserError, CallTimeout, type ProtocolEvent } from './browser';
-import { observeStory, STORY_STATE, type StoryState } from './story-page';
+import { declareSafeArea, holdStill, observeStory, STORY_STATE, type StoryState } from './story-page';
+import { openPictures, PictureError, type WritePicture } from './story-pictures';
 import { RENDERS_NOTHING, STORY_PROBE } from './story-probe';
 
 export class StoryCheckInputError extends Error {}
 export interface StoryProblem {
   readonly kind: string;
   readonly message: string;
+}
+// What a Frame declares beside its device, without the values that a story has
+// anyway: upright, in a browser, light, with normal text and motion.
+export interface StorySettings {
+  readonly orientation?: Orientation;
+  readonly shell?: Shell;
+  readonly theme?: 'dark';
+  readonly textScale?: number;
+  readonly reducedMotion?: true;
 }
 // What a story is rendered in.
 export interface StoryWindow {
@@ -24,6 +35,8 @@ export interface StoryWindow {
   readonly screen?: { readonly width: number; readonly height: number };
   readonly pixelRatio: number;
   readonly touch: boolean;
+  readonly safeArea?: SafeInsets;
+  readonly settings?: StorySettings;
 }
 // One rendering. A story that declares several devices has a result for each.
 export interface StoryResult {
@@ -31,6 +44,8 @@ export interface StoryResult {
   readonly title: string;
   readonly name: string;
   readonly device: string | null;
+  // Absent when the Frame declares none.
+  readonly settings?: StorySettings;
   readonly status: 'pass' | 'fail' | 'not-run';
   readonly problems: readonly StoryProblem[];
   // Work that was still pending when the story was judged, such as a Fixture
@@ -42,6 +57,13 @@ export interface StoryResult {
   // Nothing was visible, as the story declares or because it shows its content
   // on another of its devices.
   readonly showsNothing: boolean;
+  // Only when pictures are requested, and the story could be judged. A picture
+  // that still changed after some seconds is not stable.
+  readonly picture?: StoryPicture;
+}
+export interface StoryPicture {
+  readonly file: string;
+  readonly stable: boolean;
 }
 export interface StoryCheckOptions {
   readonly storybook: string;
@@ -56,6 +78,8 @@ export interface StoryCheckOptions {
   readonly settleMs?: number;
   readonly totalTimeoutMs?: number;
   readonly callTimeoutMs?: number;
+  // Directory for one PNG per rendering; no other file is written there.
+  readonly pictures?: string | undefined;
   // Closes the browser and rejects.
   readonly signal?: AbortSignal;
   readonly onResult?: (result: StoryResult) => void;
@@ -79,6 +103,7 @@ interface Rendering {
   readonly window: StoryWindow;
   readonly state?: StoryState;
   readonly events: readonly StoryProblem[];
+  readonly picture?: StoryPicture;
   // Why the story could not be judged.
   readonly failure?: StoryProblem;
   readonly notRun?: true;
@@ -91,6 +116,21 @@ export const DEFAULT_WINDOW: StoryWindow = {
   pixelRatio: 1,
   touch: false,
 };
+const settingNames = ({ settings = {} }: Pick<StoryWindow, 'settings'>): string[] => [
+  ...(settings.orientation ? [settings.orientation] : []),
+  ...(settings.shell ? [settings.shell] : []),
+  ...(settings.theme ? [settings.theme] : []),
+  ...(settings.textScale ? [`text-${settings.textScale}`] : []),
+  ...(settings.reducedMotion ? ['reduced-motion'] : []),
+];
+// Distinct for windows that differ.
+export const windowName = (window: Pick<StoryWindow, 'device' | 'settings'>) =>
+  [window.device ?? 'default window', ...settingNames(window)].join(' ');
+const pictureName = (story: string, window: StoryWindow) =>
+  `${[story, window.device ?? 'default', ...settingNames(window)].join('@')}.png`;
+
+// For two equal captures. One takes up to a second where many run at a time.
+const PICTURE_MS = 5000;
 const POLL_MS = 50;
 const QUIET_POLLS = 3;
 const MAX_PROBLEMS = 8;
@@ -99,7 +139,45 @@ const delay = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve,
 // A headless browser reports no pointer at all, and only a launch option
 // changes that: (pointer: fine) and (hover: hover), as with a mouse.
 const MOUSE = '--blink-settings=primaryPointerType=4,availablePointerTypes=4,primaryHoverType=2,availableHoverTypes=2';
+// Pictures must not depend on the display settings of the machine or on how
+// earlier paints were batched.
+const PICTURE_ARGS = [
+  '--force-color-profile=srgb',
+  '--font-render-hinting=none',
+  '--disable-lcd-text',
+  '--disable-font-subpixel-positioning',
+  '--disable-partial-raster',
+];
+// The browser's own default sizes, which every relative size starts from.
+const fontSizes = (scale: number) => ({ standard: Math.round(16 * scale), fixed: Math.round(13 * scale) });
+function screenOrientation({ screen, touch }: StoryWindow) {
+  if (!screen || screen.height > screen.width) return { type: 'portraitPrimary', angle: 0 };
+  // A display is made that way; a phone or tablet has been turned.
+  return { type: 'landscapePrimary', angle: touch ? 90 : 0 };
+}
 const hasMouse = (window: StoryWindow) => window.device !== null && !window.touch;
+
+type ProtocolCall = [method: string, params: Record<string, unknown>];
+function emulateSettings({ settings = {}, safeArea }: StoryWindow): ProtocolCall[] {
+  const calls: ProtocolCall[] = [];
+  const features = [
+    ...(settings.theme ? [{ name: 'prefers-color-scheme', value: settings.theme }] : []),
+    ...(settings.reducedMotion ? [{ name: 'prefers-reduced-motion', value: 'reduce' }] : []),
+  ];
+  if (features.length) calls.push(['Emulation.setEmulatedMedia', { features }]);
+  if (settings.textScale) calls.push(['Page.setFontSizes', { fontSizes: fontSizes(settings.textScale) }]);
+  if (safeArea) {
+    // Max is the value while browser bars are hidden, which is the same here.
+    const insets = Object.entries(safeArea).flatMap(([side, inset]) => [
+      [side, inset],
+      [`${side}Max`, inset],
+    ]);
+    calls.push(['Emulation.setSafeAreaInsetsOverride', { insets: Object.fromEntries(insets) }]);
+    const source = `(${declareSafeArea.toString()})(${JSON.stringify(safeArea)});`;
+    calls.push(['Page.addScriptToEvaluateOnNewDocument', { source }]);
+  }
+  return calls;
+}
 
 export async function readStories(directory: string): Promise<Story[]> {
   const path = join(directory, 'index.json');
@@ -275,6 +353,26 @@ export function judgeStory(
   return problems;
 }
 
+// Two equal captures in a row show that nothing moves any more.
+async function takePicture(
+  send: (method: string, params?: Record<string, unknown>) => Promise<Record<string, unknown>>,
+  end: number,
+): Promise<{ stable: boolean; png: Buffer }> {
+  let last: string | undefined;
+  for (;;) {
+    const answer = await send('Runtime.evaluate', {
+      expression: `(${holdStill.toString()})()`,
+      returnByValue: true,
+    });
+    const ready = (answer.result as { value?: unknown } | undefined)?.value === true;
+    const data = String((await send('Page.captureScreenshot', { format: 'png' })).data);
+    const stable = ready && data === last;
+    if (stable || performance.now() >= end) return { stable, png: Buffer.from(data, 'base64') };
+    last = ready ? data : undefined;
+    await delay(POLL_MS);
+  }
+}
+
 export async function checkStories(options: StoryCheckOptions): Promise<StoryCheckReport> {
   const storyTimeout = options.storyTimeoutMs ?? 30_000;
   const settle = options.settleMs ?? 2_000;
@@ -292,6 +390,14 @@ export async function checkStories(options: StoryCheckOptions): Promise<StoryChe
   const queue = planned.flatMap((plan) => plan.windows.map((window, index) => ({ plan, window, index })));
 
   options.signal?.throwIfAborted();
+  let writePicture: WritePicture | undefined;
+  if (options.pictures !== undefined)
+    writePicture = await openPictures(
+      options.pictures,
+      queue.map(({ plan, window }) => pictureName(plan.story.id, window)),
+    ).catch((error: unknown) => {
+      throw error instanceof PictureError ? new StoryCheckInputError(error.message) : error;
+    });
   const server = await serve(options.storybook);
   const browsers = new Map<boolean, Browser>();
   const close = () => Promise.all([...browsers.values()].map((browser) => browser.close()));
@@ -301,7 +407,7 @@ export async function checkStories(options: StoryCheckOptions): Promise<StoryChe
     // Only the devices that need a mouse get a browser with one, so that the
     // default window is the same with and without them.
     for (const mouse of new Set(queue.map(({ window }) => hasMouse(window)))) {
-      const args = [...(mouse ? [MOUSE] : []), ...(options.chromiumArgs ?? [])];
+      const args = [...(mouse ? [MOUSE] : []), ...(writePicture ? PICTURE_ARGS : []), ...(options.chromiumArgs ?? [])];
       const browser = await Browser.launch(options.chromium, {
         ...(args.length ? { args } : {}),
         ...(options.callTimeoutMs ? { callTimeoutMs: options.callTimeoutMs } : {}),
@@ -316,6 +422,7 @@ export async function checkStories(options: StoryCheckOptions): Promise<StoryChe
       const events: StoryProblem[] = [];
       let state: StoryState | undefined;
       let failure: StoryProblem | undefined;
+      let picture: { file: string; stable: boolean; png: Buffer } | undefined;
       let contextId: unknown;
       let stop = () => {};
       let sessionId = '';
@@ -355,15 +462,13 @@ export async function checkStories(options: StoryCheckOptions): Promise<StoryChe
               ? {
                   screenWidth: window.screen.width,
                   screenHeight: window.screen.height,
-                  screenOrientation:
-                    window.screen.height > window.screen.width
-                      ? { type: 'portraitPrimary', angle: 0 }
-                      : { type: 'landscapePrimary', angle: 0 },
+                  screenOrientation: screenOrientation(window),
                 }
               : {}),
           }),
           // Also makes the pointer coarse and removes hover.
           ...(window.touch ? [send('Emulation.setTouchEmulationEnabled', { enabled: true, maxTouchPoints: 5 })] : []),
+          ...emulateSettings(window).map(([method, params]) => send(method, params)),
           send('Emulation.setFocusEmulationEnabled', { enabled: true }),
           send('Page.addScriptToEvaluateOnNewDocument', {
             source: `(${observeStory.toString()})(${JSON.stringify(STORY_STATE)}, ${JSON.stringify(STORY_PROBE)});`,
@@ -409,6 +514,12 @@ export async function checkStories(options: StoryCheckOptions): Promise<StoryChe
           // legitimate; judge what is on the screen after the settle time.
           if (performance.now() >= settleEnd) break;
         }
+        if (writePicture && state?.finished && !failure) {
+          // Holding the page still must not change what was judged.
+          stop();
+          const until = Math.min(end, performance.now() + PICTURE_MS);
+          picture = { file: pictureName(story.id, window), ...(await takePicture(send, until)) };
+        }
       } catch (error) {
         if (running.failure) throw running.failure;
         failure =
@@ -422,14 +533,19 @@ export async function checkStories(options: StoryCheckOptions): Promise<StoryChe
             .send('Target.disposeBrowserContext', { browserContextId: contextId }, { timeoutMs: 5000 })
             .catch(() => {});
       }
-      return { story, window, ...(state ? { state } : {}), events, ...(failure ? { failure } : {}) };
+      if (picture) await writePicture!(picture.file, picture.png);
+      return {
+        ...{ story, window, ...(state ? { state } : {}), events },
+        ...(picture ? { picture: { file: picture.file, stable: picture.stable } } : {}),
+        ...(failure ? { failure } : {}),
+      };
     }
 
     // Judged together, because a story can show nothing on one device and its
     // content on another, such as a control that only narrow screens have.
     function judge(renderings: readonly Rendering[]): StoryResult[] {
       return renderings.map((rendering) => {
-        const { story, window, state, events, failure, notRun } = rendering;
+        const { story, window, state, events, failure, notRun, picture } = rendering;
         const elsewhere = renderings.some(
           (other) => other !== rendering && !(other.state?.finished && other.state.content === 'nothing'),
         );
@@ -439,11 +555,13 @@ export async function checkStories(options: StoryCheckOptions): Promise<StoryChe
           title: story.title,
           name: story.name,
           device: window.device,
+          ...(window.settings ? { settings: window.settings } : {}),
           status: notRun ? 'not-run' : problems.length ? 'fail' : 'pass',
           problems,
           pending: state?.finished ? state.busy : [],
           endless: state?.finished ? state.endless : [],
           showsNothing: !!state?.finished && state.content === 'nothing',
+          ...(picture ? { picture } : {}),
         };
       });
     }
@@ -476,6 +594,7 @@ export async function checkStories(options: StoryCheckOptions): Promise<StoryChe
     return { ok: ordered.every((result) => result.status === 'pass'), total: all.length, results: ordered };
   } catch (error) {
     options.signal?.throwIfAborted();
+    if (error instanceof PictureError) throw new StoryCheckInputError(error.message);
     throw error instanceof BrowserError ? new BrowserError(`Story check stopped: ${error.message}`) : error;
   } finally {
     options.signal?.removeEventListener('abort', abort);

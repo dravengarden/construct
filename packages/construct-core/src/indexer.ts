@@ -1,6 +1,8 @@
-import { isDeviceId } from '@construct/device-catalogue';
+import { isDeviceId, type Orientation, type Shell } from '@construct/device-catalogue';
 import ts from 'typescript';
 import { type Bar, validateConstructBar } from './bar';
+import { frameSettingProblem } from './canvas';
+import type { Theme } from './environment';
 import { variantOptionsSchema } from './variant';
 import { boundedJson } from './wire';
 
@@ -79,6 +81,7 @@ class Reader {
 
 type ImportRef = { module: string; exported: string; local: string };
 const storyModule = /^\.\.?\/.*\.stories(?:\.[cm]?[jt]sx?)?$/;
+const frameSettings = ['orientation', 'shell', 'textScale', 'reducedMotion'] as const;
 const helpers = new Set(['canvas', 'frame', 'section', 'variants']);
 
 // A closed syntax walker: no Program/type checker, resolution, transpile,
@@ -165,20 +168,30 @@ export function indexCanvas(path: string, source: string) {
         const name = r.string(nameNode!);
         if (frameNames.has(name)) r.fail(nameNode!, 'Duplicate frame title');
         frameNames.add(name);
-        const options = r.properties(optionsNode!, ['device', 'fixture', 'theme']);
+        const options = r.properties(optionsNode!, ['device', 'fixture', 'theme', ...frameSettings]);
         const device = r.string(r.need(options, 'device', optionsNode!));
-        if (!isDeviceId(device)) r.fail(optionsNode!, 'Unknown catalogue device');
+        if (!isDeviceId(device)) return r.fail(optionsNode!, 'Unknown catalogue device');
         const fixture = options.get('fixture'),
           themeNode = options.get('theme');
         const theme = themeNode ? r.string(themeNode) : undefined;
-        if (theme !== undefined && theme !== 'light' && theme !== 'dark') r.fail(themeNode!, 'Unknown theme');
+        if (theme !== undefined && theme !== 'light' && theme !== 'dark') return r.fail(themeNode!, 'Unknown theme');
+        const settings: { orientation?: Orientation; shell?: Shell; textScale?: number; reducedMotion?: boolean } = {};
+        for (const key of frameSettings) {
+          const node = options.get(key);
+          if (!node) continue;
+          const setting = { [key]: literalJson(r, node) };
+          const problem = frameSettingProblem(device, setting);
+          if (problem) r.fail(node, problem);
+          Object.assign(settings, setting);
+        }
         return {
           kind: 'frame' as const,
           title: name,
           story: story(storyNode!),
           device,
           ...(fixture ? { fixture: r.string(fixture) } : {}),
-          ...(theme === undefined ? {} : { theme }),
+          ...(theme === undefined ? {} : { theme: theme satisfies Theme as Theme }),
+          ...settings,
           at: r.at(entry),
         };
       });
