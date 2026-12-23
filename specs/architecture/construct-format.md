@@ -90,7 +90,7 @@ CSS transitions/animations jump to end in capture; supported opt-ins are explici
 animations are defects needing adapters, not generic introspection. Typed per-Frame locale/timezone, actual viewport/theme affect
 render before loaders; reject unsupported settings. Freeze awaits idle, then holds virtual time after ACK until an explicit admitted
 operation requiring advancement (including cleanup); no background pump. Canvas real timers are not claimed frozen.
-Pin Hawk Nix Chromium, software raster/no LCD text/subpixel positioning, DPR, locale/timezone and bundled fonts. Immutable P1
+Pin Hawk Nix Chromium, software raster without partial redraws, no LCD text/subpixel positioning, DPR, locale/timezone and bundled fonts. Immutable P1
 references require zero differing pixels including antialiasing across fresh runs; noncanonical runs never update them.
 - Verified-by: `check:verify`
 

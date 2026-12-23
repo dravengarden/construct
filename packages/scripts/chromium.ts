@@ -12,6 +12,9 @@ export const chromiumArgs = [
   '--disable-gpu',
   '--disable-lcd-text',
   '--disable-font-subpixel-positioning',
+  // Redraw whole tiles. A partial redraw clips antialiased shapes, so their
+  // pixels depend on how earlier paints were batched, which varies with load.
+  '--disable-partial-raster',
   '--disable-dev-shm-usage',
   '--disable-background-timer-throttling',
   '--disable-renderer-backgrounding',
