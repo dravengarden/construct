@@ -58,7 +58,9 @@ service dependencies.
    instead of passing `--allow-growth`. Name generated code with `--exclude`
    and record a component without a layer, with its reason, in the
    `--unlayered` file. Then render every story:
-   `construct-stories --storybook <built dir> --chromium <file>`. Fix a
+   `construct-stories --storybook <built dir> --chromium <file> --canvas <dir>`.
+   A story that only a narrow screen shows needs a Canvas Frame with that
+   device, not the tag for an empty story. Fix a
    reported missing Service by providing its Fixture in the story; tag a story
    `renders-nothing` only when it is meant to be empty. In a unit test seed
    only the Services under test with `seedTest`. Do not widen pixel tolerance, auto-update reference

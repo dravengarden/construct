@@ -14,10 +14,23 @@ export interface StoryProblem {
   readonly kind: string;
   readonly message: string;
 }
+// What a story is rendered in.
+export interface StoryWindow {
+  // A device of the catalogue, or null for the default window.
+  readonly device: string | null;
+  readonly width: number;
+  readonly height: number;
+  // The whole screen, when the window does not fill it or has an orientation.
+  readonly screen?: { readonly width: number; readonly height: number };
+  readonly pixelRatio: number;
+  readonly touch: boolean;
+}
+// One rendering. A story that declares several devices has a result for each.
 export interface StoryResult {
   readonly id: string;
   readonly title: string;
   readonly name: string;
+  readonly device: string | null;
   readonly status: 'pass' | 'fail' | 'not-run';
   readonly problems: readonly StoryProblem[];
   // Work that was still pending when the story was judged, such as a Fixture
@@ -26,6 +39,9 @@ export interface StoryResult {
   // CSS animations without an end that ran when the story was judged. They are
   // accepted, because no later state would be more settled.
   readonly endless: readonly string[];
+  // Nothing was visible, as the story declares or because it shows its content
+  // on another of its devices.
+  readonly showsNothing: boolean;
 }
 export interface StoryCheckOptions {
   readonly storybook: string;
@@ -33,6 +49,8 @@ export interface StoryCheckOptions {
   readonly chromiumArgs?: readonly string[];
   // Exact story ids; all stories when omitted.
   readonly stories?: readonly string[];
+  // Where to render a story, by id; the default window for any other story.
+  readonly windows?: ReadonlyMap<string, readonly StoryWindow[]>;
   readonly jobs?: number;
   readonly storyTimeoutMs?: number;
   readonly settleMs?: number;
@@ -44,6 +62,7 @@ export interface StoryCheckOptions {
 }
 export interface StoryCheckReport {
   readonly ok: boolean;
+  // Stories in the Storybook, whether or not they were selected.
   readonly total: number;
   readonly results: readonly StoryResult[];
 }
@@ -52,13 +71,35 @@ interface Story {
   readonly title: string;
   readonly name: string;
   readonly tags: readonly string[];
+  readonly importPath?: string;
+  readonly exportName?: string;
+}
+interface Rendering {
+  readonly story: Story;
+  readonly window: StoryWindow;
+  readonly state?: StoryState;
+  readonly events: readonly StoryProblem[];
+  // Why the story could not be judged.
+  readonly failure?: StoryProblem;
+  readonly notRun?: true;
 }
 
-const VIEWPORT = { width: 1280, height: 800 };
+export const DEFAULT_WINDOW: StoryWindow = {
+  device: null,
+  width: 1280,
+  height: 800,
+  pixelRatio: 1,
+  touch: false,
+};
 const POLL_MS = 50;
 const QUIET_POLLS = 3;
 const MAX_PROBLEMS = 8;
 const delay = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
+
+// A headless browser reports no pointer at all, and only a launch option
+// changes that: (pointer: fine) and (hover: hover), as with a mouse.
+const MOUSE = '--blink-settings=primaryPointerType=4,availablePointerTypes=4,primaryHoverType=2,availableHoverTypes=2';
+const hasMouse = (window: StoryWindow) => window.device !== null && !window.touch;
 
 export async function readStories(directory: string): Promise<Story[]> {
   const path = join(directory, 'index.json');
@@ -72,7 +113,16 @@ export async function readStories(directory: string): Promise<Story[]> {
     throw new StoryCheckInputError(`Unsupported Storybook index: ${path}`);
   return Object.values(entries as Record<string, Partial<Story> & { type?: string }>).flatMap((entry) =>
     entry.type === 'story' && entry.id
-      ? [{ id: entry.id, title: entry.title ?? '', name: entry.name ?? '', tags: entry.tags ?? [] }]
+      ? [
+          {
+            id: entry.id,
+            title: entry.title ?? '',
+            name: entry.name ?? '',
+            tags: entry.tags ?? [],
+            ...(entry.importPath ? { importPath: entry.importPath } : {}),
+            ...(entry.exportName ? { exportName: entry.exportName } : {}),
+          },
+        ]
       : [],
   );
 }
@@ -196,6 +246,8 @@ export function judgeStory(
   story: Pick<Story, 'tags'>,
   state: StoryState | undefined,
   events: readonly StoryProblem[],
+  // The story shows something, or could not be judged, on another device.
+  elsewhere = false,
 ): StoryProblem[] {
   const missing = new Map<string, Set<string>>();
   for (const { service, reader } of state?.missing ?? [])
@@ -213,7 +265,7 @@ export function judgeStory(
   ];
   if (problems.length || !state?.finished) return problems;
   const declared = story.tags.includes(RENDERS_NOTHING);
-  if (state.content === 'nothing' && !declared)
+  if (state.content === 'nothing' && !declared && !elsewhere)
     problems.push({
       kind: 'renders nothing',
       message: `no visible text, control, image or box; if that is intended, add the tag '${RENDERS_NOTHING}'`,
@@ -233,20 +285,33 @@ export async function checkStories(options: StoryCheckOptions): Promise<StoryChe
   if (unknown.length) throw new StoryCheckInputError(`Unknown story: ${unknown.join(', ')}`);
   const stories = options.stories ? all.filter((story) => options.stories!.includes(story.id)) : all;
 
+  const planned = stories.map((story) => {
+    const windows = options.windows?.get(story.id);
+    return { story, windows: windows?.length ? windows : [DEFAULT_WINDOW], done: [] as Rendering[] };
+  });
+  const queue = planned.flatMap((plan) => plan.windows.map((window, index) => ({ plan, window, index })));
+
   options.signal?.throwIfAborted();
   const server = await serve(options.storybook);
-  let browser: Browser | undefined;
-  const abort = () => void browser?.close();
+  const browsers = new Map<boolean, Browser>();
+  const close = () => Promise.all([...browsers.values()].map((browser) => browser.close()));
+  const abort = () => void close();
   options.signal?.addEventListener('abort', abort, { once: true });
   try {
-    browser = await Browser.launch(options.chromium, {
-      ...(options.chromiumArgs ? { args: options.chromiumArgs } : {}),
-      ...(options.callTimeoutMs ? { callTimeoutMs: options.callTimeoutMs } : {}),
-    });
-    options.signal?.throwIfAborted();
-    const running = browser;
+    // Only the devices that need a mouse get a browser with one, so that the
+    // default window is the same with and without them.
+    for (const mouse of new Set(queue.map(({ window }) => hasMouse(window)))) {
+      const args = [...(mouse ? [MOUSE] : []), ...(options.chromiumArgs ?? [])];
+      const browser = await Browser.launch(options.chromium, {
+        ...(args.length ? { args } : {}),
+        ...(options.callTimeoutMs ? { callTimeoutMs: options.callTimeoutMs } : {}),
+      });
+      browsers.set(mouse, browser);
+      options.signal?.throwIfAborted();
+    }
 
-    async function check(story: Story): Promise<StoryResult> {
+    async function render(story: Story, window: StoryWindow): Promise<Rendering> {
+      const running = browsers.get(hasMouse(window))!;
       const end = Math.min(performance.now() + storyTimeout, deadline);
       const events: StoryProblem[] = [];
       let state: StoryState | undefined;
@@ -267,7 +332,8 @@ export async function checkStories(options: StoryCheckOptions): Promise<StoryChe
         const { targetId } = await send('Target.createTarget', {
           url: 'about:blank',
           browserContextId: contextId,
-          ...VIEWPORT,
+          width: window.width,
+          height: window.height,
         });
         sessionId = String((await send('Target.attachToTarget', { targetId, flatten: true })).sessionId);
         stop = running.listen(sessionId, (event) => {
@@ -280,7 +346,24 @@ export async function checkStories(options: StoryCheckOptions): Promise<StoryChe
           send('Runtime.enable'),
           send('Log.enable'),
           send('Inspector.enable'),
-          send('Emulation.setDeviceMetricsOverride', { ...VIEWPORT, deviceScaleFactor: 1, mobile: false }),
+          send('Emulation.setDeviceMetricsOverride', {
+            width: window.width,
+            height: window.height,
+            deviceScaleFactor: window.pixelRatio,
+            mobile: window.touch,
+            ...(window.screen
+              ? {
+                  screenWidth: window.screen.width,
+                  screenHeight: window.screen.height,
+                  screenOrientation:
+                    window.screen.height > window.screen.width
+                      ? { type: 'portraitPrimary', angle: 0 }
+                      : { type: 'landscapePrimary', angle: 0 },
+                }
+              : {}),
+          }),
+          // Also makes the pointer coarse and removes hover.
+          ...(window.touch ? [send('Emulation.setTouchEmulationEnabled', { enabled: true, maxTouchPoints: 5 })] : []),
           send('Emulation.setFocusEmulationEnabled', { enabled: true }),
           send('Page.addScriptToEvaluateOnNewDocument', {
             source: `(${observeStory.toString()})(${JSON.stringify(STORY_STATE)}, ${JSON.stringify(STORY_PROBE)});`,
@@ -339,48 +422,64 @@ export async function checkStories(options: StoryCheckOptions): Promise<StoryChe
             .send('Target.disposeBrowserContext', { browserContextId: contextId }, { timeoutMs: 5000 })
             .catch(() => {});
       }
-      const problems = [...judgeStory(story, state, events), ...(failure ? [failure] : [])];
-      return {
-        id: story.id,
-        title: story.title,
-        name: story.name,
-        status: problems.length ? 'fail' : 'pass',
-        problems,
-        pending: state?.finished ? state.busy : [],
-        endless: state?.finished ? state.endless : [],
-      };
+      return { story, window, ...(state ? { state } : {}), events, ...(failure ? { failure } : {}) };
     }
 
-    const results = new Array<StoryResult>(stories.length);
+    // Judged together, because a story can show nothing on one device and its
+    // content on another, such as a control that only narrow screens have.
+    function judge(renderings: readonly Rendering[]): StoryResult[] {
+      return renderings.map((rendering) => {
+        const { story, window, state, events, failure, notRun } = rendering;
+        const elsewhere = renderings.some(
+          (other) => other !== rendering && !(other.state?.finished && other.state.content === 'nothing'),
+        );
+        const problems = [...judgeStory(story, state, events, elsewhere), ...(failure ? [failure] : [])];
+        return {
+          id: story.id,
+          title: story.title,
+          name: story.name,
+          device: window.device,
+          status: notRun ? 'not-run' : problems.length ? 'fail' : 'pass',
+          problems,
+          pending: state?.finished ? state.busy : [],
+          endless: state?.finished ? state.endless : [],
+          showsNothing: !!state?.finished && state.content === 'nothing',
+        };
+      });
+    }
+
+    const results = new Map<string, StoryResult[]>();
     let next = 0;
     async function worker() {
-      while (next < stories.length) {
-        const index = next++;
-        const story = stories[index]!;
-        const result: StoryResult =
+      while (next < queue.length) {
+        const { plan, window, index } = queue[next++]!;
+        const { story, windows, done } = plan;
+        done[index] =
           performance.now() < deadline
-            ? await check(story)
+            ? await render(story, window)
             : {
-                id: story.id,
-                title: story.title,
-                name: story.name,
-                status: 'not-run',
-                problems: [{ kind: 'timeout', message: 'the total time ran out before this story' }],
-                pending: [],
-                endless: [],
+                story,
+                window,
+                events: [],
+                failure: { kind: 'timeout', message: 'the total time ran out before this story' },
+                notRun: true,
               };
-        results[index] = result;
-        options.onResult?.(result);
+        // Assigned entries only: the devices finish in any order.
+        if (Object.keys(done).length < windows.length) continue;
+        const judged = judge(done);
+        results.set(story.id, judged);
+        for (const result of judged) options.onResult?.(result);
       }
     }
-    await Promise.all(Array.from({ length: Math.min(options.jobs ?? 4, stories.length) }, worker));
-    return { ok: results.every((result) => result.status === 'pass'), total: all.length, results };
+    await Promise.all(Array.from({ length: Math.min(options.jobs ?? 4, queue.length) }, worker));
+    const ordered = stories.flatMap((story) => results.get(story.id) ?? []);
+    return { ok: ordered.every((result) => result.status === 'pass'), total: all.length, results: ordered };
   } catch (error) {
     options.signal?.throwIfAborted();
     throw error instanceof BrowserError ? new BrowserError(`Story check stopped: ${error.message}`) : error;
   } finally {
     options.signal?.removeEventListener('abort', abort);
-    await browser?.close();
+    await close();
     server.close();
   }
 }

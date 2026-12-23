@@ -124,12 +124,13 @@ const APPLE_DEVICES = {
 } as const;
 
 const DESKTOPS = [
-  [1280, 800],
-  [1470, 956],
-  [1512, 982],
-  [1728, 1117],
-  [1920, 1080],
-  [2560, 1440],
+  [1280, 800, 1],
+  // The default scaled sizes of built-in Retina displays.
+  [1470, 956, 2],
+  [1512, 982, 2],
+  [1728, 1117, 2],
+  [1920, 1080, 1],
+  [2560, 1440, 1],
 ] as const;
 export type DeviceId = keyof typeof APPLE_DEVICES | 'android-medium' | `desktop-${(typeof DESKTOPS)[number][0]}`;
 export interface DeviceSpec {
@@ -139,6 +140,9 @@ export interface DeviceSpec {
   readonly platform: Platform;
   readonly width: number;
   readonly height: number;
+  // Physical pixels per CSS pixel of the hardware. A Canvas Frame does not use
+  // it: it is drawn on the reviewer's screen, or at 1 for a reference.
+  readonly pixelRatio: number;
   readonly cornerRadius: number;
   readonly topCutout: Cutout;
   readonly hasHomeIndicator: boolean;
@@ -157,6 +161,7 @@ const rawDevices: DeviceSpec[] = [
       platform: d.family === 'iphone' ? 'ios' : 'ipados',
       width: d.width,
       height: d.height,
+      pixelRatio: d.id === 'iphoneSE' || d.family === 'ipad' ? 2 : 3,
       cornerRadius: d.cornerRadius,
       topCutout: d.topCutout,
       hasHomeIndicator: d.hasHomeIndicator,
@@ -173,6 +178,7 @@ const rawDevices: DeviceSpec[] = [
     platform: 'android',
     width: 412,
     height: 915,
+    pixelRatio: 2.625,
     cornerRadius: 28,
     topCutout: 'punch-hole',
     hasHomeIndicator: true,
@@ -182,13 +188,14 @@ const rawDevices: DeviceSpec[] = [
     keyboardHeightLandscape: 210,
   },
   ...DESKTOPS.map(
-    ([width, height]): DeviceSpec => ({
+    ([width, height, pixelRatio]): DeviceSpec => ({
       id: `desktop-${width}`,
       name: `Desktop ${width}×${height}`,
       kind: 'desktop',
       platform: 'desktop',
       width,
       height,
+      pixelRatio,
       cornerRadius: 0,
       topCutout: 'none',
       hasHomeIndicator: false,

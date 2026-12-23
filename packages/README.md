@@ -54,7 +54,7 @@ the `construct-authoring` and `construct-stories` gates are described in the
 `tests/consumer.node.case.ts` installs those tarballs outside the workspace,
 builds the adopter's Storybook and checks its stories, so it needs
 `CONSTRUCT_CHROMIUM`; `just verify-format` sets it.
-At version 0.2.0 with Effect 4.2.1 its production bundle is 142,115 bytes raw
+At version 0.2.1 with Effect 4.2.1 its production bundle is 142,115 bytes raw
 and 47,171 bytes gzip with React external (about 360 KB and 115 KB when React
 DOM is bundled too). The test enforces 95 KiB gzip with React external.
 

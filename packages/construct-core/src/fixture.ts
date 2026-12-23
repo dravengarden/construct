@@ -127,9 +127,19 @@ export function verifyProviders(fixtures: readonly ClosedFixture[], names?: read
   }
 }
 
-export function composeFixtures(fixtures: readonly ClosedFixture[], names?: readonly string[]): ClosedFixture {
+// The result keeps the Services and errors of the Fixtures that are known where
+// it is called, so it fits wherever a single typed Fixture does.
+export function composeFixtures<const Fixtures extends readonly ClosedFixture[]>(
+  fixtures: Fixtures,
+  names?: readonly string[],
+): Fixture<Layer.Success<Fixtures[number]>, Layer.Error<Fixtures[number]>> {
   verifyProviders(fixtures, names);
-  return fixtures.reduce<ClosedFixture>((earlier, later) => provideMergeFixtures(later, earlier), emptyFixture());
+  const composed = fixtures.reduce<ClosedFixture>(
+    (earlier, later) => provideMergeFixtures(later, earlier),
+    emptyFixture(),
+  );
+  // The fold forgets the types of its members, not the members.
+  return composed as unknown as Fixture<Layer.Success<Fixtures[number]>, Layer.Error<Fixtures[number]>>;
 }
 
 export type AtomSeed = (registry: AtomRegistry.AtomRegistry) => void;

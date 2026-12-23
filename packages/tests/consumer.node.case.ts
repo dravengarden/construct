@@ -132,6 +132,7 @@ describe('external adopter', () => {
 
   it('typechecks production modules, Fixtures, Scenes and Canvases under strict adopter options', async () => {
     await succeed('node_modules/.bin/tsc', ['--noEmit', '-p', 'tsconfig.json']);
+    await succeed('bun', ['stories/items.test.ts']);
   }, 120_000);
 
   it('ships only the runtime in a production bundle within its size budget', async () => {
@@ -222,9 +223,15 @@ export class Items extends Context.Service<Items, { readonly url: string }>()('$
 
   it('renders every story of its built Storybook without a declared exception', async () => {
     await buildStorybook('storybook-static');
-    const passed = await stories('storybook-static', '--settle', '0.5');
+    const passed = await stories('storybook-static', '--settle', '0.5', '--canvas', 'stories');
     expect(passed).toMatchObject({ status: 0, left: false });
-    expect(passed.output).toContain('8 of 8 stories passed');
+    expect(passed.output).toContain('11 of 11 stories passed');
+    // Every device that a Canvas Frame declares, once; the rest as before.
+    expect(passed.output).toContain(
+      'Rendered on: iphone18Pro (5), default window (6), desktop-1512 (2), ipadPro11 (1)\n',
+    );
+    // The control is absent on the wide one, and that is reported.
+    expect(passed.output).toContain('Shows nothing here, but on another device: toolbar--everywhere on desktop-1512\n');
     // A loading state is judged as it is shown, and that is reported.
     expect(passed.output).toContain('Still pending when judged: items--pending: ');
     // An endless focus animation after a click is accepted, and that is reported.
@@ -233,6 +240,22 @@ export class Items extends Context.Service<Items, { readonly url: string }>()('$
     expect(await stories('storybook-static', '--story', 'items--absent')).toMatchObject({
       status: 2,
       output: expect.stringContaining('Unknown story: items--absent'),
+    });
+    // Without the declaration the check sees the wide layout only.
+    const wide = await stories('storybook-static', '--story', 'toolbar--compact');
+    expect(wide).toMatchObject({ status: 1, output: expect.stringContaining('renders nothing: ') });
+    const one = await stories(
+      ...(['storybook-static', '--story', 'toolbar--compact', '--json'] as const),
+      ...['--canvas', 'stories/toolbar.canvas.ts'],
+    );
+    expect(JSON.parse(one.output)).toMatchObject({
+      ok: true,
+      total: 11,
+      results: [{ id: 'toolbar--compact', device: 'iphone18Pro', status: 'pass', showsNothing: false }],
+    });
+    expect(await stories('storybook-static', '--canvas', 'src')).toMatchObject({
+      status: 2,
+      output: expect.stringContaining('No Canvas document (*.canvas.ts): src'),
     });
     expect(await stories('src')).toMatchObject({ status: 2, output: expect.stringContaining('Not a built Storybook') });
   }, 120_000);
@@ -316,6 +339,9 @@ export const Spins = meta.story({ render: () => { for (;;); } });
         'items--pending': [],
         'items--empty': [],
         'sheet--open': [],
+        'toolbar--compact': [expect.stringMatching(/^renders nothing: /)],
+        'toolbar--device': [],
+        'toolbar--everywhere': [expect.stringMatching(/^renders nothing: /)],
         'sheet--closed': [],
         'sheet--nested': [],
         'ripple--after-script': [],

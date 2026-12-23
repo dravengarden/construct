@@ -9,7 +9,8 @@ import {
   writeFileSync,
 } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
+import type { DeviceId } from '@construct/device-catalogue';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { Browser, BrowserError, CallTimeout } from '../construct-core/src/browser';
 import {
@@ -19,8 +20,10 @@ import {
   judgeStory,
   readStories,
   StoryCheckInputError,
+  type StoryWindow,
   summary,
 } from '../construct-core/src/story-check';
+import { declaredWindows, deviceWindow } from '../construct-core/src/story-devices';
 import type { StoryState } from '../construct-core/src/story-page';
 
 let scratch: string;
@@ -192,6 +195,90 @@ describe('checkStories', () => {
     expectClean();
   });
 
+  // A page that has finished and shows something below a chosen width only.
+  const responsive = (until: number, log: string) => `
+import { appendFileSync } from 'node:fs';
+let count = 0;
+const widths = {};
+function receive({ id, method, params, sessionId }) {
+  if (method === 'Target.createBrowserContext') return answer(id, { browserContextId: 'c' + ++count });
+  if (method === 'Target.createTarget') return answer(id, { targetId: 't' + count });
+  if (method === 'Target.attachToTarget') return answer(id, { sessionId: params.targetId });
+  if (method.startsWith('Emulation.')) appendFileSync(${JSON.stringify(log)}, JSON.stringify({ method, params }) + '\\n');
+  if (method === 'Emulation.setDeviceMetricsOverride') widths[sessionId] = params.width;
+  if (method !== 'Runtime.evaluate') return answer(id, {}, sessionId);
+  const content = widths[sessionId] < ${until} ? 'content' : 'nothing';
+  answer(id, { result: { value: { finished: true, phase: 'finished', problems: [], missing: [], busy: [], endless: [], revision: 1, content } } }, sessionId);
+}`;
+  const devices = (story: string, ...ids: DeviceId[]) => new Map([[story, ids.map(deviceWindow)]]);
+  const run = (until: number, windows?: ReadonlyMap<string, readonly StoryWindow[]>) =>
+    checkStories({
+      storybook: storybook(['a--1']),
+      chromium: fakeBrowser(responsive(until, join(scratch, 'log'))),
+      jobs: 1,
+      ...(windows ? { windows } : {}),
+    });
+
+  it('renders a story on each of its devices, and in the default window without one', async () => {
+    const wide = await run(700);
+    expect(wide).toMatchObject({ ok: false, total: 1 });
+    expect(wide.results).toMatchObject([{ device: null, problems: [{ kind: 'renders nothing' }] }]);
+
+    rmSync(join(scratch, 'log'));
+    const both = await run(700, devices('a--1', 'iphone18Pro', 'desktop-1512'));
+    expect(both).toMatchObject({ ok: true, total: 1 });
+    expect(both.results).toMatchObject([
+      { id: 'a--1', device: 'iphone18Pro', status: 'pass', showsNothing: false },
+      { id: 'a--1', device: 'desktop-1512', status: 'pass', showsNothing: true },
+    ]);
+    const calls = readFileSync(join(scratch, 'log'), 'utf8')
+      .trim()
+      .split('\n')
+      .map((line) => JSON.parse(line));
+    expect(calls.filter((call) => call.method === 'Emulation.setTouchEmulationEnabled')).toHaveLength(1);
+    expect(calls.filter((call) => call.method === 'Emulation.setDeviceMetricsOverride').map((c) => c.params)).toEqual([
+      {
+        width: 402,
+        height: 728,
+        screenWidth: 402,
+        screenHeight: 874,
+        deviceScaleFactor: 3,
+        mobile: true,
+        screenOrientation: { type: 'portraitPrimary', angle: 0 },
+      },
+      {
+        width: 1512,
+        height: 982,
+        screenWidth: 1512,
+        screenHeight: 982,
+        deviceScaleFactor: 2,
+        mobile: false,
+        screenOrientation: { type: 'landscapePrimary', angle: 0 },
+      },
+    ]);
+  });
+
+  it('still rejects a story that shows nothing on any of its devices', async () => {
+    const report = await run(0, devices('a--1', 'iphone18Pro', 'desktop-1512'));
+    expect(report.ok).toBe(false);
+    expect(report.results.map((r) => r.problems[0]?.kind)).toEqual(['renders nothing', 'renders nothing']);
+  });
+
+  it('counts each device against the total time, and reports the ones it did not reach', async () => {
+    const report = await checkStories({
+      storybook: storybook(['a--1']),
+      chromium: fakeBrowser(mute),
+      jobs: 1,
+      storyTimeoutMs: 400,
+      totalTimeoutMs: 600,
+      windows: devices('a--1', 'iphoneSE', 'iphone17', 'ipadMini'),
+    });
+    expect(report.ok).toBe(false);
+    expect(report.results.map((r) => r.device)).toEqual(['iphoneSE', 'iphone17', 'ipadMini']);
+    expect(report.results[0]?.status).toBe('fail');
+    expect(report.results.at(-1)?.status).toBe('not-run');
+  });
+
   it('stops the browser when the caller aborts', async () => {
     const abort = new AbortController();
     const run = checkStories({
@@ -209,6 +296,64 @@ describe('checkStories', () => {
       StoryCheckInputError,
     );
     await expect(readStories(scratch)).rejects.toThrow(/Not a built Storybook/);
+  });
+});
+
+describe('devices that a Canvas declares', () => {
+  const document = (frames: string, from = './a.stories') =>
+    `import { canvas as c, frame, section, variants } from '@construct/core/canvas';
+import { One, Two as Second } from '${from}';
+export default c({ title: 'A', sections: [section('S', [${frames}]), section('T', [frame('x', One, { device: 'iphoneSE' })])] });`;
+  function project(files: Record<string, string>) {
+    const root = join(scratch, 'project');
+    const story = (name: string) => ({
+      ...{ type: 'story', id: `a--${name.toLowerCase()}`, title: 'A', name, tags: [] },
+      ...{ importPath: './ui/a.stories.tsx', exportName: name },
+    });
+    mkdirSync(join(root, 'out'), { recursive: true });
+    writeFileSync(
+      join(root, 'out/index.json'),
+      JSON.stringify({ v: 5, entries: { 1: story('One'), 2: story('Two') } }),
+    );
+    for (const [name, text] of Object.entries(files)) {
+      mkdirSync(dirname(join(root, name)), { recursive: true });
+      writeFileSync(join(root, name), text);
+    }
+    return root;
+  }
+  const read = async (root: string, ...paths: string[]) =>
+    Object.fromEntries(
+      [...(await declaredWindows(join(root, 'out'), paths, root))].map(([id, all]) => [id, all.map((w) => w.device)]),
+    );
+
+  it('collects each device of a story once, in the order of its Frames', async () => {
+    const root = project({
+      'ui/a.canvas.ts': document(
+        "frame('p', One, { device: 'iphone18Pro' }), frame('q', One, { device: 'iphone18Pro', theme: 'dark' }), variants(Second, './drafts/b/*.variant.tsx')",
+      ),
+      'ui/b/b.canvas.ts': document("frame('t', Second, { device: 'ipadMini' })", '../a.stories.tsx'),
+    });
+    expect(await read(root, 'ui')).toEqual({ 'a--one': ['iphone18Pro', 'iphoneSE'], 'a--two': ['ipadMini'] });
+    expect(await read(root, 'ui/a.canvas.ts')).toEqual({ 'a--one': ['iphone18Pro', 'iphoneSE'] });
+    expect(await read(root, 'ui/a.canvas.ts', 'ui')).toEqual(await read(root, 'ui'));
+  });
+
+  it('is an input error when it cannot be followed, never the default window', async () => {
+    const root = project({
+      'ui/a.canvas.ts': document("frame('t', Second, { device: 'ipadMini' })", './gone.stories'),
+      'bad/a.canvas.ts': document("frame('t', Second, { device: 'phone' })", '../ui/a.stories'),
+      'none/a.ts': '',
+    });
+    for (const [path, message] of [
+      ['ui', /ui\/a\.canvas\.ts:3: Frame "t" shows Two from \.\/gone\.stories, which is not in the Storybook/],
+      ['bad', /bad\/a\.canvas\.ts:3:\d+: Unknown catalogue device/],
+      ['none', /No Canvas document/],
+      ['absent', /No Canvas document/],
+    ] as const) {
+      const run = read(root, path);
+      await expect(run).rejects.toThrow(message);
+      await expect(run).rejects.toBeInstanceOf(StoryCheckInputError);
+    }
   });
 });
 

@@ -1,8 +1,10 @@
 import {
   collectFixtures,
+  composeFixtures,
   createFrame,
   defineAppRuntime,
   effectFixture,
+  emptyFixture,
   fixtureAnnotation,
   initialSelection,
   MissingService,
@@ -45,6 +47,20 @@ describe('seedTest', () => {
     expect(error(registry.get(clockwork))).toEqual(new MissingService({ service: 'test/Clockwork' }));
     // A stream reads its Service after the tracked boundary was entered.
     expect(error(registry.get(titles))).toEqual(new MissingService({ service: 'test/Player' }));
+    registry.dispose();
+  });
+
+  it('takes a composed Fixture, and still fails the read of a Service that none of its members provides', async () => {
+    const registry = AtomRegistry.make();
+    seedTest(
+      application,
+      registry,
+      composeFixtures([valueFixture(Items, { count: 3 }), valueFixture(Items, { count: 4 }), emptyFixture()]),
+    );
+    for (const atom of [count, clockwork]) registry.mount(atom as Atom.Atom<unknown>);
+    await expect.poll(() => AsyncResult.isWaiting(registry.get(count))).toBe(false);
+    expect(AsyncResult.getOrThrow(registry.get(count))).toBe(4);
+    expect(error(registry.get(clockwork))).toEqual(new MissingService({ service: 'test/Clockwork' }));
     registry.dispose();
   });
 });

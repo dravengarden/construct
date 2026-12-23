@@ -54,6 +54,13 @@ it('ports all 84 current addon geometries; renderer and Host-facing calculations
   expect(() => frameGeometry('iphone18Pro', 'up' as 'portrait', 'browser')).toThrow(InvalidDevice);
 });
 
+it('knows the pixel ratio of each device without changing the geometry of a Canvas Frame', () => {
+  const ratios = Object.fromEntries(DEVICES.map((d) => [d.id, d.pixelRatio]));
+  expect(ratios).toMatchObject({ iphoneSE: 2, iphone18Pro: 3, ipadPro11: 2, 'android-medium': 2.625 });
+  expect(ratios).toMatchObject({ 'desktop-1280': 1, 'desktop-1512': 2, 'desktop-2560': 1 });
+  expect(frameGeometry('iphone18Pro', 'portrait', 'browser').viewport.dpr).toBe(1);
+});
+
 it('preserves keyboard data and calculates layout heights/overlap without a wire command', () => {
   expect(defaultKeyboardLayout('iphone18Pro')).toBe('ios-en');
   expect(defaultKeyboardLayout('ipadPro11')).toBe('ipad-docked');

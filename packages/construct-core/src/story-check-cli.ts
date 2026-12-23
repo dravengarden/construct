@@ -8,7 +8,7 @@ import { BrowserError } from './browser';
 import { checkStories, StoryCheckInputError, type StoryResult } from './story-check';
 
 const USAGE = `Usage: construct-stories --storybook <dir> --chromium <file> [--story <id>]...
-                         [--jobs <n>] [--timeout <s>] [--settle <s>] [--total-timeout <s>]
+                         [--canvas <path>]... [--jobs <n>] [--timeout <s>] [--settle <s>] [--total-timeout <s>]
                          [--chromium-arg <arg>]... [--json]
 
 Renders every story of a built Storybook and fails on a render error, an
@@ -19,8 +19,13 @@ animation is accepted and listed; a finite one is waited for.
   --storybook <dir>    output directory of "storybook build"
   --chromium <file>    Chromium or Chrome executable
   --story <id>         check only this story; repeatable
+  --canvas <path>      Canvas document (*.canvas.ts), or a directory to search for
+                       them; repeatable. A story is rendered on every device that
+                       its Canvas Frames declare, instead of the default window of
+                       1280x800, and must pass on each. Run it in the directory
+                       where the Storybook was built
   --jobs <n>           stories rendered at the same time (default: half the CPUs, 1 to 8)
-  --timeout <s>        limit for one story (default 30)
+  --timeout <s>        limit for one story on one device (default 30)
   --settle <s>         wait for pending work after a story finished (default 2)
   --total-timeout <s>  limit for the whole run (default 600)
   --chromium-arg <arg> extra browser argument, e.g. --chromium-arg=--no-sandbox in a
@@ -47,6 +52,7 @@ function parse(args: string[]) {
         storybook: { type: 'string' },
         chromium: { type: 'string' },
         story: { type: 'string', multiple: true },
+        canvas: { type: 'string', multiple: true },
         jobs: { type: 'string' },
         timeout: { type: 'string' },
         settle: { type: 'string' },
@@ -60,9 +66,11 @@ function parse(args: string[]) {
     throw new UsageError(error instanceof Error ? error.message : String(error));
   }
 }
-function report({ id, title, name, status, problems }: StoryResult) {
+const where = ({ id, device }: StoryResult) => (device ? `${id} on ${device}` : id);
+function report(result: StoryResult) {
+  const { title, name, status, problems } = result;
   if (status === 'pass') return;
-  console.error(`${status === 'fail' ? 'FAIL' : 'NOT RUN'} ${id} (${title} / ${name})`);
+  console.error(`${status === 'fail' ? 'FAIL' : 'NOT RUN'} ${where(result)} (${title} / ${name})`);
   for (const { kind, message } of problems) console.error(`  ${kind}: ${message}`);
 }
 
@@ -92,9 +100,13 @@ async function main(args: string[]): Promise<number> {
   for (const signal of signals) process.on(signal, interrupt);
   const started = performance.now();
   try {
+    const windows = values.canvas
+      ? await (await import('./story-devices')).declaredWindows(storybook, values.canvas)
+      : undefined;
     const result = await checkStories({
       storybook,
       chromium,
+      ...(windows ? { windows } : {}),
       chromiumArgs: values['chromium-arg'],
       ...(values.story ? { stories: values.story } : {}),
       jobs: number('jobs', values.jobs, Math.min(8, Math.max(1, Math.floor(availableParallelism() / 2))), true),
@@ -108,16 +120,30 @@ async function main(args: string[]): Promise<number> {
       console.log(JSON.stringify(result, null, 2));
       return result.ok ? 0 : 1;
     }
-    const count = (status: StoryResult['status']) => result.results.filter((r) => r.status === status).length;
-    const pending = result.results.filter((r) => r.status === 'pass' && r.pending.length);
-    for (const { id, pending: work } of pending) console.log(`Still pending when judged: ${id}: ${work.join(', ')}`);
-    for (const { id, status, endless } of result.results)
-      if (status === 'pass' && endless.length)
-        console.log(`Endless animation, not waited for: ${id}: ${endless.join(', ')}`);
-    const scope = result.results.length < result.total ? ` (selected from ${result.total})` : '';
-    const notRun = count('not-run');
+    const { results } = result;
+    const passed = results.filter((r) => r.status === 'pass');
+    for (const r of passed)
+      if (r.pending.length) console.log(`Still pending when judged: ${where(r)}: ${r.pending.join(', ')}`);
+    for (const r of passed)
+      if (r.endless.length) console.log(`Endless animation, not waited for: ${where(r)}: ${r.endless.join(', ')}`);
+    const shown = new Set(passed.filter((r) => !r.showsNothing).map((r) => r.id));
+    for (const r of passed)
+      if (r.showsNothing && shown.has(r.id)) console.log(`Shows nothing here, but on another device: ${where(r)}`);
+    // A story passes on all of its devices or not at all.
+    const ids = new Set(results.map((r) => r.id));
+    const failed = new Set(results.filter((r) => r.status !== 'pass').map((r) => r.id));
+    if (windows) {
+      const devices = new Map<string, number>();
+      for (const { device } of results) {
+        const name = device ?? 'default window';
+        devices.set(name, (devices.get(name) ?? 0) + 1);
+      }
+      console.log(`Rendered on: ${[...devices].map(([name, times]) => `${name} (${times})`).join(', ')}`);
+    }
+    const scope = ids.size < result.total ? ` (selected from ${result.total})` : '';
+    const notRun = new Set(results.filter((r) => r.status === 'not-run').map((r) => r.id)).size;
     console.log(
-      `Construct stories: ${result.ok ? 'pass' : 'FAIL'}, ${count('pass')} of ${result.results.length} stories${scope} passed` +
+      `Construct stories: ${result.ok ? 'pass' : 'FAIL'}, ${ids.size - failed.size} of ${ids.size} stories${scope} passed` +
         `${notRun ? `, ${notRun} not run` : ''}, ${((performance.now() - started) / 1000).toFixed(1)} s.`,
     );
     return result.ok ? 0 : 1;

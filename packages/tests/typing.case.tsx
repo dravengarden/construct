@@ -1,10 +1,15 @@
 // Compile-only native CSF 4 and Effect boundary contracts.
 import {
   bindSetting,
+  type ClosedFixture,
   type ConstructParameters,
+  composeFixtures,
+  createFrame,
   defineAppRuntime,
   effectFixture,
   emptyFixture,
+  mergeFixtures,
+  provideFixture,
   scene,
   seed,
   seedTest,
@@ -14,7 +19,7 @@ import {
 import { canvas, frame, section, variants } from '@construct/core/canvas';
 import { defineVariant } from '@construct/core/variant';
 import { definePreview } from '@storybook/react-vite';
-import { Context, Effect } from 'effect';
+import { Context, Effect, Schema } from 'effect';
 import { Atom, type AtomRegistry } from 'effect/reactivity';
 
 class Data extends Context.Service<Data, { readonly count: number }>()('typing/Data') {}
@@ -151,3 +156,38 @@ seedTest(
     Effect.map(Data, (data) => ({ value: data.count })),
   ),
 );
+
+// A composed Fixture is as typed as its members: it fits where one of them does.
+class Unavailable extends Schema.TaggedError<Unavailable>()('Unavailable', {}) {}
+class Foreign extends Schema.TaggedError<Foreign>()('Foreign', {}) {}
+const failing = defineAppRuntime<Data | Other, Unavailable>();
+const failure = effectFixture(Other, Effect.fail(new Unavailable()));
+const composed = composeFixtures([valueFixture(Data, { count: 1 }), failure]);
+seedTest(failing, registry, composed);
+seedTest(failing, registry, composeFixtures([fixture, valueFixture(Other, { value: 1 })], ['a', 'b']));
+seedTest(failing, registry, mergeFixtures(composeFixtures([fixture]), failure));
+failing.seedLive(registry, composed);
+createFrame(failing, { layer: composed });
+// It provides what another Fixture requires.
+const dependent = effectFixture(
+  Other,
+  Effect.map(Data, (data) => ({ value: data.count })),
+);
+seedTest(pair, registry, provideFixture(dependent, composeFixtures([fixture])));
+const declared: ClosedFixture = provideFixture(dependent, composeFixtures([fixture]));
+// The type that a catalogue of Fixtures has erased is accepted as it is.
+const listed: readonly ClosedFixture[] = [declared, failure];
+seedTest(failing, registry, composeFixtures(listed));
+seedTest(failing, registry, declared);
+// @ts-expect-error Other is not a Service of this application
+seedTest(application, registry, composeFixtures([valueFixture(Other, { value: 1 })]));
+// @ts-expect-error seedLive requires every Service, also from a composed Fixture
+failing.seedLive(registry, composeFixtures([fixture]));
+// @ts-expect-error seedLive does not accept a Fixture with erased Services
+failing.seedLive(registry, declared);
+// @ts-expect-error the application does not declare this error
+seedTest(failing, registry, effectFixture(Data, Effect.fail(new Foreign())));
+// @ts-expect-error the application does not declare this error
+seedTest(failing, registry, composeFixtures([fixture, effectFixture(Other, Effect.fail(new Foreign()))]));
+// @ts-expect-error a member with an open dependency cannot be composed
+composeFixtures([dependent]);

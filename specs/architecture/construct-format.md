@@ -27,7 +27,8 @@ of a Frame component. Both consumers use the same Story exports, not mockups.
 
 A Fixture is an Effect Layer, closed when mounted; retain type-level requirements/errors. Compose by verified Layer merge/provideMerge
 (req-cp1003), later visible service/atom values winning. Two different Service tags with one key in the composed Fixtures are an
-error before acquisition, never a replacement. Provide curated samples and Schema-derived entities seeded by Story id,
+error before acquisition, never a replacement. A composition keeps the known Service and error types of its members.
+Provide curated samples and Schema-derived entities seeded by Story id,
 Fixture name and entity path, independent of merge/evaluation order, never a global random seed.
 
 Each effective annotation contribution has a stable slot (level/occurrence) with a default and named Fixture Layers (incl. empty/huge).
@@ -151,8 +152,8 @@ consumer boundary in req-cp2001/3/4.
 
 ### req-cp1007: Shared device catalogue (req-cx0003, req-cx0008)
 
-Port current device geometry and keyboard data to one framework-agnostic catalogue package: validated ids, viewport/orientation,
-safe areas, browser/PWA/native shell dimensions and pure keyboard geometry/overlap calculations. New renderer, Host-facing
+Port current device geometry, hardware pixel ratio and keyboard data to one framework-agnostic catalogue package: validated ids,
+viewport/orientation, safe areas, browser/PWA/native shell dimensions and pure keyboard geometry/overlap calculations. New renderer, Host-facing
 calculation helpers and test fixtures consume the same source, no competing presets. P2 actual new-format focus/keyboard uses the
 v2 commands/reports (req-5bc002). Observe editable focus without transmitting text; follow focus or explicit reviewer layout
 from the catalogue (ios-en, ios-zh, ipad-docked, ipad-floating, hardware, none). Derive requested height/accessory from assigned
@@ -230,7 +231,10 @@ explicitly allowed, and a refused update leaves the file unchanged. Usage and in
 Core also ships the `construct-stories` bin. Given a built Storybook and a Chromium executable it renders every Story in its own
 browser context and fails on render, play, uncaught and console errors, failed reports, a missing Service (named with Story and
 reader), and an undeclared empty or wrongly declared Story. It applies the Canvas idle rule to
-animations: an endless CSS animation is accepted and listed. It speaks the DevTools protocol over inherited pipes with no further
+animations: an endless CSS animation is accepted and listed. Given Canvas documents, it renders a Story once on every distinct
+device its Frames declare (upright browser web view, screen, pixel ratio, touch, pointer and hover from the catalogue) instead of the
+default 1280x800 window, and the Story must pass on each. A Frame that cannot be matched to the build is an input error. A Story may
+show nothing on one device if it shows something on another; that is listed. Each result names its device. It speaks the DevTools protocol over inherited pipes with no further
 dependency. Protocol calls, Stories and the run have deadlines; unreached Stories fail. It terminates the browser's process group
 and deletes only the one temporary directory it created, never a path derived from its contents.
 

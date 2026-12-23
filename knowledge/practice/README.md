@@ -188,7 +188,7 @@ undeclared empty story and a declared one that shows content. Next to
 ## Test one feature
 
 `application.seedLive` requires every Service of the app. A test of one feature
-uses `seedTest`, which accepts any part of them and no foreign Service:
+uses `seedTest`, which accepts any part of them:
 
 ```ts
 import { seedTest, valueFixture } from '@construct/core';
@@ -198,7 +198,12 @@ seedTest(application, registry, valueFixture(Items, { load: Effect.succeed([]) }
 registry.mount(items);
 ```
 
-Combine several Services with `mergeFixtures`. A tracked read of any other
+Combine several Services with `mergeFixtures`, or a list of Fixtures with
+`composeFixtures([a, b])`, where a later one replaces a value of an earlier one.
+Both keep the types of their members, so the result fits `seedTest`,
+`seedLive`, `provideFixture` and an annotation without a cast. A known error
+must be one that the application declares. A `ClosedFixture`, the erased type of
+a Fixture in a list or a catalogue, is accepted as it is. A tracked read of any other
 Service fails with the tagged `MissingService` and its key; there is no Live
 fallback, and tests still cannot import `*.live.ts`.
 
@@ -254,14 +259,14 @@ an omitted one is not fetched for you:
 ```json
 {
   "dependencies": {
-    "@construct/runtime": "https://…/construct-runtime-0.2.0.tgz",
+    "@construct/runtime": "https://…/construct-runtime-0.2.1.tgz",
     "@effect/atom-react": "4.2.1",
     "effect": "4.2.1"
   },
   "devDependencies": {
-    "@construct/core": "https://…/construct-core-0.2.0.tgz",
-    "@construct/device-catalogue": "https://…/construct-device-catalogue-0.2.0.tgz",
-    "@construct/react": "https://…/construct-react-0.2.0.tgz",
+    "@construct/core": "https://…/construct-core-0.2.1.tgz",
+    "@construct/device-catalogue": "https://…/construct-device-catalogue-0.2.1.tgz",
+    "@construct/react": "https://…/construct-react-0.2.1.tgz",
     "@storybook/react": "11.0.4",
     "@storybook/react-vite": "11.0.4",
     "storybook": "11.0.4"
@@ -343,6 +348,42 @@ preview. A story that shows a loading state on purpose is judged after
 `--settle` seconds, and the output lists the work that was still pending.
 Endless CSS animations are accepted and listed as `Endless animation, not waited
 for`, so one that you did not intend is visible.
+
+#### On the devices that a Canvas declares
+
+Without more, every story is rendered in a window of 1280x800, where content for
+narrow screens does not exist. Do not declare such a story empty. Give it a
+Canvas Frame with its device, and pass the Canvas documents:
+
+```sh
+construct-stories --storybook storybook-static --chromium "$(command -v chromium)" --canvas src
+```
+
+```text
+FAIL shell--menu on iphone18Pro (Shell / Menu)
+  missing Service: app/Player, read by "read player"
+Shows nothing here, but on another device: shell--toolbar on desktop-1512
+Rendered on: default window (39), iphone18Pro (3), desktop-1512 (1)
+```
+
+- `--canvas` takes a `*.canvas.ts` file or a directory to search, and can be
+  repeated. Run it in the directory where the Storybook was built. A Frame whose
+  story is not in the Storybook is an error, never a silent fallback.
+- A story is rendered once on **every** distinct device that its Frames declare,
+  and must pass on each. It is then not rendered in the default window; declare
+  a desktop device to keep a wide rendering. Other stories use the default.
+- The device comes from the catalogue: the web view of the device in a browser,
+  upright, with its screen size, pixel ratio, touch, and the `pointer` and
+  `hover` media features. The user agent stays that of the browser. The `theme`
+  and `fixture` of a Frame, and Variants, are not applied.
+- The default window has no pointer at all: neither `(pointer: fine)` nor
+  `(hover: hover)` matches. A desktop device has a mouse.
+- A story may show nothing on one device if it shows something on another; the
+  output lists where. `renders-nothing` still means nothing on all of them.
+- `--timeout` applies to each rendering, `--jobs` and `--total-timeout` to all of
+  them together. `--json` has one result per rendering, with its `device`.
+
+#### Limits
 
 `--timeout` limits one story and `--total-timeout` the run; stories that were
 not reached fail it. The browser is any Chromium or Chrome; the command
