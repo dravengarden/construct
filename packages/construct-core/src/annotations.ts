@@ -173,7 +173,8 @@ export function resolveSelection(slots: readonly FixtureSlot[], selected: readon
       invalid(`Unknown ${selection.variant.kind} alternative: ${selection.variant.name}`)
     );
   });
-  return { layer: composeFixtures(layers), atoms: slots.flatMap((slot) => slot.atoms), selection: selected };
+  const names = slots.map((slot) => selected.find((s) => s.slot === slot.id)!.fixture);
+  return { layer: composeFixtures(layers, names), atoms: slots.flatMap((slot) => slot.atoms), selection: selected };
 }
 
 // Resolve and validate the *replacement* before the current Frame is retired.

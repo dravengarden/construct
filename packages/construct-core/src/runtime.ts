@@ -3,7 +3,9 @@ import {
   checked,
   FrameWork,
   isPersistent,
+  type MissingRead,
   type MissingService,
+  missingServices,
   RenderCause,
   tracked,
   WorkTracker,
@@ -79,6 +81,19 @@ export function createFrame<R, E>(app: Application<R, E>, options: FrameOptions)
         }
         return [];
       });
+    },
+    // Tracked evaluations are recorded when they fail; the scan adds the
+    // runtime build and atoms that bypass the tracked boundary.
+    missing(): MissingRead[] {
+      const reads = [...work.missing()];
+      for (const node of registry.getNodes().values()) {
+        const value = Option.getOrUndefined(node.valueOption());
+        if (!AsyncResult.isAsyncResult(value) || !AsyncResult.isFailure(value)) continue;
+        for (const service of missingServices(value.cause))
+          if (!reads.some((read) => read.service === service))
+            reads.push({ service, reader: node.atom.label?.[0] ?? 'an unlabelled atom' });
+      }
+      return reads;
     },
     service<I, S>(tag: Context.Key<I, S>): S | undefined {
       const result = registry.get(app.AppRuntime);

@@ -8,3 +8,4 @@ export * from './fixture';
 export * from './runtime';
 export * from './script';
 export * from './seed';
+export * from './testing';

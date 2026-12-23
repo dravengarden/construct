@@ -1,4 +1,4 @@
-import { Context, Effect, type Fiber, Schema, Stream } from 'effect';
+import { Cause, Context, Effect, type Fiber, Schema, Stream } from 'effect';
 import type { Atom } from 'effect/reactivity';
 
 export class MissingService extends Schema.TaggedError<MissingService>()('MissingService', {
@@ -17,6 +17,23 @@ export function checked<A, E, R>(effect: Effect.Effect<A, E, R>): Effect.Effect<
   );
 }
 
+// The Service keys that a failed evaluation could not find, whether or not a
+// checked boundary already translated the defect.
+export function missingServices(cause: Cause.Cause<unknown>): string[] {
+  const keys = cause.reasons.flatMap((reason) => {
+    if (Cause.isFailReason(reason) && reason.error instanceof MissingService) return [reason.error.service];
+    if (Cause.isDieReason(reason) && Context.isServiceNotFoundError(reason.defect)) return [reason.defect.key];
+    return [];
+  });
+  return [...new Set(keys)];
+}
+
+// Which evaluation asked for a Service that its runtime does not provide.
+export interface MissingRead {
+  readonly service: string;
+  readonly reader: string;
+}
+
 type Work = {
   readonly label: string;
   readonly persistent: boolean;
@@ -28,6 +45,7 @@ export class WorkTracker {
   private readonly waiters = new Set<() => void>();
   private next = 0;
   private closing = false;
+  private readonly absent = new Map<string, MissingRead>();
 
   begin(work: Work): () => void {
     if (this.closing) throw new Error('Frame work admission is closed');
@@ -43,6 +61,15 @@ export class WorkTracker {
   }
   busy(includePersistent = false): string[] {
     return [...this.active.values()].filter((work) => includePersistent || !work.persistent).map((w) => w.label);
+  }
+  // Recorded at the evaluation, because a Connector may render the failure as
+  // an ordinary error state or drop the result.
+  recordMissing(reader: string, cause: Cause.Cause<unknown>): void {
+    for (const service of missingServices(cause))
+      this.absent.set(JSON.stringify([service, reader]), { service, reader });
+  }
+  missing(): MissingRead[] {
+    return [...this.absent.values()];
   }
   drained(): Promise<void> {
     if (!this.active.size) return Promise.resolve();
@@ -65,7 +92,7 @@ export function tracked<A, E, R>(label: string, effect: Effect.Effect<A, E, R>, 
       const fiber = yield* Effect.fiber;
       return yield* Effect.acquireUseRelease(
         Effect.sync(() => work.begin({ label, persistent, fiber })),
-        () => effect,
+        () => Effect.tapCause(effect, (cause) => Effect.sync(() => work.recordMissing(label, cause))),
         (release) => Effect.sync(release),
       );
     }),
@@ -82,7 +109,14 @@ export function trackedStream<A, E, R>(label: string, stream: Stream.Stream<A, E
           Effect.sync(() => work.begin({ label, persistent, fiber })),
           (release) => Effect.sync(release),
         );
-        return stream;
+        return stream.pipe(
+          Stream.tapCause((cause) => Effect.sync(() => work.recordMissing(label, cause))),
+          Stream.catchDefect((defect) =>
+            Context.isServiceNotFoundError(defect)
+              ? Stream.fail(new MissingService({ service: defect.key }))
+              : Stream.die(defect),
+          ),
+        );
       }),
     ),
   );

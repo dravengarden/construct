@@ -57,6 +57,7 @@ resourceful Effect/scoped); composition helpers build Layer merge/provide/provid
 nodes, including hidden acquired dependencies, from those exact operands. Construction is inert; acquire only after verification
 under Scope. No ambient registry/free-form manifest for an opaque Layer. Provider bodies cannot hide Layer builds/composition;
 enforce the closed construction boundary by authoring API/lint.
+Only value providers override across annotations; the overlap error names both Fixtures, their kinds and the remedy.
 Any raw/unverifiable Layer, missing/incomplete/forged/mismatched provenance (including raw Layer.provide hiding a dependency) fails
 before any Layer acquisition. Verify the full selected graph; reject repeated keys if either provider is resourceful, even hidden
 providers. `Layer.provideMerge(later, earlier)` does not eliminate earlier acquisitions: select the final provider first (req-cp1002).
@@ -70,7 +71,10 @@ with its context, which only a Frame provides; elsewhere the hook is inert. It d
 
 Dispose cancels/awaits both finite and persistent tracked evaluations, interrupts interruptible Layer construction, awaits Scope.close
 and async finalizers. Preserve `R` at Effect/Model/Fixture boundaries; at erased render boundaries translate only Context's named
-ServiceNotFoundError defect into tagged MissingService with stable service key. Unseeded frames fail; no default Live/fallback.
+ServiceNotFoundError defect into tagged MissingService with stable service key, for tracked Effects and streams alike. The
+Frame records each missing key with its reader, whether or not the UI shows it; render failures name it. Unseeded frames fail;
+no default Live/fallback. seedLive requires every Service. The test-only `seedTest` in `@construct/core` takes a typed subset
+without a foreign Service or open dependency, and other tracked reads fail with MissingService.
 - Verified-by: `check:verify`
 
 ### req-cp1004: Deterministic render environment (req-cx0003, req-cx0005)

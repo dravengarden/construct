@@ -7,6 +7,7 @@ import {
   emptyFixture,
   scene,
   seed,
+  seedTest,
   tracked,
   valueFixture,
 } from '@construct/core';
@@ -14,7 +15,7 @@ import { canvas, frame, section, variants } from '@construct/core/canvas';
 import { defineVariant } from '@construct/core/variant';
 import { definePreview } from '@storybook/react-vite';
 import { Context, Effect } from 'effect';
-import { Atom } from 'effect/reactivity';
+import { Atom, type AtomRegistry } from 'effect/reactivity';
 
 class Data extends Context.Service<Data, { readonly count: number }>()('typing/Data') {}
 class Other extends Context.Service<Other, { readonly value: number }>()('typing/Other') {}
@@ -131,3 +132,22 @@ bindSetting(countAtom, { key: 'count', label: 'Count', type: 'boolean' });
 bindSetting(modeAtom, { key: 'mode', label: 'Mode', type: 'text' });
 // @ts-expect-error select option not in the atom's write type
 bindSetting(modeAtom, { key: 'mode', label: 'Mode', type: 'select', options: ['other'] });
+
+// A test may omit Services of the application, but not add foreign ones or
+// leave a dependency open.
+declare const registry: AtomRegistry.AtomRegistry;
+const pair = defineAppRuntime<Data | Other>();
+seedTest(pair, registry, valueFixture(Data, { count: 1 }));
+// @ts-expect-error Other is not a Service of this application
+seedTest(application, registry, valueFixture(Other, { value: 1 }));
+// @ts-expect-error seedLive still requires every Service
+pair.seedLive(registry, valueFixture(Data, { count: 1 }));
+seedTest(
+  pair,
+  registry,
+  // @ts-expect-error the Layer itself must be complete
+  effectFixture(
+    Other,
+    Effect.map(Data, (data) => ({ value: data.count })),
+  ),
+);

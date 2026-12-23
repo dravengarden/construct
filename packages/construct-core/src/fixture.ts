@@ -87,20 +87,31 @@ export function provideMergeFixtures<A, EA, IA, B, EB, IB>(
   return attest(Layer.provideMerge(later, earlier), [...providersOf(earlier), ...providersOf(later)]);
 }
 
-export function verifyProviders(fixtures: readonly ClosedFixture[]): void {
-  const keys = new Map<string, boolean>();
-  for (const fixture of fixtures) {
+// `names` are the Fixture names of the annotations, in the same order.
+export function verifyProviders(fixtures: readonly ClosedFixture[], names?: readonly string[]): void {
+  const keys = new Map<string, { resourceful: boolean; owner: string }>();
+  for (const [index, fixture] of fixtures.entries()) {
+    const owner = names?.[index] === undefined ? `Fixture ${index + 1}` : `Fixture "${names[index]}"`;
     for (const provider of providersOf(fixture)) {
-      if (keys.has(provider.key) && (provider.resourceful || keys.get(provider.key))) {
-        throw new InvalidFixture({ message: `Overlapping resourceful provider: ${provider.key}` });
+      const earlier = keys.get(provider.key);
+      if (earlier && (provider.resourceful || earlier.resourceful)) {
+        const kind = (resourceful: boolean) => (resourceful ? 'effectFixture' : 'valueFixture');
+        throw new InvalidFixture({
+          message:
+            `Overlapping resourceful provider: ${provider.key} comes from ${earlier.owner} ` +
+            `(${kind(earlier.resourceful)}) and from ${owner} (${kind(provider.resourceful)}). ` +
+            'A later annotation (preview, meta, story) replaces an earlier one only when both use valueFixture, ' +
+            'because an effectFixture would still be acquired. Use valueFixture in both (its value may hold ' +
+            'Effects), or remove the earlier one and provide it in the metas or stories that need it',
+        });
       }
-      keys.set(provider.key, provider.resourceful);
+      keys.set(provider.key, { resourceful: provider.resourceful, owner });
     }
   }
 }
 
-export function composeFixtures(fixtures: readonly ClosedFixture[]): ClosedFixture {
-  verifyProviders(fixtures);
+export function composeFixtures(fixtures: readonly ClosedFixture[], names?: readonly string[]): ClosedFixture {
+  verifyProviders(fixtures, names);
   return fixtures.reduce<ClosedFixture>((earlier, later) => provideMergeFixtures(later, earlier), emptyFixture());
 }
 
