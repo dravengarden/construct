@@ -1,9 +1,24 @@
 {
   "root": true,
-  "files": { "includes": ["**", "!**/node_modules", "!**/dist", "!**/drafts"] },
-  "formatter": { "indentStyle": "space", "indentWidth": 2, "lineWidth": 120 },
-  "javascript": { "formatter": { "quoteStyle": "single" } },
-  "linter": { "enabled": true, "rules": { "preset": "none" } },
+  "files": {
+    "includes": ["**", "!**/node_modules", "!**/dist", "!**/drafts"]
+  },
+  "formatter": {
+    "indentStyle": "space",
+    "indentWidth": 2,
+    "lineWidth": 120
+  },
+  "javascript": {
+    "formatter": {
+      "quoteStyle": "single"
+    }
+  },
+  "linter": {
+    "enabled": true,
+    "rules": {
+      "preset": "none"
+    }
+  },
   "overrides": [
     {
       "includes": ["**/*.view.*"],
@@ -30,6 +45,43 @@
                   "@effect/atom-react": "Only Connectors bind Atoms.",
                   "@construct/core": "Views receive props.",
                   "@construct/runtime": "Views receive props.",
+                  "@construct/runtime/react": "Only Connectors bind the runtime.",
+                  "@construct/react": "Only Connectors bind the runtime.",
+                  "axios": "API clients belong to Services."
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "includes": ["**/*.frame.*"],
+      "linter": {
+        "rules": {
+          "style": {
+            "noRestrictedGlobals": {
+              "level": "error",
+              "options": {
+                "deniedGlobals": {
+                  "fetch": "Fetch in a Service, not a Frame.",
+                  "WebSocket": "Sockets belong to Services.",
+                  "EventSource": "Subscriptions belong to Services.",
+                  "XMLHttpRequest": "Fetch in a Service, not a Frame.",
+                  "localStorage": "Storage belongs to Services.",
+                  "sessionStorage": "Storage belongs to Services.",
+                  "indexedDB": "Storage belongs to Services."
+                }
+              }
+            },
+            "noRestrictedImports": {
+              "level": "error",
+              "options": {
+                "paths": {
+                  "effect": "Frames receive props and slots.",
+                  "@effect/atom-react": "Only Connectors bind Atoms.",
+                  "@construct/core": "Frames receive props and slots.",
+                  "@construct/runtime": "Frames receive props and slots.",
                   "@construct/runtime/react": "Only Connectors bind the runtime.",
                   "@construct/react": "Only Connectors bind the runtime.",
                   "axios": "API clients belong to Services."

@@ -19,7 +19,12 @@ service dependencies.
 
 1. Find the real Component and its props. Keep Domain, Service, Model,
    Connector and View in their declared import DAG. Keep domain state and
-   effects out of Views; only Connectors bind framework Atom hooks.
+   effects out of Views; only Connectors bind framework Atom hooks. A
+   component that owns focus, gestures, measurement, a portal or React context
+   but no application state is a Frame, `*.frame.tsx`. Pass it props,
+   callbacks and slots from a Connector; a View never imports one. Which
+   sheet is open belongs in a Model, the drag offset in the Frame. Do not
+   rename application state to satisfy the naming rule.
 2. Define one app-runtime module. Seed Live explicitly at the app entry.
    Production modules import runtime helpers from `@construct/runtime` and
    `useConstructResult`/`useScrollSurface` from `@construct/runtime/react`, never from
@@ -40,8 +45,8 @@ service dependencies.
    named latency/empty/huge/failure alternatives and typed error classes.
    Select alternatives before acquisition, never append scoped overrides.
 4. Write literal `meta.story({...})` exports; spread `scene(...)` for real
-   Connector compositions. Put serializable Bar metadata in the helper's
-   literal parameters argument when using a helper.
+   Connector compositions, or for a Frame directly. Put serializable Bar
+   metadata in the helper's literal parameters argument when using a helper.
 5. Use typed Script steps in play with stable selectors and bounded idle
    waits. Controlled mounts do not auto-play; reset and arg updates remount.
    Track finite effects and explicitly annotate persistent observations.

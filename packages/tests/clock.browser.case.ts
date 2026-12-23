@@ -100,6 +100,20 @@ it('awaits fonts/images, reports typed asset failure, and enforces finite named 
   expect(await clock.asset('bad')).toEqual({ tag: 'IdleAssetError' });
   expect(await clock.animate('default')).toEqual({ opacity: '1' });
   expect(await clock.animate('opt-in')).toEqual({ opacity: '1' });
-  expect(await clock.animate('infinite')).toEqual({ tag: 'AnimationPolicyError' });
+  expect(await clock.animate('infinite')).toMatchObject({ tag: 'AnimationPolicyError' });
+  expect(await clock.animate('endless')).toEqual({ running: 0 });
+  expect(await clock.animate('endless-script')).toMatchObject({ tag: 'AnimationPolicyError' });
+  await clock.dispose();
+});
+
+it('Canvas idle waits for a finite animation and not for an endless CSS animation', async () => {
+  const clock = (await mount('mode=canvas')).__constructClock!;
+  expect(await clock.animate('default')).toEqual({ opacity: '1' });
+  expect(await clock.animate('endless')).toEqual({ running: 1 });
+  expect(await clock.animate('infinite')).toMatchObject({ tag: 'AnimationPolicyError' });
+  expect(await clock.animate('endless-script')).toMatchObject({
+    tag: 'IdleTimeout',
+    message: expect.stringContaining('waiting for animation without an end: script'),
+  });
   await clock.dispose();
 });

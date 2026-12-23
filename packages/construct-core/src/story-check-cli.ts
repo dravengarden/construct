@@ -13,7 +13,8 @@ const USAGE = `Usage: construct-stories --storybook <dir> --chromium <file> [--s
 
 Renders every story of a built Storybook and fails on a render error, an
 uncaught error, a console error, a failed play function, a missing Service, or
-a story that shows nothing without the tag 'renders-nothing'.
+a story that shows nothing without the tag 'renders-nothing'. An endless CSS
+animation is accepted and listed; a finite one is waited for.
 
   --storybook <dir>    output directory of "storybook build"
   --chromium <file>    Chromium or Chrome executable
@@ -110,6 +111,9 @@ async function main(args: string[]): Promise<number> {
     const count = (status: StoryResult['status']) => result.results.filter((r) => r.status === status).length;
     const pending = result.results.filter((r) => r.status === 'pass' && r.pending.length);
     for (const { id, pending: work } of pending) console.log(`Still pending when judged: ${id}: ${work.join(', ')}`);
+    for (const { id, status, endless } of result.results)
+      if (status === 'pass' && endless.length)
+        console.log(`Endless animation, not waited for: ${id}: ${endless.join(', ')}`);
     const scope = result.results.length < result.total ? ` (selected from ${result.total})` : '';
     const notRun = count('not-run');
     console.log(

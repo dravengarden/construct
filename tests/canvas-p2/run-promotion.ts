@@ -95,7 +95,27 @@ try {
     `import {defineVariant} from '@construct/core/variant';import {Overview} from '../../task.stories';export default defineVariant(Overview,${JSON.stringify(options)});`;
   const draft = (brief: string, id = 'winner') => `example/drafts/${brief}/${id}.variant.tsx`;
   const companion = (brief: string, id = 'winner') => `example/drafts/${brief}/${id}/view.tsx`;
+  // A Frame component is replaced and promoted like any other layer.
+  const panel = 'example/panel.frame.tsx';
+  const frame = (label: string) =>
+    `import type { ReactNode } from 'react';import { useLayoutEffect, useRef, useState } from 'react';
+export function PanelFrame({ children }: { children: ReactNode }) {
+  const root = useRef<HTMLDivElement>(null);
+  const [measuredWidth, setMeasuredWidth] = useState(0);
+  useLayoutEffect(() => setMeasuredWidth(root.current?.clientWidth ?? 0), []);
+  return <div ref={root} data-panel="${label}" data-width={measuredWidth}>{children}</div>;
+}
+`;
+  put(panel, frame('BASE'));
+  put(
+    'example/task.connector.tsx',
+    `import { PanelFrame } from './panel.frame';\n${read('example/task.connector.tsx')
+      .replace('<SceneView title={title}>', '<SceneView title={title}><PanelFrame>')
+      .replace('</SceneView>', '</PanelFrame></SceneView>')}`,
+  );
+  const frameCompanion = (brief: string) => `example/drafts/${brief}/winner/panel.frame.tsx`;
   const map = [{ from: '../../task.view.tsx', to: './winner/view.tsx' }];
+  const frameMap = { from: '../../panel.frame.tsx', to: './winner/panel.frame.tsx' };
   const view = (label: string, source = original) =>
     source
       .replace("from './task.domain'", "from '~/example/task.domain'")
@@ -105,7 +125,8 @@ try {
     ['two', 'TWO'],
   ] as const) {
     put(companion(brief), view(label));
-    put(draft(brief), descriptor({ modules: map }));
+    put(frameCompanion(brief), frame(label));
+    put(draft(brief), descriptor({ modules: [...map, frameMap] }));
   }
   put(draft('one', 'other'), descriptor({ fixture: 'empty' }));
   put(draft('inputs'), descriptor({ args: { title: 'Input only' } }));
@@ -159,7 +180,7 @@ try {
   fs.unlinkSync(absolute('example/drafts/one/unknown.txt'));
   const first = await plan('one');
   assert.equal(read(prod), original);
-  assert.equal(read(draft('one')), descriptor({ modules: map }));
+  assert.equal(read(draft('one')), descriptor({ modules: [...map, frameMap] }));
   assert.equal(hashBytes(fs.readFileSync(absolute('.git/index'))), gitIndex);
   const missing = await ownerCli(tree.root, path.join(f.scratch, 'missing-agent.sock'), [
     'promote',
@@ -211,6 +232,7 @@ try {
   assert.equal(applied.refresh.runtime, 'pass', JSON.stringify(applied));
   assert.equal(refused.error.code, 'PromotionConflict', JSON.stringify(refused));
   assert.equal(read(prod), view(winning.toUpperCase()));
+  assert.equal(read(panel), frame(winning.toUpperCase()));
   assert(!fs.existsSync(absolute(`example/drafts/${winning}`)));
   assert(fs.existsSync(absolute(draft(losing))));
   assert.equal(read(companion(losing)), view(losing.toUpperCase()));

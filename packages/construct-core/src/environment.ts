@@ -31,7 +31,11 @@ export class InvalidEnvironment extends Schema.TaggedError<InvalidEnvironment>()
 export class IdleTimeout extends Schema.TaggedError<IdleTimeout>()('IdleTimeout', {
   busy: Schema.Array(Schema.String),
   elapsed: Schema.Number,
-}) {}
+}) {
+  override get message() {
+    return `not idle after ${Math.round(this.elapsed)} ms, waiting for ${this.busy.join(', ')}`;
+  }
+}
 export class IdleAssetError extends Schema.TaggedError<IdleAssetError>()('IdleAssetError', {
   source: Schema.String,
 }) {}
@@ -230,12 +234,29 @@ function createEnvironment(input: EnvironmentOptions) {
     const busy: string[] = [];
     for (const animation of root.getAnimations({ subtree: true })) {
       if (animation.playState === 'finished' || animation.playState === 'idle') continue;
-      if (!fake) {
-        if (animation.playState === 'running' || animation.pending) busy.push('animation');
-        continue;
-      }
       const effect = animation.effect;
       const target = effect instanceof KeyframeEffect ? effect.target : null;
+      if (!fake) {
+        if (animation.playState !== 'running' && !animation.pending) continue;
+        const name =
+          animation instanceof CSSAnimation
+            ? animation.animationName
+            : animation instanceof CSSTransition
+              ? `${animation.transitionProperty} transition`
+              : 'script';
+        if (effect?.getComputedTiming().endTime !== Number.POSITIVE_INFINITY) {
+          busy.push(`animation: ${name}`);
+          continue;
+        }
+        // An endless CSS animation (a focus ripple, a spinner) has no settled
+        // state to wait for: it is a steady state of the document, like a
+        // persistent subscription. Capture ends it at once for the same reason.
+        // A named opt-in promises an end, and script animations need an adapter.
+        if (target?.hasAttribute('data-construct-animation'))
+          throw new AnimationPolicyError({ message: `Named animation without an end: ${name}` });
+        if (!(animation instanceof CSSAnimation)) busy.push(`animation without an end: ${name}`);
+        continue;
+      }
       if (!(animation instanceof CSSAnimation) || !(target instanceof Element)) {
         throw new AnimationPolicyError({ message: 'Unsupported animation in capture; adapter required' });
       }

@@ -124,6 +124,55 @@ describe('T4 verified effective scoped graphs', () => {
       f.close();
     }
   }, 60000);
+  test('a Scene may render a Frame directly; its replacement keeps the Frame role and rules', () => {
+    const f = fixture();
+    try {
+      const { put } = f.files;
+      const sheet = (extra = '') =>
+        `import type {ReactNode} from 'react';import {useContext,useEffect,useRef} from 'react';import {Depth} from './depth';${extra}
+export function Sheet({title,children}:{title:string;children:ReactNode}){const root=useRef<HTMLDivElement>(null);const depth=useContext(Depth);useEffect(()=>{root.current?.focus();},[]);return <Depth.Provider value={depth+1}><div ref={root} tabIndex={-1} aria-label={title}>{children}</div></Depth.Provider>;}`;
+      put('example/depth.ts', "import {createContext} from 'react';export const Depth=createContext(0);");
+      put('example/sheet.frame.tsx', sheet());
+      put(
+        'example/sheet.stories.tsx',
+        `import {emptyFixture,scene} from '@construct/core';import preview from '../.storybook/preview';import {Sheet} from './sheet.frame';import {TaskBadgeView} from './task.view';
+const meta=preview.meta({title:'Sheet',component:Sheet,args:{title:'Sheet'}});export default meta;
+export const Open=meta.story({...scene({fixtureName:'none',fixtures:emptyFixture()}),args:{children:null},render:(args)=><Sheet {...args}><TaskBadgeView title="Content" status="Open"/></Sheet>});`,
+      );
+      const variant = (id: string, extra: string) => {
+        put(`example/drafts/sheet/${id}/sheet.tsx`, sheet(extra).replace("'./depth'", "'@/depth'"));
+        put(
+          `example/drafts/sheet/${id}.variant.tsx`,
+          `import {defineVariant} from '@construct/core/variant';import {Open} from '../../sheet.stories';export default defineVariant(Open,{modules:[{from:'../../sheet.frame.tsx',to:'./${id}/sheet.tsx'}]});`,
+        );
+      };
+      variant('good', '');
+      variant('bad', "import {selection} from '@/task.model';void selection;");
+      put(
+        'example/sheet.canvas.ts',
+        "import {canvas,frame,section,variants} from '@construct/core/canvas';import {Open} from './sheet.stories';export default canvas({title:'Sheet',sections:[section('Open',[frame('Sheet',Open,{device:'iphone18Pro'}),variants(Open,'./drafts/sheet/*.variant.tsx')])]});",
+      );
+      const canvas = resolveCanvas(f.tree, 'example/sheet.canvas.ts', 'inc');
+      const compiler = new ScopedGraphCompiler(f.tree, '');
+      const graphOf = (title: string) => {
+        const member = canvas.members.find((m) => m.title === title)!;
+        return { member, graph: compiler.build(canvas, member) };
+      };
+      for (const title of ['Sheet', 'good']) {
+        const { member, graph } = graphOf(title);
+        expect(graph.diagnostics).toEqual([]);
+        expect(compiler.checkTypes(canvas, member, graph)).toEqual([]);
+      }
+      expect(graphOf('good').graph.nodes.get('example/drafts/sheet/good/sheet.tsx')?.role).toBe('frame');
+      const { graph } = graphOf('bad');
+      expect(graph.diagnostics.map((d) => d.message)).toEqual([
+        expect.stringContaining('frame cannot import model: @/task.model'),
+      ]);
+      expect(graph.diagnostics[0]?.hint).toContain('reaches the Frame as props');
+    } finally {
+      f.close();
+    }
+  }, 60000);
   test('effective revision counters isolate replacement edits, glob add/rename/remove and actual shared consumers', () => {
     const f = fixture();
     try {

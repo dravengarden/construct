@@ -23,6 +23,9 @@ export interface StoryResult {
   // Work that was still pending when the story was judged, such as a Fixture
   // that never answers in order to show a loading state.
   readonly pending: readonly string[];
+  // CSS animations without an end that ran when the story was judged. They are
+  // accepted, because no later state would be more settled.
+  readonly endless: readonly string[];
 }
 export interface StoryCheckOptions {
   readonly storybook: string;
@@ -254,7 +257,9 @@ export async function checkStories(options: StoryCheckOptions): Promise<StoryChe
       const send = (method: string, params: Record<string, unknown> = {}) =>
         running.send(method, params, {
           ...(sessionId ? { sessionId } : {}),
-          timeoutMs: Math.max(1, end - performance.now()),
+          // A call started just before the limit still gets time to answer, so
+          // that a slow story is not reported as an unresponsive page.
+          timeoutMs: Math.max(1000, end - performance.now()),
         });
       try {
         // Each story gets its own storage, cookies and renderer process.
@@ -342,6 +347,7 @@ export async function checkStories(options: StoryCheckOptions): Promise<StoryChe
         status: problems.length ? 'fail' : 'pass',
         problems,
         pending: state?.finished ? state.busy : [],
+        endless: state?.finished ? state.endless : [],
       };
     }
 
@@ -361,6 +367,7 @@ export async function checkStories(options: StoryCheckOptions): Promise<StoryChe
                 status: 'not-run',
                 problems: [{ kind: 'timeout', message: 'the total time ran out before this story' }],
                 pending: [],
+                endless: [],
               };
         results[index] = result;
         options.onResult?.(result);

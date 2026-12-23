@@ -19,8 +19,8 @@ no Layer/atom values in parameters. The Story tag `renders-nothing` declares an 
 
 One lifecycle hook/decorator owns/binds the Frame runtime in both consumers. Carry actual Layers, verified provenance and typed
 standalone atom seeds in per-level symbol-keyed non-serialized loader closures, not arbitrary top-level annotations. Compose payloads
-preview -> meta -> story -> extend -> Frame override. Scenes mount real Connectors/production components; both consumers use the same
-Story exports, not mockups.
+preview -> meta -> story -> extend -> Frame override. Scenes mount real Connectors or Frame components; a View may fill only a slot
+of a Frame component. Both consumers use the same Story exports, not mockups.
 - Verified-by: `check:verify`
 
 ### req-cp1002: Fixture and Script values (req-cx0001, req-cx0003, req-cx0005)
@@ -90,8 +90,10 @@ Keep the clock installed through async cleanup. Deadline/nonsettlement gives typ
 Track all one-shot Model/Service effects. Explicitly annotated persistent atom/fiber streams/subscriptions **do not block idle**
 (including their pending atom nodes); finite child work remains tracked. Idle observes finite fibers/pending observed atoms, real task/commit quiescence,
 fonts.ready, image decode (typed asset failure), settled animations; typed IdleTimeout names busy work. Dispose awaits both work kinds.
-CSS transitions/animations jump to end in capture; supported opt-ins are explicitly named/finite. Untracked async or unsupported
-animations are defects needing adapters, not generic introspection. Typed per-Frame locale/timezone, actual viewport/theme affect
+CSS transitions/animations jump to end in capture; supported opt-ins are explicitly named/finite. In Canvas mode idle waits for
+finite animations, not for an endless unnamed CSS animation: it has no settled state, like persistent work. In both modes a named
+opt-in without an end is a policy error; an endless script animation never becomes idle. Untracked async or unsupported animations
+are defects needing adapters, not generic introspection. Typed per-Frame locale/timezone, actual viewport/theme affect
 render before loaders; reject unsupported settings. Freeze awaits idle, then holds virtual time after ACK until an explicit admitted
 operation requiring advancement (including cleanup); no background pump. Canvas real timers are not claimed frozen.
 Pin Hawk Nix Chromium, software raster without partial redraws, no LCD text/subpixel positioning, DPR, locale/timezone and bundled fonts. Immutable P1
@@ -165,19 +167,30 @@ manifest geometry and v1 keyboard path; do not edit/replace the external addon i
 ### req-cp1008: Enforced authoring layers (req-cx0002, req-cx0006)
 
 Domain (`*.domain.ts`) contains Schema/pure functions and no UI/upper layer; Service (`*.service.ts`) imports Domain; Model
-(`*.model.ts`) imports Service tags and Domain, never Live or a UI framework. Connector (`*.connector.tsx`) imports Model, View and
-Domain and is the thin atom-to-props bridge. View (`*.view.tsx`) has layer edges to View and Domain types only. It may keep ephemeral
-open/focus/IME state (useState), refs (useRef), ids (useId) and observers, not domain state, data effects, API clients or
-fetch/WebSocket/EventSource/localStorage. Live modules are entry-only, Fixtures story/canvas/test-only; Scenes require scene() and
-Connector-only render. No production import of drafts; exclude drafts from production builds/default typecheck.
+(`*.model.ts`) imports Service tags and Domain, never Live or a UI framework. Connector (`*.connector.tsx`) imports Model, View,
+Frame component and Domain and is the thin atom-to-props bridge. View (`*.view.tsx`) has layer edges to View and Domain types only.
+It may keep ephemeral open/focus/IME state (useState), refs (useRef), ids (useId) and observers, not domain state, data effects, API clients or
+fetch/WebSocket/EventSource/localStorage, and does not read React context in any form (`useContext`, `Consumer`, `contextType`).
+
+A Frame component (`*.frame.tsx`; not a Canvas Frame) takes props and slots and returns markup and DOM behavior: focus, key order,
+gestures, measurement, portals, and context between it and its descendants. It may use refs, DOM effects and React context. It
+imports Views, other Frame components, Domain types and plain modules held to the same rules; no Model, Service, Live, Fixture,
+Connector, atom, AppRuntime, state/data library, network or storage. Connectors, Frame components, composition roots, stories and
+tests import it. A View does not: it stays a pure function of props, and Frame -> View would become a cycle; the Connector puts the
+View in the Frame's slot. State the application needs belongs in a Model and reaches the Frame as props with callbacks. State hooks
+in a Frame are therefore named after the DOM state they hold, promise reads and action hooks are rejected, and the diagnostic shows
+an example of each side.
+
+Live modules are entry-only, Fixtures story/canvas/test-only; Scenes require scene() and render only Connectors or Frame
+components (req-cp1001). No production import of drafts; exclude drafts from production builds/default typecheck.
 `construct check` checks each Variant separately against its selected Story and **full effective scoped graph** (req-cp2004).
 Each replacement inherits the replaced original module's logical layer role, regardless of its physical draft path/suffix;
 resolve and check all reachable private companions with their verified logical role (reject missing/ambiguous roles).
 In Variant mode do not classify-and-skip draft edges/files: inspect effective imports (including aliases, reexports, types and
 supported lazy edges) and syntax/provider boundaries for originals and replacements. Type-compatible View or Model replacement
 that violates its role/DAG/purity fails even if TS assignability passes. Retain production exclusion and no cross-Variant imports.
-Rules about runtime helpers match `@construct/runtime` and its `@construct/core` re-export alike; Views import neither, and only
-Connectors import the `/react` subpath. Annotation helpers come only from `@construct/core`.
+Rules about runtime helpers match `@construct/runtime` and its `@construct/core` re-export alike; Views and Frame components import
+neither, and only Connectors import the `/react` subpath. Annotation helpers come only from `@construct/core`.
 There is no Model-Model, Fixture-Fixture or Connector-Connector edge. A Model reads another feature's Service, a Connector reads
 several Models, stories and tests merge Fixtures, and a composition root or Scene render fills Connector slots. Diagnostics carry
 this as a hint outside their identity.
@@ -212,7 +225,8 @@ explicitly allowed, and a refused update leaves the file unchanged. Usage and in
 
 Core also ships the `construct-stories` bin. Given a built Storybook and a Chromium executable it renders every Story in its own
 browser context and fails on render, play, uncaught and console errors, failed reports, a missing Service (named with Story and
-reader), and an undeclared empty or wrongly declared Story. It speaks the DevTools protocol over inherited pipes with no further
+reader), and an undeclared empty or wrongly declared Story. It applies the Canvas idle rule to
+animations: an endless CSS animation is accepted and listed. It speaks the DevTools protocol over inherited pipes with no further
 dependency. Protocol calls, Stories and the run have deadlines; unreached Stories fail. It terminates the browser's process group
 and deletes only the one temporary directory it created, never a path derived from its contents.
 

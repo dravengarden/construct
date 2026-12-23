@@ -160,7 +160,7 @@ function main(args: string[]): number {
   for (const path of unrecorded) console.error(`Component without a layer suffix: ${path}`);
   if (unrecorded.length)
     console.error(
-      `  Name its layer (*.view.tsx, *.connector.tsx), or record it with a reason in ${recordFile}:\n` +
+      `  Name its layer (*.view.tsx, *.frame.tsx, *.connector.tsx), or record it with a reason in ${recordFile}:\n` +
         '  a composition root that fills Connector slots, or an engine host that owns an imperative element.',
     );
   for (const entry of stale) console.error(`Recorded, but no longer an unlayered component: ${entry.path}`);

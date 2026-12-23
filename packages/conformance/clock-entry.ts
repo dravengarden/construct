@@ -221,22 +221,28 @@ function start() {
         root.replaceChildren();
       }
     },
-    async animate(kind: 'default' | 'opt-in' | 'infinite') {
+    async animate(kind: 'default' | 'opt-in' | 'infinite' | 'endless' | 'endless-script') {
       root.replaceChildren();
       const style = document.createElement('style');
       style.textContent = '@keyframes fade { from{opacity:0} to{opacity:1} }';
       root.append(style);
       const el = document.createElement('div');
       el.style.animation = 'fade 120ms linear forwards';
-      if (kind !== 'default') el.dataset.constructAnimation = 'fade';
-      if (kind === 'infinite') el.style.animationIterationCount = 'infinite';
+      if (kind === 'opt-in' || kind === 'infinite') el.dataset.constructAnimation = 'fade';
+      if (kind === 'infinite' || kind === 'endless') el.style.animationIterationCount = 'infinite';
       el.textContent = 'animated';
       root.append(el);
+      if (kind === 'endless-script') {
+        el.style.animation = 'none';
+        el.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 120, iterations: Number.POSITIVE_INFINITY });
+      }
+      const running = () => el.getAnimations().filter((a) => a.playState === 'running').length;
       try {
-        await env.awaitIdle(root, () => frame);
+        await env.awaitIdle(root, () => frame, { realMs: 2000 });
+        if (kind === 'endless') return { running: running() };
         return { opacity: getComputedStyle(el).opacity };
       } catch (error) {
-        return { tag: Reflect.get(error as object, '_tag') };
+        return { tag: Reflect.get(error as object, '_tag'), message: (error as Error).message };
       } finally {
         root.replaceChildren();
       }

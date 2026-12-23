@@ -219,6 +219,7 @@ describe('story problems', () => {
     problems: [],
     missing: [],
     busy: [],
+    endless: [],
     revision: 1,
     content: 'content',
   };

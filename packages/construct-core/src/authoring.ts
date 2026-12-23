@@ -8,6 +8,7 @@ export type AuthoringRole =
   | 'model'
   | 'connector'
   | 'view'
+  | 'frame'
   | 'fixture'
   | 'live'
   | 'runtime'
@@ -61,27 +62,65 @@ const fixtureModules = ['@construct/core'] as const;
 // Imports that a bundler handles as data are not edges of the code graph.
 const dataFile =
   /\.(?:css|s[ac]ss|less|svg|png|jpe?g|gif|webp|avif|ico|bmp|woff2?|ttf|otf|eot|mp[34]|webm|ogg|wav|pdf|txt|md|wasm|json)$/i;
+// Rejected in a Frame in addition; Views keep their published list.
+const stateLibrary =
+  /^(?:@tanstack\/[a-z-]*(?:query|store)[a-z-]*|swr|jotai|mobx[a-z-]*|recoil|valtio|xstate|@xstate\/)/;
 const forbiddenGlobals = new Set(['fetch', 'WebSocket', 'EventSource', 'localStorage', 'sessionStorage']);
+const frameGlobals = new Set([
+  ...forbiddenGlobals,
+  'XMLHttpRequest',
+  'indexedDB',
+  'sendBeacon',
+  'cookieStore',
+  'BroadcastChannel',
+]);
+// Vocabulary of DOM state: what a browser element is doing, not what the
+// application knows. Matched at the start of each word of a name, so that
+// "dragOffset" passes and "playbackTime" does not.
+const domWord =
+  /^(?:open|focus|ime$|compos|hover|anchor|expand|collaps|press|clos|mount|visib|present|enter|entr|exit|phase|transition|animat|settl|drag|swip|gestur|pointer|touch|pinch|zoom|scal|pan$|panning$|offset|position|translat|velocity|scroll|overflow|detent|snap|size|width|height|rect|bounds|inset|measur|layout|viewport|keyboard|orientation|depth|stack|topmost|portal|container|element|node$|ref$)/;
+const isDomState = (name: string) =>
+  name
+    .split(/(?=[A-Z])|[_$\d]+/)
+    .filter(Boolean)
+    .some((word) => domWord.test(word.toLowerCase()));
 const uiState = /(?:open|focus|ime|compos|hover|anchor|expanded|pressed)/i;
 const allowed: Partial<Record<Role, readonly Role[]>> = {
   domain: ['domain'],
   service: ['domain'],
   model: ['domain', 'service', 'runtime'],
-  connector: ['model', 'view', 'domain'],
+  connector: ['model', 'view', 'frame', 'domain'],
   view: ['view', 'domain'],
+  frame: ['frame', 'view', 'domain'],
   fixture: ['domain', 'service'],
   live: ['domain', 'service'],
   runtime: ['domain', 'service'],
 };
 const slotHint =
   'Take the other Connector as a slot prop (ReactNode). The composition root, or the render of a Scene, passes it in.';
+const frameHint =
+  'State that the application needs, such as which sheet is open or which tab is selected, belongs in a Model and reaches the Frame as props with callbacks. A Frame keeps only DOM state, such as the drag offset or the measured height.';
+const isFrameHint =
+  'A component that owns focus, gestures, measurement, a portal or React context is a Frame: *.frame.tsx.';
 const hints: Partial<Record<Role, Partial<Record<Role, string>>>> = {
   model: {
     model:
       "Read the other feature's Service from this Model, or read both Models in the Connector. State that two features share belongs in a Service.",
   },
   connector: { connector: slotHint },
-  view: { connector: slotHint },
+  view: {
+    connector: slotHint,
+    frame:
+      'A View stays a pure function of its props. Let the Connector place this View in a slot of the Frame, or make the outer component a Frame.',
+  },
+  frame: {
+    connector: slotHint,
+    model: frameHint,
+    service: frameHint,
+    runtime: frameHint,
+    live: frameHint,
+    fixture: frameHint,
+  },
   fixture: {
     fixture: 'Keep one Fixture per feature and combine them in the story or test with mergeFixtures.',
   },
@@ -95,7 +134,9 @@ export function roleOf(file: string, logicalDraft = false): Role {
   if (/\.canvas\.ts$/.test(name)) return 'canvas';
   if (/\/app-runtime\.[cm]?[jt]s$/.test(name)) return 'runtime';
   if (/(?:\/main\.|\.entry\.|\/app-entry\.)[cm]?[jt]sx?$/.test(name)) return 'entry';
-  const suffix = /\.(domain|service|model|connector|view|fixtures|live)\.(?:[cm]?[jt]sx?|vue|svelte)$/.exec(name)?.[1];
+  const suffix = /\.(domain|service|model|connector|view|frame|fixtures|live)\.(?:[cm]?[jt]sx?|vue|svelte)$/.exec(
+    name,
+  )?.[1];
   return suffix === 'fixtures' ? 'fixture' : ((suffix as Role | undefined) ?? 'other');
 }
 export function authoringFiles(root: string): string[] {
@@ -400,9 +441,68 @@ export function inspectAuthoring(options: AuthoringOptions): AuthoringReport {
       report(file, edge.node, `${role} cannot import UI framework/binding: ${edge.module}`);
     if (role === 'view' && viewLibrary.test(edge.module))
       report(file, edge.node, `View cannot import runtime/data/state library: ${edge.module}`);
+    if (role === 'frame' && (viewLibrary.test(edge.module) || stateLibrary.test(edge.module)))
+      report(file, edge.node, `Frame cannot import runtime/data/state library: ${edge.module}`, frameHint);
+  }
+  // The name that a hook result is bound to, for the naming rules.
+  function stateName(node: ts.CallExpression) {
+    const { name } = ts.isVariableDeclaration(node.parent) ? node.parent : {};
+    const first = name && ts.isArrayBindingPattern(name) ? name.elements[0] : undefined;
+    if (first && ts.isBindingElement(first) && ts.isIdentifier(first.name)) return first.name.text;
+    return name && ts.isIdentifier(name) ? name.text : '';
+  }
+  function frameSyntax(file: FileNode) {
+    const global = (node: ts.Node, name: string) =>
+      report(file, node, `Frame network or storage global: ${name}`, frameHint);
+    walk(file.source, (node) => {
+      if (ts.isIdentifier(node) && frameGlobals.has(node.text)) global(node, node.text);
+      if (
+        ts.isElementAccessExpression(node) &&
+        ts.isStringLiteral(node.argumentExpression) &&
+        frameGlobals.has(node.argumentExpression.text)
+      )
+        global(node, node.argumentExpression.text);
+      if (
+        ts.isPropertyAccessExpression(node) &&
+        ((node.name.text === 'cookie' && /(?:^|\.)document$/.test(node.expression.getText(file.source))) ||
+          /^(?:(?:window|globalThis|self)\.)?caches$/.test(node.expression.getText(file.source)))
+      )
+        global(node, node.getText(file.source));
+      if (!ts.isCallExpression(node)) return;
+      const hook = importedName(file, node.expression);
+      if (hook?.module === 'react-dom' && /^use/.test(hook.name))
+        report(file, node, `Frame cannot use application action hook: ${hook.name}`, frameHint);
+      if (hook?.module !== 'react' || !/^use(?:[A-Z]|$)/.test(hook.name)) return;
+      if (['useState', 'useReducer', 'useSyncExternalStore'].includes(hook.name)) {
+        if (!isDomState(stateName(node)))
+          report(file, node, `Frame ${hook.name} must be named after the DOM state it holds`, frameHint);
+      } else if (hook.name === 'use')
+        report(file, node, 'Frame reads context with useContext; use() can also read a data promise');
+      else if (['useActionState', 'useOptimistic'].includes(hook.name))
+        report(file, node, `Frame cannot use application action hook: ${hook.name}`, frameHint);
+    });
   }
   function viewSyntax(file: FileNode) {
     walk(file.source, (node) => {
+      // The render-prop form and class form of useContext. Destructuring covers
+      // `const { Consumer } = Context`.
+      if (
+        (ts.isPropertyAccessExpression(node) &&
+          node.name.text === 'Consumer' &&
+          !ts.isJsxClosingElement(node.parent)) ||
+        (ts.isElementAccessExpression(node) &&
+          ts.isStringLiteral(node.argumentExpression) &&
+          node.argumentExpression.text === 'Consumer') ||
+        (ts.isBindingElement(node) &&
+          ts.isObjectBindingPattern(node.parent) &&
+          (node.propertyName ?? node.name).getText(file.source) === 'Consumer')
+      )
+        report(file, node, 'View cannot read React context: Context.Consumer', isFrameHint);
+      if (
+        (ts.isPropertyDeclaration(node) && propertyName(node.name) === 'contextType') ||
+        (ts.isPropertyAccessExpression(node) && node.name.text === 'contextType')
+      )
+        report(file, node, 'View cannot read React context: contextType', isFrameHint);
       if (ts.isIdentifier(node) && forbiddenGlobals.has(node.text))
         report(file, node, `View side-effect global: ${node.text}`);
       if (
@@ -438,8 +538,8 @@ export function inspectAuthoring(options: AuthoringOptions): AuthoringReport {
           ) ||
           contains(node.arguments[0], (n) => ts.isAwaitExpression(n))
         )
-          report(file, node, 'View effects are limited to local DOM observers');
-      } else report(file, node, `View cannot use framework state/effect hook: ${hook.name}`);
+          report(file, node, 'View effects are limited to local DOM observers', isFrameHint);
+      } else report(file, node, `View cannot use framework state/effect hook: ${hook.name}`, isFrameHint);
     });
   }
   function rawLayerSyntax(file: FileNode, role: 'fixture' | 'model') {
@@ -534,6 +634,7 @@ export function inspectAuthoring(options: AuthoringOptions): AuthoringReport {
     if (seen.has(key)) return;
     seen.add(key);
     if (origin.role === 'view') viewSyntax(file);
+    if (origin.role === 'frame') frameSyntax(file);
     if (origin.role === 'model') rawLayerSyntax(file, 'model');
     for (const edge of file.edges) {
       externalRule(origin.role, file, edge);
@@ -546,11 +647,12 @@ export function inspectAuthoring(options: AuthoringOptions): AuthoringReport {
         continue;
       }
       const rules = allowed[origin.role];
-      if (rules && (!rules.includes(role) || (origin.role === 'view' && role === 'domain' && !only)))
+      const typesOnly = (origin.role === 'view' || origin.role === 'frame') && role === 'domain';
+      if (rules && (!rules.includes(role) || (typesOnly && !only)))
         report(
           file,
           edge.node,
-          `${origin.role} cannot import ${role}${origin.role === 'view' && role === 'domain' ? ' values' : ''}: ${edge.module} (from ${relative(root, origin.path)})`,
+          `${origin.role} cannot import ${role}${typesOnly ? ' values' : ''}: ${edge.module} (from ${relative(root, origin.path)})`,
           hints[origin.role]?.[role],
         );
     }
@@ -629,20 +731,33 @@ export function inspectAuthoring(options: AuthoringOptions): AuthoringReport {
         if (!current.helper) report(file, arg, 'Scene tag requires the typed scene() helper');
         if (current.render) {
           let components = 0;
-          walk(current.render, (n) => {
-            if (ts.isJsxOpeningElement(n) || ts.isJsxSelfClosingElement(n)) {
-              const tag = n.tagName;
-              if (ts.isIdentifier(tag) && /^[a-z]/.test(tag.text)) return;
-              components++;
-              const roles = componentRoles(file, tag as ts.Expression);
-              if (!roles.length || roles.some((role) => role !== 'connector'))
-                report(file, n, 'Scene render must mount imported Connectors only');
+          const visit = (n: ts.Node, inFrame: boolean) => {
+            let inside = inFrame;
+            if (ts.isJsxElement(n) || ts.isJsxSelfClosingElement(n)) {
+              const opening = ts.isJsxElement(n) ? n.openingElement : n;
+              const tag = opening.tagName;
+              if (!ts.isIdentifier(tag) || !/^[a-z]/.test(tag.text)) {
+                components++;
+                const roles = componentRoles(file, tag as ts.Expression);
+                const mountable = (role: Role) =>
+                  role === 'connector' || role === 'frame' || (role === 'view' && inFrame);
+                if (!roles.length || !roles.every(mountable))
+                  report(
+                    file,
+                    opening,
+                    'Scene render must mount imported Connectors only',
+                    'A Scene mounts Connectors or Frames. A View may only fill a slot of a Frame.',
+                  );
+                inside = roles.length > 0 && roles.every((role) => role === 'frame');
+              }
             }
-          });
+            ts.forEachChild(n, (child) => visit(child, inside));
+          };
+          visit(current.render, false);
           if (!components) report(file, current.render, 'Scene render must statically mount a Connector');
         } else {
           const roles = current.component ? componentRoles(file, current.component) : [];
-          if (!roles.length || roles.some((role) => role !== 'connector'))
+          if (!roles.length || roles.some((role) => role !== 'connector' && role !== 'frame'))
             report(file, arg, 'Scene default component must be a Connector');
         }
       }

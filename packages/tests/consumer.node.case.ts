@@ -201,9 +201,12 @@ describe('external adopter', () => {
     await buildStorybook('storybook-static');
     const passed = await stories('storybook-static', '--settle', '0.5');
     expect(passed).toMatchObject({ status: 0, left: false });
-    expect(passed.output).toContain('3 of 3 stories passed');
+    expect(passed.output).toContain('8 of 8 stories passed');
     // A loading state is judged as it is shown, and that is reported.
     expect(passed.output).toContain('Still pending when judged: items--pending: ');
+    // An endless focus animation after a click is accepted, and that is reported.
+    for (const id of ['ripple--after-script', 'ripple--after-play'])
+      expect(passed.output).toContain(`Endless animation, not waited for: ${id}: focus-ripple`);
     expect(await stories('storybook-static', '--story', 'items--absent')).toMatchObject({
       status: 2,
       output: expect.stringContaining('Unknown story: items--absent'),
@@ -238,7 +241,7 @@ export function QuietPlayerConnector() {
   return <p>{AsyncResult.isSuccess(result) ? result.value.title : 'No track'}</p>;
 }
 `,
-      'stories/broken.stories.tsx': `import { scene } from '@construct/core';
+      'stories/broken.stories.tsx': `import { scene, scriptPlay, step } from '@construct/core';
 import { useEffect } from 'react';
 import preview from '../.storybook/preview.ts';
 import { ItemsConnector } from '../src/items.connector.tsx';
@@ -264,6 +267,11 @@ export const Box = meta.story({ render: () => <div style={{ height: 8, width: 90
 export const Declared = meta.story({ render: () => null, tags: ['renders-nothing'] });
 export const Stale = meta.story({ render: () => <p>Content</p>, tags: ['renders-nothing'] });
 export const Hangs = meta.story({ loaders: [() => new Promise<never>(() => {})], render: () => <p>Hangs</p> });
+function Animates() {
+  useEffect(() => { document.getElementById('box')?.animate([{ opacity: 0.5 }, { opacity: 1 }], { duration: 500, iterations: Infinity }); }, []);
+  return <p id="box">Animates</p>;
+}
+export const ScriptAnimation = meta.story({ ...seeded, render: () => <Animates />, play: scriptPlay(step('Look', async () => {})) });
 export const Spins = meta.story({ render: () => { for (;;); } });
 `,
     };
@@ -284,6 +292,14 @@ export const Spins = meta.story({ render: () => { for (;;); } });
         'items--default': [],
         'items--pending': [],
         'items--empty': [],
+        'sheet--open': [],
+        'sheet--closed': [],
+        'sheet--nested': [],
+        'ripple--after-script': [],
+        'ripple--after-play': [],
+        'broken--script-animation': expect.arrayContaining([
+          expect.stringMatching(/^play function: .*waiting for animation without an end: script/),
+        ]),
         'broken--merged': missing,
         'broken--quiet': missing,
         'broken--render': ['render error: render exploded'],
@@ -297,7 +313,10 @@ export const Spins = meta.story({ render: () => { for (;;); } });
         'broken--declared': [],
         'broken--stale': [expect.stringMatching(/^stale tag: /)],
         // The document clock reports the stuck loader first.
-        'broken--hangs': ['console error: IdleTimeout', expect.stringMatching(/^timeout: .*phase: loading/)],
+        'broken--hangs': [
+          expect.stringMatching(/^console error: IdleTimeout: .*waiting for native Storybook broken--hangs/),
+          expect.stringMatching(/^timeout: .*phase: loading/),
+        ],
         'broken--spins': [expect.stringMatching(/^timeout: the page does not respond/)],
       });
       const text = await stories('storybook-broken', '--story', 'broken--merged');

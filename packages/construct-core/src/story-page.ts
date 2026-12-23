@@ -8,6 +8,8 @@ export interface StoryState {
   readonly problems: readonly { readonly kind: string; readonly message: string }[];
   readonly missing: readonly { readonly service: string; readonly reader: string }[];
   readonly busy: readonly string[];
+  // Names of running CSS animations that never end. Idle does not wait for them.
+  readonly endless: readonly string[];
   // Changes whenever the document changes.
   readonly revision: number;
   readonly content: StoryContent;
@@ -131,10 +133,35 @@ export function observeStory(stateKey: string, probeKey: string): void {
       if (document.fonts.status === 'loading') busy.push('fonts');
       if ([...document.images].some((image) => image.src && !image.complete && image.loading !== 'lazy'))
         busy.push('images');
+      // The same rule as the Frame's idle: finite animations are pending work,
+      // an endless CSS animation is a steady state and is only reported.
+      const endless = new Set<string>();
+      for (const animation of document.getAnimations()) {
+        if (animation.playState !== 'running') continue;
+        const css = animation instanceof CSSAnimation;
+        const name = css
+          ? animation.animationName
+          : animation instanceof CSSTransition
+            ? `${animation.transitionProperty} transition`
+            : 'script';
+        const end = animation.effect?.getComputedTiming().endTime;
+        if (end !== Number.POSITIVE_INFINITY) busy.push(`animation: ${name}`);
+        else if (css) endless.add(name);
+        else busy.push(`animation without an end: ${name}`);
+      }
       // The Frame's error boundary keeps a render error from Storybook.
       const caught = document.querySelector('[data-construct-render-error]')?.textContent;
       if (caught && !problems.some((problem) => problem.message === caught)) add('render error', caught);
-      return { finished, phase, problems, missing: probe?.missing() ?? [], busy, revision, content: content() };
+      return {
+        finished,
+        phase,
+        problems,
+        missing: probe?.missing() ?? [],
+        busy,
+        endless: [...endless],
+        revision,
+        content: content(),
+      };
     },
   });
 }

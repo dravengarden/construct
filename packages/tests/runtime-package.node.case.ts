@@ -154,6 +154,8 @@ it.each([
   ['probe.view.tsx', '@construct/runtime'],
   ['probe.view.tsx', '@construct/runtime/react'],
   ['probe.view.tsx', '@construct/core'],
+  ['probe.frame.tsx', '@effect/atom-react'],
+  ['probe.frame.tsx', '@construct/runtime/react'],
   ['probe.model.ts', '@construct/runtime/react'],
 ])('Biome guidance rejects %s importing %s', (name, module) => {
   const root = mkdtempSync(join(tmpdir(), 'construct-biome-'));

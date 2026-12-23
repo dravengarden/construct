@@ -10,11 +10,13 @@
 | `*.model.ts` | Atoms on the one app runtime. |
 | `*.connector.tsx` | Read/write Atoms and map results to view props. |
 | `*.view.tsx` | Pure props-to-markup components. |
+| `*.frame.tsx` | Props and slots in, markup and DOM behavior out: focus, gestures, measurement, portals. |
 
 Use the Model for domain state and effects, not React View hooks. Views can
 keep named ephemeral open/focus/IME/observer UI state, refs and ids. A View
-may import another View and Domain types, never a Connector, Service,
-Model, API client, or data-side-effect global.
+may import another View and Domain types, never a Connector, Frame, Service,
+Model, API client, or data-side-effect global. It does not read React context
+either, whether by `useContext`, `<Context.Consumer>` or `contextType`.
 
 The app's [runtime module](../../packages/conformance/example/app-runtime.ts)
 calls `defineAppRuntime` once. The app entry explicitly calls
@@ -22,6 +24,40 @@ calls `defineAppRuntime` once. The app entry explicitly calls
 Layer and standalone atom seeds. Never supply an implicit Live fallback.
 Expected domain errors become ordinary view props; a missing service becomes
 a tagged MissingService render failure.
+
+### Frame components
+
+Bottom sheets, dialogs, navigation shells and lightboxes know nothing about the
+application, but own real DOM behavior. Such a component is a *Frame*,
+`*.frame.tsx`. (A Canvas also has Frames; those are the device frames around a
+Story.) See the [example](../../packages/tests/consumer/src/sheet.frame.tsx)
+and its [Scenes](../../packages/tests/consumer/stories/sheet.stories.tsx).
+
+- It takes props, callbacks and slots (`ReactNode`).
+- It may use refs, effects, portals, and React context between itself and its
+  descendants. A descendant that reads the context is a Frame too. The context
+  itself may live in a plain module, which is then held to the same rules.
+- It imports Views, other Frames and Domain types. It never imports a Model,
+  Service, Fixture, Connector, Effect, an atom binding or a data library, and
+  uses no network or storage.
+- Connectors, other Frames, composition roots, stories and tests import it.
+
+A View does not import a Frame. A View is a pure function of its props, so it
+renders the same anywhere; a Frame inside it would bring focus, portals and
+context along. The Connector composes the two instead:
+`<Sheet open={open} onClose={close}><SettingsView {...settings} /></Sheet>`.
+
+A Frame is not a place to avoid the Model. Ask who needs the state:
+
+| State | Owner |
+|---|---|
+| Which sheet is open, the selected tab, the chosen detent that is restored later | A Model. It reaches the Frame as props, and changes leave it through callbacks. |
+| The drag offset, the measured height, which element had the focus | The Frame. |
+
+The checker cannot see the meaning of a value, so the names of `useState`,
+`useReducer` and `useSyncExternalStore` results must say which DOM state they
+hold: `dragOffset`, `measuredHeight`, `isDragging`. `selectedTab` is rejected.
+Renaming application state to pass is the wrong fix; move it to a Model.
 
 ### Features that need each other
 
@@ -85,8 +121,11 @@ exports in the native Storybook and portable adapter:
   static named Story imports, literal device/Fixture/theme fields, literal
   Variant globs (no expansion or layout writes in P1).
 
-A Scene mounts Connectors, not a View redrawn from mock data. Write a pure
-Story directly on a View when no Connectors are needed. Use the parent's
+A Scene mounts Connectors, not a View redrawn from mock data. It may also mount
+a Frame directly, with the same Fixtures, controls and Canvas support; use
+`emptyFixture()` when its slots need no Service. Inside a Frame's slot, and only
+there, a Scene may place a View. Write a pure Story directly on a View when no
+Connectors are needed. Use the parent's
 vocabulary: Story, Fixture, Scene, Script, Canvas, Section, Frame, Variant,
 Snapshot.
 
@@ -161,6 +200,11 @@ not block idle; finite child work still does. Idle observes tracked finite
 work, pending atoms, task/commit turns, fonts, images and supported animations.
 Capture requires fresh documents. Default CSS animations/transition end
 immediately; explicitly named finite CSS opt-ins are driven by virtual time.
+On a Canvas and in Storybook, idle waits for a finite animation but not for a
+CSS animation without an end, such as a spinner or the focus ripple of a
+component library: it has no settled state. An endless script animation
+(`element.animate`) blocks idle, and the `IdleTimeout` names it; use CSS or
+give it an end. A named opt-in must be finite in every mode.
 Use the environment's locale/timezone formatting defaults (Intl and
 locale-sensitive formatting), actual viewport and theme; do not assume
 browser-local calendar getters emulate another OS timezone. Unsupported
@@ -280,6 +324,8 @@ undeclared empty story. A missing Service is reported even when the Connector
 shows the failure as an ordinary state; this needs `reactLifecycle` in the
 preview. A story that shows a loading state on purpose is judged after
 `--settle` seconds, and the output lists the work that was still pending.
+Endless CSS animations are accepted and listed as `Endless animation, not waited
+for`, so one that you did not intend is visible.
 
 `--timeout` limits one story and `--total-timeout` the run; stories that were
 not reached fail it. The browser is any Chromium or Chrome; the command
