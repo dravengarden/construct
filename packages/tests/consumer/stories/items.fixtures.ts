@@ -6,3 +6,4 @@ export const Seeded = valueFixture(Items, {
   load: Effect.succeed([{ id: 'fixture', note: 'From a Fixture' }]),
   changes: Stream.make(1),
 });
+export const Loading = valueFixture(Items, { load: Effect.never, changes: Stream.never });

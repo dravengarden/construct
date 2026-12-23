@@ -28,7 +28,10 @@ const optionalPeers: Readonly<Record<string, readonly string[]>> = {
   '@construct/runtime': ['react', '@effect/atom-react'],
 };
 const bins: Readonly<Record<string, Readonly<Record<string, string>>>> = {
-  '@construct/core': { 'construct-authoring': './dist/authoring-cli.js' },
+  '@construct/core': {
+    'construct-authoring': './dist/authoring-cli.js',
+    'construct-stories': './dist/story-check-cli.js',
+  },
 };
 const extraFiles: Readonly<Record<string, readonly string[]>> = { '@construct/core': ['biome.authoring.json'] };
 

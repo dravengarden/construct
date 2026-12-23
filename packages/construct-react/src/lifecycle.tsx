@@ -18,6 +18,8 @@ import {
   resolveSelection,
   type ScriptHandle,
   type SlotSelection,
+  STORY_PROBE,
+  type StoryProbe,
 } from '@construct/core';
 import { ScrollSurfaceContext } from '@construct/runtime/react';
 import { RegistryContext, scheduleTask } from '@effect/atom-react';
@@ -81,6 +83,11 @@ export function reactLifecycle<R, E>(
 ) {
   let pending: MountBinding | undefined;
   let current: FrameBinding | undefined;
+  const probe: StoryProbe = {
+    busy: () => (current ? [...current.frame.work.busy(), ...current.frame.pendingAtoms()] : []),
+    missing: () => current?.frame.missing() ?? [],
+  };
+  Reflect.set(globalThis, STORY_PROBE, probe);
   let reportNative: (error: unknown) => void = () => {};
   function begin(binding: MountBinding) {
     if (pending) throw new Error('Concurrent portable mount in one document');

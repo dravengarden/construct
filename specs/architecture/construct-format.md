@@ -15,7 +15,7 @@ Without a helper at a level use direct literal `parameters: { construct: { bar: 
 its literal argument; no separate `parameters` property or ambiguous spread at that level (lint/AST reject, not silent overwrite).
 Preview -> meta -> story -> extend precedence merges the namespace: omitted bar inherits without writing undefined, false disables,
 later array replaces false/array atomically. Fixture name follows helper precedence independently and survives Bar-only replacement;
-no Layer/atom values in parameters.
+no Layer/atom values in parameters. The Story tag `renders-nothing` declares an intentionally empty Story.
 
 One lifecycle hook/decorator owns/binds the Frame runtime in both consumers. Carry actual Layers, verified provenance and typed
 standalone atom seeds in per-level symbol-keyed non-serialized loader closures, not arbitrary top-level annotations. Compose payloads
@@ -210,7 +210,13 @@ network. An optional committed JSON baseline is a ratchet. Identity is file plus
 position. New diagnostics fail; fixed ones fail until the file shrinks. The explicit update only shrinks it unless growth is also
 explicitly allowed, and a refused update leaves the file unchanged. Usage and input errors are distinct from diagnostics.
 
+Core also ships the `construct-stories` bin. Given a built Storybook and a Chromium executable it renders every Story in its own
+browser context and fails on render, play, uncaught and console errors, failed reports, a missing Service (named with Story and
+reader), and an undeclared empty or wrongly declared Story. It speaks the DevTools protocol over inherited pipes with no further
+dependency. Protocol calls, Stories and the run have deadlines; unreached Stories fail. It terminates the browser's process group
+and deletes only the one temporary directory it created, never a path derived from its contents.
+
 Gate a consumer outside the workspace that installs the served tarballs with a frozen lockfile, typechecks, builds a production
-bundle and runs the bin. That bundle contains no Storybook, zod, fake-timer, TypeScript or non-runtime Construct module and stays
+bundle and a Storybook, and runs both bins. That bundle contains no Storybook, zod, fake-timer, TypeScript or non-runtime Construct module and stays
 below 95 KiB gzip with React external.
 - Verified-by: `check:verify`

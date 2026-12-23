@@ -16,5 +16,5 @@
     "noEmit": true,
     "paths": { "@/*": ["./src/*"] }
   },
-  "include": ["src", "stories"]
+  "include": ["src", "stories", ".storybook"]
 }

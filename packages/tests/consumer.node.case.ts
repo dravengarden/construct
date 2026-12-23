@@ -6,6 +6,7 @@ import { tmpdir } from 'node:os';
 import { basename, join, resolve } from 'node:path';
 import { gzipSync } from 'node:zlib';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { chromiumPath } from '../scripts/chromium.ts';
 
 // The adopter's view of Construct: packed tarballs installed by URL in a
 // repository that shares nothing with this workspace. Third-party packages
@@ -36,6 +37,22 @@ async function succeed(command: string, args: readonly string[], cwd?: string) {
 }
 const checker = (...args: string[]) =>
   run('node_modules/.bin/construct-authoring', ['--root', '.', '--tsconfig', 'tsconfig.json', ...args]);
+
+const buildStorybook = (output: string) =>
+  succeed('node_modules/.bin/storybook', ['build', '--quiet', '--config-dir', '.storybook', '--output-dir', output]);
+// Records the directory that the checker gives the browser, then becomes it.
+const stories = async (directory: string, ...args: string[]) => {
+  const record = join(scratch, 'browser-root');
+  const browser = join(scratch, 'browser.sh');
+  rmSync(record, { force: true });
+  writeFileSync(browser, `#!/bin/sh\nprintf %s "$TMPDIR" > '${record}'\nexec '${chromiumPath()}' "$@"\n`, {
+    mode: 0o755,
+  });
+  const command = ['--storybook', directory, '--chromium', browser, ...args];
+  const result = await run('node_modules/.bin/construct-stories', command);
+  const root = existsSync(record) ? readFileSync(record, 'utf8') : undefined;
+  return { ...result, left: root !== undefined && existsSync(root) };
+};
 
 beforeAll(async () => {
   await succeed('bun', [resolve('scripts/pack.ts'), tarballs], resolve('.'));
@@ -179,6 +196,123 @@ describe('external adopter', () => {
     expect(JSON.parse(readFileSync(file, 'utf8'))).toEqual({ version: 1, diagnostics: [] });
     expect((await checker(...baseline)).status).toBe(0);
   }, 60_000);
+
+  it('renders every story of its built Storybook without a declared exception', async () => {
+    await buildStorybook('storybook-static');
+    const passed = await stories('storybook-static', '--settle', '0.5');
+    expect(passed).toMatchObject({ status: 0, left: false });
+    expect(passed.output).toContain('3 of 3 stories passed');
+    // A loading state is judged as it is shown, and that is reported.
+    expect(passed.output).toContain('Still pending when judged: items--pending: ');
+    expect(await stories('storybook-static', '--story', 'items--absent')).toMatchObject({
+      status: 2,
+      output: expect.stringContaining('Unknown story: items--absent'),
+    });
+    expect(await stories('src')).toMatchObject({ status: 2, output: expect.stringContaining('Not a built Storybook') });
+  }, 120_000);
+
+  it('names the story and the Service after a merge that broke a composition, and every other failure', async () => {
+    // Each branch was green: one added the Player feature with its stories, the
+    // other a screen around Items. Together the screen reads Player, which the
+    // Items Fixture does not provide.
+    const files: Record<string, string> = {
+      'src/player.service.ts': `import { Context } from 'effect';
+export class Player extends Context.Service<Player, { readonly title: string }>()('consumer/Player') {}
+`,
+      'src/player.model.ts': `import { tracked } from '@construct/runtime';
+import { AppRuntime } from './app-runtime.ts';
+import { Player } from './player.service.ts';
+export const player = AppRuntime.atom(tracked('read player', Player));
+`,
+      'src/player.connector.tsx': `import { useConstructResult } from '@construct/runtime/react';
+import { useAtomValue } from '@effect/atom-react';
+import { AsyncResult } from 'effect/reactivity';
+import { player } from './player.model.ts';
+export function PlayerConnector() {
+  const result = useConstructResult(player);
+  return <p>{AsyncResult.isSuccess(result) ? result.value.title : 'No track'}</p>;
+}
+// Shows the failure as an ordinary state, so nothing throws or logs.
+export function QuietPlayerConnector() {
+  const result = useAtomValue(player);
+  return <p>{AsyncResult.isSuccess(result) ? result.value.title : 'No track'}</p>;
+}
+`,
+      'stories/broken.stories.tsx': `import { scene } from '@construct/core';
+import { useEffect } from 'react';
+import preview from '../.storybook/preview.ts';
+import { ItemsConnector } from '../src/items.connector.tsx';
+import { PlayerConnector, QuietPlayerConnector } from '../src/player.connector.tsx';
+import { Seeded } from './items.fixtures.ts';
+const meta = preview.meta({ title: 'Broken', component: ItemsConnector });
+export default meta;
+const seeded = scene({ fixtureName: 'seeded', fixtures: Seeded });
+export const Merged = meta.story({ ...seeded, render: () => <><ItemsConnector /><PlayerConnector /></> });
+export const Quiet = meta.story({ ...seeded, render: () => <><ItemsConnector /><QuietPlayerConnector /></> });
+function Throws(): never { throw new Error('render exploded'); }
+export const Render = meta.story({ render: () => <Throws /> });
+function Logs() { useEffect(() => console.error('bad prop %s', 'size'), []); return <p>Logs</p>; }
+export const Console = meta.story({ render: () => <Logs /> });
+function Late() { useEffect(() => { setTimeout(() => { throw new Error('late failure'); }, 100); }, []); return <p>Late</p>; }
+export const Uncaught = meta.story({ render: () => <Late /> });
+function Rejects() { useEffect(() => { void Promise.reject(new Error('nobody waits')); }, []); return <p>Rejects</p>; }
+export const Rejected = meta.story({ render: () => <Rejects /> });
+export const Play = meta.story({ render: () => <p>Play</p>, play: async () => { throw new Error('no such button'); } });
+export const Nothing = meta.story({ render: () => <div style={{ padding: 8 }} /> });
+export const Backdrop = meta.story({ render: () => <div style={{ position: 'fixed', inset: 0, background: 'navy' }} /> });
+export const Box = meta.story({ render: () => <div style={{ height: 8, width: 90, background: 'navy' }} /> });
+export const Declared = meta.story({ render: () => null, tags: ['renders-nothing'] });
+export const Stale = meta.story({ render: () => <p>Content</p>, tags: ['renders-nothing'] });
+export const Hangs = meta.story({ loaders: [() => new Promise<never>(() => {})], render: () => <p>Hangs</p> });
+export const Spins = meta.story({ render: () => { for (;;); } });
+`,
+    };
+    for (const [name, text] of Object.entries(files)) writeFileSync(join(project, name), text);
+    try {
+      await buildStorybook('storybook-broken');
+      const result = await stories('storybook-broken', '--json', '--timeout', '15', '--settle', '1');
+      expect(result).toMatchObject({ status: 1, left: false });
+      const report = JSON.parse(result.output) as {
+        ok: boolean;
+        results: { id: string; status: string; problems: { kind: string; message: string }[] }[];
+      };
+      const problems = Object.fromEntries(
+        report.results.map(({ id, problems }) => [id, problems.map((p) => `${p.kind}: ${p.message}`)]),
+      );
+      const missing = ['missing Service: consumer/Player, read by "read player"'];
+      expect(problems).toEqual({
+        'items--default': [],
+        'items--pending': [],
+        'items--empty': [],
+        'broken--merged': missing,
+        'broken--quiet': missing,
+        'broken--render': ['render error: render exploded'],
+        'broken--console': ['console error: bad prop size'],
+        'broken--uncaught': ['uncaught error: late failure'],
+        'broken--rejected': ['uncaught error: nobody waits'],
+        'broken--play': ['play function: no such button'],
+        'broken--nothing': [expect.stringMatching(/^renders nothing: .*'renders-nothing'/)],
+        'broken--backdrop': [expect.stringMatching(/^renders nothing: /)],
+        'broken--box': [],
+        'broken--declared': [],
+        'broken--stale': [expect.stringMatching(/^stale tag: /)],
+        // The document clock reports the stuck loader first.
+        'broken--hangs': ['console error: IdleTimeout', expect.stringMatching(/^timeout: .*phase: loading/)],
+        'broken--spins': [expect.stringMatching(/^timeout: the page does not respond/)],
+      });
+      const text = await stories('storybook-broken', '--story', 'broken--merged');
+      expect(text.output).toContain(`FAIL broken--merged (Broken / Merged)\n  ${missing[0]}\n`);
+      // The total limit holds however many stories are left.
+      const bounded = await stories(
+        ...(['storybook-broken', '--jobs', '1', '--total-timeout', '3'] as const),
+        ...['--story', 'broken--hangs', '--story', 'broken--spins', '--json'],
+      );
+      expect(bounded).toMatchObject({ status: 1, left: false });
+      expect(JSON.parse(bounded.output).results.map((r: { status: string }) => r.status)).toEqual(['fail', 'not-run']);
+    } finally {
+      for (const name of Object.keys(files)) rmSync(join(project, name));
+    }
+  }, 180_000);
 
   it('ships the Biome guidance the adopter can run by path', async () => {
     const config = 'node_modules/@construct/core/biome.authoring.json';

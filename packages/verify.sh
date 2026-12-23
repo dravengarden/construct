@@ -9,6 +9,12 @@ bun install --frozen-lockfile --registry=https://registry.npmjs.org
   cd ..
   node_modules/.bin/biome check --error-on-warnings --max-diagnostics=none packages
 )
+# The external adopter case below also renders its stories in this browser.
+repo="$(git rev-parse --show-toplevel)"
+chromium="$(nix build --no-link --print-out-paths --impure --expr \
+  "(builtins.getFlake \"git+file://$repo\").inputs.nixpkgs.legacyPackages.x86_64-linux.chromium")"
+export CONSTRUCT_CHROMIUM="$chromium/bin/chromium"
+"$CONSTRUCT_CHROMIUM" --version
 bun run typecheck
 bun run build:index
 bun run test:unit
@@ -16,11 +22,6 @@ bun scripts/check-authoring.ts
 ../node_modules/.bin/biome lint --config-path biome.authoring.json \
   --error-on-warnings --max-diagnostics=none conformance/example
 
-repo="$(git rev-parse --show-toplevel)"
-chromium="$(nix build --no-link --print-out-paths --impure --expr \
-  "(builtins.getFlake \"git+file://$repo\").inputs.nixpkgs.legacyPackages.x86_64-linux.chromium")"
-export CONSTRUCT_CHROMIUM="$chromium/bin/chromium"
-"$CONSTRUCT_CHROMIUM" --version
 unset CONSTRUCT_RECORD_BASELINES
 export UPDATE_SNAPSHOT=none
 sha256sum -c evidence/snapshot-hashes.txt
