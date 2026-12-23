@@ -259,14 +259,14 @@ an omitted one is not fetched for you:
 ```json
 {
   "dependencies": {
-    "@construct/runtime": "https://…/construct-runtime-0.3.0.tgz",
+    "@construct/runtime": "https://…/construct-runtime-0.3.1.tgz",
     "@effect/atom-react": "4.2.1",
     "effect": "4.2.1"
   },
   "devDependencies": {
-    "@construct/core": "https://…/construct-core-0.3.0.tgz",
-    "@construct/device-catalogue": "https://…/construct-device-catalogue-0.3.0.tgz",
-    "@construct/react": "https://…/construct-react-0.3.0.tgz",
+    "@construct/core": "https://…/construct-core-0.3.1.tgz",
+    "@construct/device-catalogue": "https://…/construct-device-catalogue-0.3.1.tgz",
+    "@construct/react": "https://…/construct-react-0.3.1.tgz",
     "@storybook/react": "11.0.4",
     "@storybook/react-vite": "11.0.4",
     "storybook": "11.0.4"
@@ -492,7 +492,26 @@ review, or as input to a comparison of your own; the command compares nothing.
 #### Limits
 
 `--timeout` limits one story and `--total-timeout` the run; stories that were
-not reached fail it. The browser is any Chromium or Chrome; the command
+not reached fail it.
+
+`--idle-timeout` is the real time that one page may take to become idle: to run its
+story, and at each step of a Script. The default of 6 seconds is enough for a
+single page. The same-origin pages of a story share one thread and start one after
+the other, so a board of 40 pages can need more, and all the more when other
+stories run at the same time:
+
+```sh
+construct-stories --storybook storybook-static --chromium "$(command -v chromium)" \
+  --idle-timeout 20
+```
+
+It applies to the story and to every page in it, and must be less than `--timeout`
+(30 by default), which you may have to raise too. It is only a limit: a story that
+is ready earlier does not wait for it, and a page that never becomes idle fails
+after it, with the work it was waiting for. It does not change virtual time. The
+Storybook must be built with version 0.3.1 or later.
+
+The browser is any Chromium or Chrome; the command
 downloads nothing. In a container without sandbox support add
 `--chromium-arg=--no-sandbox`. The browser writes only below one directory
 that the command creates in `TMPDIR` and removes after the browser has exited.

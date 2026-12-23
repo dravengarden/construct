@@ -8,5 +8,9 @@ export interface StoryProbe {
 }
 export const STORY_PROBE = '__constructStoryProbe';
 
+// Set by construct-stories in every document before any other script runs, when
+// it is given a limit for idle waits. Milliseconds of real time.
+export const IDLE_LIMIT = '__constructIdleLimitMs';
+
 // Tag of a story that intentionally shows nothing.
 export const RENDERS_NOTHING = 'renders-nothing';

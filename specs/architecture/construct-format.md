@@ -243,7 +243,8 @@ show nothing on one device if it shows something on another; that is listed. Eac
 On request it writes one PNG per judged rendering, named by Story, device and settings, into one given directory and nowhere else,
 whatever a Story id or an existing link says. Moving content is held still first, after the judgement; equal inputs give equal bytes, and a
 picture that does not settle is reported. It compares nothing. It speaks the DevTools protocol over inherited pipes with no further
-dependency. Protocol calls, Stories and the run have deadlines; unreached Stories fail. It terminates the browser's process group
+dependency. Protocol calls, Stories and the run have deadlines; unreached Stories fail. An option sets the real-time deadline of idle
+(req-cp1004) for the Story and the pages in it, below the Story's own; the default and virtual time stay. A report of an idle timeout names it. It terminates the browser's process group
 and deletes only the one temporary directory it created, never a path derived from its contents.
 
 Gate a consumer outside the workspace that installs the served tarballs with a frozen lockfile, typechecks, builds a production

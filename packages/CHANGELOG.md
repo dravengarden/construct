@@ -4,6 +4,23 @@ Changes of `@construct/runtime`, `@construct/core`, `@construct/react` and
 `@construct/device-catalogue`, which move together. Earlier versions are described
 in their GitHub releases.
 
+## 0.3.1
+
+`construct-stories` can check a story that starts many pages, such as a board of
+40 same-origin `iframe` pages. Move all four packages together; verify downloads
+with SHA256SUMS. The code of `@construct/runtime` is unchanged since 0.2.0.
+
+- `--idle-timeout <s>` sets how much real time a page may take to become idle,
+  also a page in an `iframe`. The default stays 6 seconds. It must be less than
+  `--timeout`. A page that never becomes idle still fails after this time.
+- The `IdleTimeout` in a report names this option and `--jobs`.
+
+**Migrating from 0.3.0**
+- Nothing changes without the option, except the added text in the report of an
+  `IdleTimeout`.
+- Build the Storybook again with this version before you use the option: the limit
+  is applied by the code in the preview.
+
 ## 0.3.0
 
 `construct-stories` covers more of what a Canvas Frame shows. Move all four

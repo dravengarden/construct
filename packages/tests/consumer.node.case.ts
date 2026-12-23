@@ -422,6 +422,79 @@ export const Spins = meta.story({ render: () => { for (;;); } });
     }
   }, 180_000);
 
+  it('checks a board of many pages with the default jobs when it is given the time, and never an endless page', async () => {
+    // Same-origin pages share one thread. The work of each is a fixed time, so
+    // that a board takes more than the default limit on any machine.
+    const file = join(project, 'stories/board.stories.tsx');
+    writeFileSync(
+      file,
+      `import { emptyFixture, scene, scriptPlay, step } from '@construct/core';
+import { useEffect } from 'react';
+import preview from '../.storybook/preview.ts';
+import { Sheet } from '../src/sheet.frame.tsx';
+const meta = preview.meta({ title: 'Board', component: Sheet });
+export default meta;
+const none = scene({ fixtureName: 'none', fixtures: emptyFixture() });
+let worked = false;
+function work() {
+  for (const end = performance.now() + 180; !worked && performance.now() < end; );
+  worked = true;
+}
+export const Page = meta.story({ ...none, render: () => { work(); return <p>Page ready</p>; } });
+const pages = Array.from({ length: 40 }, (_, i) => i);
+const Pages = () => <>{pages.map((i) => <iframe key={i} title={String(i)} src="./iframe.html?id=board--page&viewMode=story" />)}</>;
+const ready = () => [...document.querySelectorAll('iframe')].filter((f) => f.contentDocument?.body?.textContent?.includes('Page ready')).length;
+const play = scriptPlay(step('Every page', async () => { while (ready() < pages.length) await new Promise((r) => setTimeout(r, 50)); }));
+export const One = meta.story({ ...none, render: Pages, play });
+export const Two = meta.story({ ...none, render: Pages, play });
+export const Three = meta.story({ ...none, render: Pages, play });
+function Endless() {
+  useEffect(() => { document.getElementById('box')?.animate([{ opacity: 0.5 }, { opacity: 1 }], { duration: 500, iterations: Infinity }); }, []);
+  return <p id="box">Endless</p>;
+}
+export const Never = meta.story({ ...none, render: () => <Endless />, play: scriptPlay(step('Look', async () => {})) });
+`,
+    );
+    const select = (...names: string[]) => names.flatMap((name) => ['--story', `board--${name}`]);
+    const boards = select('one', 'two', 'three');
+    const hint = '(if the page is only slow, raise --idle-timeout or lower --jobs)';
+    try {
+      await buildStorybook('storybook-board');
+      const short = await stories('storybook-board', ...boards, '--timeout', '60');
+      expect(short).toMatchObject({ status: 1, left: false });
+      expect(short.output).toMatch(/IdleTimeout: not idle after \d+ ms, waiting for /);
+      expect(short.output).toContain(hint);
+
+      const enough = await stories('storybook-board', ...boards, '--timeout', '60', '--idle-timeout', '50');
+      expect(enough).toMatchObject({ status: 0, left: false });
+      expect(enough.output).toContain('3 of 3 stories (selected from 17) passed');
+
+      const started = performance.now();
+      const never = await stories('storybook-board', ...select('never'), '--idle-timeout', '8');
+      expect(never).toMatchObject({ status: 1, left: false });
+      expect(performance.now() - started).toBeLessThan(30_000);
+      const [, elapsed] =
+        /not idle after (\d+) ms, waiting for animation without an end: script/.exec(never.output) ?? [];
+      expect(Number(elapsed)).toBeGreaterThanOrEqual(8000);
+      expect(never.output).toContain(hint);
+
+      for (const [value, message] of [
+        ['0', '--idle-timeout requires a positive number: 0'],
+        ['-1', '--idle-timeout'],
+        ['soon', '--idle-timeout requires a positive number: soon'],
+        ['', '--idle-timeout requires a positive number: '],
+        ['Infinity', '--idle-timeout requires a positive number: Infinity'],
+        ['30', '--idle-timeout must be less than --timeout (30): 30'],
+      ] as const)
+        expect(await stories('storybook-board', `--idle-timeout=${value}`), value).toMatchObject({
+          status: 2,
+          output: expect.stringContaining(message),
+        });
+    } finally {
+      rmSync(file);
+    }
+  }, 240_000);
+
   it('ships the Biome guidance the adopter can run by path', async () => {
     const config = 'node_modules/@construct/core/biome.authoring.json';
     const lint = () => run(resolve('../node_modules/.bin/biome'), ['lint', '--config-path', config, 'src']);

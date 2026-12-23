@@ -304,6 +304,22 @@ function receive({ id, method, params, sessionId }) {
     ]);
   });
 
+  it('gives pages an idle limit only when there is one', async () => {
+    const log = join(scratch, 'scripts');
+    const body = responsive(2000, join(scratch, 'log')).replace(
+      "if (method === 'Page.captureScreenshot')",
+      `if (method === 'Page.addScriptToEvaluateOnNewDocument') appendFileSync(${JSON.stringify(log)}, params.source + '\\n');
+  $&`,
+    );
+    const check = async (options: { idleTimeoutMs?: number }) => {
+      rmSync(log, { force: true });
+      await checkStories({ storybook: storybook(['a--1']), chromium: fakeBrowser(body), jobs: 1, ...options });
+      return readFileSync(log, 'utf8');
+    };
+    expect(await check({})).not.toContain('__constructIdleLimitMs');
+    expect(await check({ idleTimeoutMs: 12_500 })).toContain('globalThis["__constructIdleLimitMs"] = 12500;');
+  });
+
   // A stand-in browser takes seconds to close, because it does not answer.
   describe('pictures', { timeout: 60_000 }, () => {
     const directory = () => join(scratch, 'pictures');
@@ -538,6 +554,21 @@ describe('story problems', () => {
     const events = [{ kind: 'console error', message: 'Error: Effect render failure: missing Service app/Player' }];
     expect(judgeStory({ tags: [] }, { ...state, missing }, events)).toEqual([
       { kind: 'missing Service', message: 'app/Player, read by "read player", "watch player"' },
+    ]);
+  });
+
+  it('names the options for a page that was not idle in time, and for nothing else', () => {
+    const message = 'IdleTimeout: not idle after 6006 ms, waiting for native Storybook a--1';
+    const problems = [
+      { kind: 'play function', message },
+      { kind: 'console error', message: 'something else' },
+    ];
+    expect(judgeStory({ tags: [] }, { ...state, problems }, [])).toEqual([
+      {
+        kind: 'play function',
+        message: `${message} (if the page is only slow, raise --idle-timeout or lower --jobs)`,
+      },
+      { kind: 'console error', message: 'something else' },
     ]);
   });
 

@@ -9,6 +9,7 @@ import { checkStories, StoryCheckInputError, type StoryResult, windowName } from
 
 const USAGE = `Usage: construct-stories --storybook <dir> --chromium <file> [--story <id>]...
                          [--canvas <path>]... [--pictures <dir>] [--jobs <n>] [--timeout <s>] [--settle <s>] [--total-timeout <s>]
+                         [--idle-timeout <s>]
                          [--chromium-arg <arg>]... [--json]
 
 Renders every story of a built Storybook and fails on a render error, an
@@ -29,6 +30,8 @@ animation is accepted and listed; a finite one is waited for.
                        created if needed: <story>@<device>[@<setting>]....png
   --jobs <n>           stories rendered at the same time (default: half the CPUs, 1 to 8)
   --timeout <s>        limit for one story on one device (default 30)
+  --idle-timeout <s>   real time that a page may take to become idle (default 6), for a
+                       story that starts many pages; must be less than --timeout
   --settle <s>         wait for pending work after a story finished (default 2)
   --total-timeout <s>  limit for the whole run (default 600)
   --chromium-arg <arg> extra browser argument, e.g. --chromium-arg=--no-sandbox in a
@@ -60,6 +63,7 @@ function parse(args: string[]) {
         jobs: { type: 'string' },
         timeout: { type: 'string' },
         settle: { type: 'string' },
+        'idle-timeout': { type: 'string' },
         'total-timeout': { type: 'string' },
         'chromium-arg': { type: 'string', multiple: true, default: [] },
         json: { type: 'boolean', default: false },
@@ -95,6 +99,12 @@ async function main(args: string[]): Promise<number> {
     throw new UsageError(`Not an executable file: ${chromium}`);
   }
   if (values.pictures === '') throw new UsageError('--pictures requires a directory');
+  const storyTimeout = number('timeout', values.timeout, 30);
+  const idleText = values['idle-timeout'];
+  const idleTimeout = idleText === undefined ? undefined : number('idle-timeout', idleText, 0);
+  // Otherwise the story's own limit hides what the page was waiting for.
+  if (idleTimeout !== undefined && idleTimeout >= storyTimeout)
+    throw new UsageError(`--idle-timeout must be less than --timeout (${storyTimeout}): ${idleText}`);
   const abort = new AbortController();
   let interrupted: NodeJS.Signals | undefined;
   const signals = ['SIGINT', 'SIGTERM', 'SIGHUP'] as const;
@@ -116,7 +126,8 @@ async function main(args: string[]): Promise<number> {
       chromiumArgs: values['chromium-arg'],
       ...(values.story ? { stories: values.story } : {}),
       jobs: number('jobs', values.jobs, Math.min(8, Math.max(1, Math.floor(availableParallelism() / 2))), true),
-      storyTimeoutMs: number('timeout', values.timeout, 30) * 1000,
+      storyTimeoutMs: storyTimeout * 1000,
+      ...(idleTimeout === undefined ? {} : { idleTimeoutMs: idleTimeout * 1000 }),
       settleMs: number('settle', values.settle, 2) * 1000,
       totalTimeoutMs: number('total-timeout', values['total-timeout'], 600) * 1000,
       signal: abort.signal,

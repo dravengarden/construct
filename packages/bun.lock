@@ -34,7 +34,7 @@
     },
     "construct-core": {
       "name": "@construct/core",
-      "version": "0.3.0",
+      "version": "0.3.1",
       "dependencies": {
         "@construct/device-catalogue": "workspace:*",
         "@construct/runtime": "workspace:*",
@@ -46,7 +46,7 @@
     },
     "construct-react": {
       "name": "@construct/react",
-      "version": "0.3.0",
+      "version": "0.3.1",
       "dependencies": {
         "@construct/core": "workspace:*",
         "@construct/runtime": "workspace:*",
@@ -60,7 +60,7 @@
     },
     "construct-runtime": {
       "name": "@construct/runtime",
-      "version": "0.3.0",
+      "version": "0.3.1",
       "dependencies": {
         "@effect/atom-react": "4.2.1",
         "effect": "4.2.1",
@@ -69,7 +69,7 @@
     },
     "device-catalogue": {
       "name": "@construct/device-catalogue",
-      "version": "0.3.0",
+      "version": "0.3.1",
     },
   },
   "packages": {

@@ -2,6 +2,7 @@ import { withGlobal } from '@sinonjs/fake-timers';
 import { type Clock, Duration, Effect, Schema } from 'effect';
 
 import { EPOCH } from './render-constants';
+import { IDLE_LIMIT } from './story-probe';
 
 export { EPOCH } from './render-constants';
 export type FrameMode = 'canvas' | 'capture';
@@ -47,6 +48,11 @@ export class AnimationPolicyError extends Schema.TaggedError<AnimationPolicyErro
 const realNow = performance.now.bind(performance);
 const realTimer = globalThis.setTimeout.bind(globalThis);
 const RealDate = Date;
+// An outside observer may allow more real time, for pages that are slow because
+// many of them start at once. It never changes virtual time.
+const givenRealMs: unknown = Reflect.get(globalThis, IDLE_LIMIT);
+const DEFAULT_REAL_MS =
+  typeof givenRealMs === 'number' && Number.isFinite(givenRealMs) && givenRealMs > 0 ? givenRealMs : 6000;
 export const realTask = (ms = 0) => new Promise<void>((resolve) => realTimer(resolve, ms));
 
 function invalid(message: string): never {
@@ -365,7 +371,7 @@ function createEnvironment(input: EnvironmentOptions) {
     if (closed) return Promise.reject(new Error('Document clock is closed'));
     const started = realNow();
     const virtual = performance.now();
-    const realLimit = limits.realMs ?? 6000;
+    const realLimit = limits.realMs ?? DEFAULT_REAL_MS;
     const virtualLimit = limits.virtualMs ?? 6000;
     return new Promise<T>((resolve, reject) => {
       const waiter: Waiter = {

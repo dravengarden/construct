@@ -63,7 +63,8 @@ service dependencies.
    device, not the tag for an empty story. Declare `orientation`, `shell`
    (`browser`, `pwa`, `native`), `theme`, `textScale` and `reducedMotion` on a
    Frame where the story looks different with them. Add `--pictures <dir>` to
-   look at every rendering. Fix a
+   look at every rendering. When a story with many `iframe` pages reports
+   an `IdleTimeout` only because it is slow, pass `--idle-timeout <s>`. Fix a
    reported missing Service by providing its Fixture in the story; tag a story
    `renders-nothing` only when it is meant to be empty. In a unit test seed
    only the Services under test with `seedTest`. Do not widen pixel tolerance, auto-update reference

@@ -9,7 +9,7 @@ import type { Orientation, SafeInsets, Shell } from '@construct/device-catalogue
 import { Browser, BrowserError, CallTimeout, type ProtocolEvent } from './browser';
 import { declareSafeArea, holdStill, observeStory, STORY_STATE, type StoryState } from './story-page';
 import { openPictures, PictureError, type WritePicture } from './story-pictures';
-import { RENDERS_NOTHING, STORY_PROBE } from './story-probe';
+import { IDLE_LIMIT, RENDERS_NOTHING, STORY_PROBE } from './story-probe';
 
 export class StoryCheckInputError extends Error {}
 export interface StoryProblem {
@@ -76,6 +76,8 @@ export interface StoryCheckOptions {
   readonly jobs?: number;
   readonly storyTimeoutMs?: number;
   readonly settleMs?: number;
+  // Real time that a page may take to become idle; its own default when omitted.
+  readonly idleTimeoutMs?: number;
   readonly totalTimeoutMs?: number;
   readonly callTimeoutMs?: number;
   // Directory for one PNG per rendering; no other file is written there.
@@ -320,6 +322,13 @@ function eventProblem({ method, params }: ProtocolEvent): StoryProblem | undefin
   return undefined;
 }
 
+// The document clock of a story, or of a page in it, gave up. It cannot know
+// whether the page is stuck or only slow, or how it was started.
+const slowHint = (problem: StoryProblem): StoryProblem =>
+  /\bnot idle after \d+ ms, waiting for /.test(problem.message)
+    ? { ...problem, message: `${problem.message} (if the page is only slow, raise --idle-timeout or lower --jobs)` }
+    : problem;
+
 export function judgeStory(
   story: Pick<Story, 'tags'>,
   state: StoryState | undefined,
@@ -339,7 +348,9 @@ export function judgeStory(
     [...missing.keys()].some((service) => problem.message.includes(service));
   const problems = [
     ...services,
-    ...distinctProblems([...(state?.problems ?? []), ...events].filter((problem) => !consequence(problem))),
+    ...distinctProblems([...(state?.problems ?? []), ...events].filter((problem) => !consequence(problem))).map(
+      slowHint,
+    ),
   ];
   if (problems.length || !state?.finished) return problems;
   const declared = story.tags.includes(RENDERS_NOTHING);
@@ -468,6 +479,14 @@ export async function checkStories(options: StoryCheckOptions): Promise<StoryChe
           }),
           // Also makes the pointer coarse and removes hover.
           ...(window.touch ? [send('Emulation.setTouchEmulationEnabled', { enabled: true, maxTouchPoints: 5 })] : []),
+          // Pages in a frame have a document clock of their own and get it too.
+          ...(options.idleTimeoutMs
+            ? [
+                send('Page.addScriptToEvaluateOnNewDocument', {
+                  source: `globalThis[${JSON.stringify(IDLE_LIMIT)}] = ${Number(options.idleTimeoutMs)};`,
+                }),
+              ]
+            : []),
           ...emulateSettings(window).map(([method, params]) => send(method, params)),
           send('Emulation.setFocusEmulationEnabled', { enabled: true }),
           send('Page.addScriptToEvaluateOnNewDocument', {
