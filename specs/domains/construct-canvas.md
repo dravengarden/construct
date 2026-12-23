@@ -18,6 +18,12 @@ actual open/rename; fail closed when unavailable. A missing layout destination m
 limited to the derived sidecar or explicit promotion plan. No arbitrary path from a Host message, unvalidated module alias,
 subprocess shell interpolation or service file-write API.
 
+Each `*.canvas.ts` belongs to one project root: the nearest directory from the Canvas up to the Git root holding both
+`package.json` and `tsconfig.json` as regular files, else the Git root. `construct dev`, `construct check` and promotion take
+tsconfig (aliases, types, `extends`) and `package.json` from it, and `node_modules` from it and then each parent up to the Git
+root. The Git root stays the worktree identity, lock and containment scope, and all reported paths stay relative to it. One Story
+is served for one project; a Canvas of another project referencing it gets a local member diagnostic.
+
 Discover sorted `*.canvas.ts` and `*.canvas.cs` paths in the worktree, excluding dependency/build/cache/.git/drafts/obj
 trees (and C# project `bin/` build outputs). Derive the sibling layout sidecar as `name.canvas.layout.json` from either
 `name.canvas.ts` or `name.canvas.cs`; reject any directory containing both `name.canvas.ts` and `name.canvas.cs` at
@@ -53,8 +59,8 @@ when `*.canvas.cs` Canvases are present, or both dispatched behind one loopback 
 denied `bin/`, `obj/`, `_framework/`, and `*.canvas.cs` via `server.fs.deny` and no fallback from `/__construct/v2/avalonia/*`).
 Use the actual P1 CSF/React adapter for TS Canvases and the pinned `.NET` WebAssembly toolchain (req-av0005) for Avalonia
 Canvases; never download JS packages or `.NET` workloads automatically. TS renderer and type checks take shared packages from
-the installed format workspace; type checks use a worktree's own Construct packages only when all of them are installed, never a
-mix. Avalonia projects consume `Construct.Avalonia` from the installed local NuGet directory,
+the installed format workspace; type checks use a project's own Construct packages (req-cp2001) only when all of them
+resolve from one of its `node_modules`, never a mix. Avalonia projects consume `Construct.Avalonia` from the installed local NuGet directory,
 keep `NUGET_PACKAGES` in a stable owner-private cache, and coordinate builds with `construct check` under a dedicated
 worktree-wide `avalonia-build.lock` separate from `WorktreeMutationLock`. Host and hardened service never spawn `construct dev`
 or `dotnet`, evaluate adopter modules, relax home write protection, memory/task bounds, or become a proxy for commands.
@@ -212,7 +218,7 @@ replacement(s) materializing the declared winner (not transient group override),
 For input-only/unmaterialized inputs return InputPromotionRequired with intended values/repair plan and delete nothing.
 No automatic CSF rewrite or silent loss of chosen state.
 
-Preflight the resulting production graph in an isolated owner-run candidate overlay: relocate mapped bytes, validate destination
+Preflight the resulting production graph in an isolated owner-run candidate overlay with the same project root: relocate mapped bytes, validate destination
 imports/no residual draft deps and type/authoring checks. Use T3b actual portable renderer ready/idle/dispose evidence for the
 current declared winner and the candidate base with same boot environment, **no Variant module override, descriptor args/
 Fixture patch or group input override on candidate**. Compare actual applied args/globals/Fixture selections to the winner,

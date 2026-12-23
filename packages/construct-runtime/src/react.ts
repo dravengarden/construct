@@ -4,6 +4,8 @@ import { AsyncResult, type Atom } from 'effect/reactivity';
 import { RenderCause } from './failure';
 import { MissingService } from './work';
 
+export { ScrollSurfaceContext, type ScrollSurfaces, useScrollSurface } from './scroll';
+
 // Expected domain errors remain ordinary AsyncResult view states. Missing
 // service failures and defects are render failures with the full Effect Cause.
 export function useConstructResult<A, E>(atom: Atom.Atom<AsyncResult.AsyncResult<A, E>>) {

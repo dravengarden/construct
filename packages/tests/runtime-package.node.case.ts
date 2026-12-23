@@ -40,6 +40,7 @@ it('core and react re-export the one runtime instance', () => {
   );
   for (const [name, value] of exported) expect(Reflect.get(core, name), name).toBe(value);
   expect(react.useConstructResult).toBe(runtimeReact.useConstructResult);
+  expect(react.useScrollSurface).toBe(runtimeReact.useScrollSurface);
   const atom = {} as Parameters<typeof runtime.persistent>[0];
   runtime.persistent(atom);
   expect(core.isPersistent(atom)).toBe(true);

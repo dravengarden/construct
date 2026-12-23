@@ -63,7 +63,8 @@ providers. `Layer.provideMerge(later, earlier)` does not eliminate earlier acqui
 Fixtures remain Layers; do not claim introspection of erased Layer types.
 
 `@construct/runtime` owns the production part of this contract: defineAppRuntime with seedLive, tracked, trackedStream, persistent,
-the FrameWork tag and the tagged runtime failures; its `/react` subpath owns useConstructResult. It depends only on Effect and, for
+the FrameWork tag and the tagged runtime failures; its `/react` subpath owns useConstructResult and useScrollSurface
+with its context, which only a Frame provides; elsewhere the hook is inert. It depends only on Effect and, for
 `/react`, the atom binding and React; no schema, Storybook, capture-environment or source-tooling dependency. `@construct/core` and
 `@construct/react` re-export these exact bindings, so tags, error classes and persistent annotations have one identity per installation.
 

@@ -68,24 +68,26 @@ export async function ownerCli(cwd: string, socket: string, args: string[]) {
   ]);
   return { exit, stdout, stderr };
 }
-export function realTree(parent: string, name: string) {
+// `project` places the adopter's files below the Git root, as in web/.
+export function realTree(parent: string, name: string, project = '') {
   const root = path.join(parent, name);
+  const files = path.join(root, project);
   const conformance = path.join(formatRoot, 'conformance');
   const liveMeasurement = path.join(conformance, 'example/measurement');
   const avaloniaDir = path.join(conformance, 'avalonia');
   const avaloniaHeadlessDir = path.join(conformance, 'avalonia-headless-check');
-  fs.cpSync(conformance, root, {
+  fs.cpSync(conformance, files, {
     recursive: true,
     // These tests own their Canvas registrations and expected source count.
     filter: (source) => source !== liveMeasurement && source !== avaloniaDir && source !== avaloniaHeadlessDir,
   });
-  installOwn(root, '@fontsource/roboto');
+  installOwn(files, '@fontsource/roboto');
   fs.writeFileSync(
-    path.join(root, 'package.json'),
+    path.join(files, 'package.json'),
     JSON.stringify({ name: 'construct-local-fixture', private: true, type: 'module' }),
   );
   fs.writeFileSync(
-    path.join(root, 'tsconfig.json'),
+    path.join(files, 'tsconfig.json'),
     JSON.stringify({
       compilerOptions: { jsx: 'react-jsx', moduleResolution: 'Bundler', target: 'ES2022' },
       exclude: ['**/drafts/**', 'node_modules', 'dist'],
@@ -281,8 +283,8 @@ export async function devHarness(options?: {
     hostOrigin: effectiveHostOrigin,
     verifier,
     previews,
-    tree(name = 'repo') {
-      const t = realTree(scratch, name);
+    tree(name = 'repo', project = '') {
+      const t = realTree(scratch, name, project);
       trees.push(t);
       return t;
     },

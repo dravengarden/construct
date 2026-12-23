@@ -18,6 +18,7 @@ import {
 import type { GraphEdge, GraphNode, Kind, ScopedGraph } from '../../packages/construct-core/src/scoped-graph-types';
 import { CanvasInputError, excludedComponent, hashData, relativeRef, safePath } from '../../shared/canvasPaths';
 import { variantMaps } from '../../shared/canvasSource';
+import { ancestors, projectRoot } from './project-root';
 import { type FileSnapshot, sourceText, type Worktree } from './worktree';
 
 const codeExtension = /\.[cm]?[jt]sx?$/;
@@ -92,11 +93,16 @@ export class ScopedGraphCompiler {
   private libDirectory: string;
   private formatModules: string[];
   private ownsConstruct: boolean;
+  private projectDirectory: string;
   constructor(
     readonly tree: Worktree,
+    // Worktree-relative directory of the owning project, from projectRoot().
+    readonly project: string,
     typeCache = new Map<string, AuthoringDiagnostic[]>(),
   ) {
     this.typeCache = typeCache;
+    this.projectDirectory = path.join(tree.root, project);
+    const configPath = path.posix.join(project, 'tsconfig.json');
     // Follow installed dependency trees, not arbitrary out-of-worktree
     // imports encountered while the native compiler checks original types.
     const canonicalDirectory = (p: string) => {
@@ -107,15 +113,19 @@ export class ScopedGraphCompiler {
         return;
       }
     };
-    const installed = [
-      path.join(tree.root, 'node_modules'),
+    // Node resolution order: the project's own installation, then any hoisted
+    // one up to the Git root, never above it.
+    const own = ancestors(project).map((dir) => path.join(tree.root, dir, 'node_modules'));
+    const format = [
       path.resolve(import.meta.dir, '../../packages/node_modules'),
       path.resolve(path.dirname(process.execPath), '../share/construct/packages/node_modules'),
     ];
-    this.formatModules = installed.slice(1).filter((p) => canonicalDirectory(p));
-    this.ownsConstruct = constructPackages.every((name) =>
-      canonicalDirectory(path.join(tree.root, 'node_modules/@construct', name)),
+    const installed = [...own, ...format];
+    this.formatModules = format.filter((p) => canonicalDirectory(p));
+    const owners = constructPackages.map((name) =>
+      own.find((modules) => canonicalDirectory(path.join(modules, '@construct', name))),
     );
+    this.ownsConstruct = owners[0] !== undefined && owners.every((modules) => modules === owners[0]);
     for (const modules of installed) {
       for (const dir of [modules, ...constructPackages.map((name) => path.join(modules, '@construct', name))]) {
         const root = canonicalDirectory(dir);
@@ -139,19 +149,17 @@ export class ScopedGraphCompiler {
       resolveJsonModule: true,
       allowJs: true,
     };
-    const config = this.file('tsconfig.json');
+    const config = this.file(configPath);
     if (!config) {
       this.options = defaults;
-      this.configDigest = hashData(['default']);
+      this.configDigest = hashData(['default', project]);
       this.defaultIncludesDrafts = true;
       return;
     }
-    const raw = sourceText(config.bytes, 'tsconfig.json');
-    const decoded = ts.parseConfigFileTextToJson(path.join(tree.root, 'tsconfig.json'), raw);
+    const raw = sourceText(config.bytes, configPath);
+    const decoded = ts.parseConfigFileTextToJson(path.join(tree.root, configPath), raw);
     if (decoded.error) {
-      this.configDiagnostics.push(
-        issue('tsconfig.json', ts.flattenDiagnosticMessageText(decoded.error.messageText, ' ')),
-      );
+      this.configDiagnostics.push(issue(configPath, ts.flattenDiagnosticMessageText(decoded.error.messageText, ' ')));
       this.options = defaults;
       this.configDigest = config.revision;
       this.defaultIncludesDrafts = true;
@@ -170,15 +178,15 @@ export class ScopedGraphCompiler {
             excludes,
             includes,
             true,
-            tree.root,
+            this.projectDirectory,
             depth,
             (p) => this.entries(p),
             (p) => p,
           ),
       },
-      tree.root,
+      this.projectDirectory,
       defaults,
-      path.join(tree.root, 'tsconfig.json'),
+      path.join(tree.root, configPath),
     );
     this.options = {
       ...parsed.options,
@@ -193,12 +201,17 @@ export class ScopedGraphCompiler {
     // resolved aliases remain from their locked TS configuration.
     for (const diag of parsed.errors)
       if (diag.code !== 18003)
-        this.configDiagnostics.push(issue('tsconfig.json', ts.flattenDiagnosticMessageText(diag.messageText, ' ')));
+        this.configDiagnostics.push(issue(configPath, ts.flattenDiagnosticMessageText(diag.messageText, ' ')));
     this.defaultIncludesDrafts = parsed.fileNames.some((file) => file.split(path.sep).includes('drafts'));
-    this.configDigest = hashData([config.revision, JSON.stringify(parsed.options), this.defaultIncludesDrafts]);
+    this.configDigest = hashData([
+      project,
+      config.revision,
+      JSON.stringify(parsed.options),
+      this.defaultIncludesDrafts,
+    ]);
   }
   private relative(absolute: string): string | undefined {
-    const p = path.resolve(this.tree.root, absolute);
+    const p = path.resolve(this.projectDirectory, absolute);
     if (!p.startsWith(`${this.tree.root}/`)) return;
     const relative = path.relative(this.tree.root, p);
     if (relative.split('/').some(excludedComponent)) return;
@@ -284,7 +297,7 @@ export class ScopedGraphCompiler {
       directoryExists: (absolute) => this.directoryExists(absolute),
       realpath: (absolute) => absolute,
       useCaseSensitiveFileNames: true,
-      getCurrentDirectory: () => this.tree.root,
+      getCurrentDirectory: () => this.projectDirectory,
     };
   }
   private aliases(specifier: string) {
@@ -294,9 +307,10 @@ export class ScopedGraphCompiler {
       if (star ? !(specifier.startsWith(prefix!) && specifier.endsWith(suffix ?? '')) : specifier !== pattern)
         return [];
       const captured = star ? specifier.slice(prefix!.length, specifier.length - (suffix ?? '').length) : '';
-      return targets.map((target) =>
-        path.resolve(this.options.baseUrl ?? this.tree.root, target.replace('*', captured)),
-      );
+      // Without baseUrl, TypeScript resolves paths beside the config declaring them.
+      const declared = Reflect.get(this.options, 'pathsBasePath') as string | undefined;
+      const base = this.options.baseUrl ?? declared ?? this.projectDirectory;
+      return targets.map((target) => path.resolve(base, target.replace('*', captured)));
     });
   }
   resolve(from: string, specifier: string, style = false): { target: string | null; query: string } {
@@ -313,7 +327,7 @@ export class ScopedGraphCompiler {
     else if (bare.startsWith('/')) {
       const contained = this.relative(bare);
       if (contained) candidates = [contained];
-      else if (style) candidates = [safePath(bare.slice(1))];
+      else if (style) candidates = [safePath(path.posix.join(this.project, bare.slice(1)))];
       else return graphError(from, `Absolute local import leaves worktree: ${bare}`);
     } else if (aliasTargets.length)
       candidates = aliasTargets.map(
@@ -601,7 +615,7 @@ export class ScopedGraphCompiler {
     const cached = this.typeCache.get(fingerprint);
     if (cached) return cached;
     const host = ts.createCompilerHost(this.options);
-    host.getCurrentDirectory = () => this.tree.root;
+    host.getCurrentDirectory = () => this.projectDirectory;
     host.getDefaultLibLocation = () => this.libDirectory;
     host.getDefaultLibFileName = (options) => path.join(this.libDirectory, ts.getDefaultLibFileName(options));
     const standard = {
@@ -611,7 +625,7 @@ export class ScopedGraphCompiler {
       directoryExists: host.directoryExists?.bind(host),
       realpath: host.realpath?.bind(host),
     };
-    const synthetic = path.join(this.tree.root, '.construct-typecheck.ts');
+    const synthetic = path.join(this.projectDirectory, '.construct-typecheck.ts');
     const compare = graph.mappings
       .map(
         (m, i) =>
@@ -700,7 +714,7 @@ export class ScopedGraphCompiler {
   }
 }
 export function staticGraphChecks(tree: Worktree, canvas: CanvasSource) {
-  const compiler = new ScopedGraphCompiler(tree);
+  const compiler = new ScopedGraphCompiler(tree, projectRoot(tree, canvas.path));
   const authoring: AuthoringDiagnostic[] = [],
     types: AuthoringDiagnostic[] = [];
   const digests = new Map<string, string>();

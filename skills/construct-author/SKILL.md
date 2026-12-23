@@ -22,7 +22,7 @@ service dependencies.
    effects out of Views; only Connectors bind framework Atom hooks.
 2. Define one app-runtime module. Seed Live explicitly at the app entry.
    Production modules import runtime helpers from `@construct/runtime` and
-   `useConstructResult` from `@construct/runtime/react`, never from
+   `useConstructResult`/`useScrollSurface` from `@construct/runtime/react`, never from
    `@construct/core` or `@construct/react`; those stay in Fixtures, Stories,
    Canvases and preview configuration.
    Author a verified Layer Fixture beside its Service, using the Construct

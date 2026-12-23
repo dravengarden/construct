@@ -16,6 +16,7 @@ import type { startDevVite } from '../../packages/scripts/dev-vite';
 import { admissionFor, InternalCanvasJobs, runCdpVerification } from '../../service/canvas-verifier';
 import { CanvasInputError, hashBytes, hashData, safePath } from '../../shared/canvasPaths';
 import { formatDirectory, hostDirectory } from './format-root';
+import { ancestors, projectRoot } from './project-root';
 import { graphScope, type ScopedGraph, ScopedGraphCompiler } from './scoped-graph';
 import { resolveCanvas } from './static';
 import { Worktree } from './worktree';
@@ -25,6 +26,7 @@ export interface CandidateSource {
   files: ReadonlyMap<string, Uint8Array>;
   member: IndexedMember;
   root: string;
+  project: string;
 }
 function invalid(relative: string, message: string): never {
   throw new CanvasInputError('InvalidCandidate', relative, message);
@@ -48,13 +50,14 @@ export function candidateFiles(source: CandidateSource, boot: BootEnvironment) {
   if (expected.size !== source.graph.nodes.size)
     return invalid(source.member.story.module, 'Relocated graph paths overlap');
   for (const [relative, node] of expected) files.set(relative, node.bytes);
-  const canvasPath = '.construct-candidate.canvas.ts';
+  const canvasPath = path.posix.join(source.project, '.construct-candidate.canvas.ts');
   if (files.has(canvasPath)) return invalid(canvasPath, 'Candidate name conflicts with a source input');
   const ref = source.member.story;
+  const storyModule = path.posix.relative(source.project, ref.module);
   files.set(
     canvasPath,
     Buffer.from(
-      `import {canvas,section,frame} from '@construct/core/canvas';import {${ref.exported} as CandidateStory} from ${JSON.stringify(`./${ref.module}`)};export default canvas({title:'Candidate',sections:[section('Candidate',[frame('Candidate',CandidateStory,{device:${JSON.stringify(boot.device)},theme:${JSON.stringify(boot.theme)}})])]});\n`,
+      `import {canvas,section,frame} from '@construct/core/canvas';import {${ref.exported} as CandidateStory} from ${JSON.stringify(storyModule.startsWith('../') ? storyModule : `./${storyModule}`)};export default canvas({title:'Candidate',sections:[section('Candidate',[frame('Candidate',CandidateStory,{device:${JSON.stringify(boot.device)},theme:${JSON.stringify(boot.theme)}})])]});\n`,
     ),
   );
   const digest = hashData(
@@ -82,8 +85,12 @@ export async function verifyCandidate(
     }
     // Resolve the same installed package identities, without changing
     // dependencies, running an install, or copying a user's Git metadata.
-    const modules = path.join(source.root, 'node_modules');
-    if (fs.existsSync(modules)) fs.symlinkSync(fs.realpathSync(modules), path.join(root, 'node_modules'));
+    for (const directory of ancestors(source.project)) {
+      const modules = path.join(source.root, directory, 'node_modules');
+      if (!fs.existsSync(modules)) continue;
+      fs.mkdirSync(path.join(root, directory), { recursive: true });
+      fs.symlinkSync(fs.realpathSync(modules), path.join(root, directory, 'node_modules'));
+    }
     execFileSync('git', ['init', '-q', root], { stdio: 'ignore' });
     tree = Worktree.select(root);
     const incarnation = crypto.randomUUID();
@@ -93,7 +100,10 @@ export async function verifyCandidate(
       return invalid(source.member.story.module, 'Candidate base AST did not resolve');
     if (Object.keys(member.assignment).some((key) => key !== 'story' && key !== 'playMode'))
       return invalid(source.member.story.module, 'Candidate must mount without input overrides');
-    const compiler = new ScopedGraphCompiler(tree);
+    const project = projectRoot(tree, overlay.canvasPath);
+    if (project !== source.project)
+      return invalid(source.member.story.module, 'Candidate project root differs from the reviewed project root');
+    const compiler = new ScopedGraphCompiler(tree, project);
     const graph = compiler.build(canvas, member);
     const types = compiler.checkTypes(canvas, member, graph);
     if (graph.diagnostics.length || types.length)

@@ -33,7 +33,8 @@ try {
   put(
     'example/task.connector.tsx',
     read('example/task.connector.tsx')
-      .replace('import { useConstructResult }', 'import { useConstructResult, useScrollSurface }')
+      // The production package registers with the surfaces the Frame provides.
+      .replace(/^/, "import { useScrollSurface } from '@construct/runtime/react';\n")
       .replace(
         '  const result = useConstructResult(tasks);',
         '  const scrollRef=useScrollSurface("tasks");\n  const result = useConstructResult(tasks);',

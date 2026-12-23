@@ -17,6 +17,7 @@ import { checkAvaloniaCanvasStatic } from './avalonia';
 import { findControl, layoutError, submitControl } from './control';
 import { layoutPositions } from './layout';
 import { WorktreeMutationLock } from './lock';
+import { projectRoot } from './project-root';
 import { ScopedGraphCompiler, staticGraphChecks } from './scoped-graph';
 import { readLayout, resolveCanvas } from './static';
 import { Worktree } from './worktree';
@@ -180,7 +181,7 @@ export async function checkCanvas(file: string, offline: boolean, json: boolean,
     if (!offline && !invalid && agent) {
       checks = await runtimeChecks(canvas, agent, staticResult.digests);
       const after = resolveCanvas(tree, relative);
-      const compiler = new ScopedGraphCompiler(tree);
+      const compiler = new ScopedGraphCompiler(tree, projectRoot(tree, relative));
       const currentGraphs = new Map(
         after.members.filter((m) => m.status === 'static-only').map((m) => [m.id, compiler.build(after, m).digest]),
       );

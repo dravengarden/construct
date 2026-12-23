@@ -27,7 +27,10 @@ first and trust the online check below, not `ready` alone.
 ## 1. Brief and private alternatives
 
 Work in the owner's selected Git worktree with its locked dependencies
-already installed. Establish the design question, real base Story/Scene,
+already installed. The project may live below the Git root, for example in
+`web/`: Construct reads configuration and dependencies from the nearest
+directory above the Canvas with both `package.json` and `tsconfig.json`.
+Establish the design question, real base Story/Scene,
 representative Fixture inputs and devices. Keep the base visible. Make
 genuinely different designs, not duplicate mockup Stories; use args or
 named Fixture choices for input-only alternatives.
@@ -78,7 +81,7 @@ For a compact direction, copy the actual
 [View](../../packages/conformance/example/task.view.tsx) to
 `example/drafts/brief/compact/task.view.tsx` and edit its presentation,
 preserving exports and props. Use an existing stable project alias for
-shared dependencies. In this example the worktree's TypeScript config
+shared dependencies. In this example the project's TypeScript config
 has `baseUrl: "."` and `paths: { "~/*": ["*"] }`; change the View's Domain
 import to `~/example/task.domain`, valid both here and after promotion.
 This is an ordinary project alias, not a Variant override. In

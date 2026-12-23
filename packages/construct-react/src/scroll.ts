@@ -3,7 +3,7 @@
 import { BridgeError, type FrameEnvironment } from '@construct/core';
 import { type CanvasApplied, scrollPositionSchema } from '@construct/core/canvas-bridge';
 import { wireName } from '@construct/core/wire';
-import { createContext, useCallback, useContext } from 'react';
+import type { ScrollSurfaces } from '@construct/runtime/react';
 
 export type ScrollPosition = NonNullable<CanvasApplied['scroll']>;
 const rootKey = 'root';
@@ -18,7 +18,7 @@ function position(surface: string, el: Element): ScrollPosition {
     rtl = getComputedStyle(el).direction === 'rtl';
   return { surface, x: fraction(rtl ? -el.scrollLeft : el.scrollLeft, max.x), y: fraction(el.scrollTop, max.y) };
 }
-export class ScrollRegistry {
+export class ScrollRegistry implements ScrollSurfaces {
   private named = new Map<string, { element: HTMLElement; remove: () => void }>();
   private applying = new Set<string>();
   private suppressed = new Map<string, ScrollPosition>();
@@ -164,15 +164,4 @@ export class ScrollRegistry {
     this.suppressed.clear();
     this.intents.clear();
   }
-}
-export const ScrollContext = createContext<ScrollRegistry | null>(null);
-export function useScrollSurface(name: string) {
-  const registry = useContext(ScrollContext);
-  return useCallback(
-    (element: HTMLElement | null) => {
-      if (!registry || !element) return;
-      return registry.register(name, element);
-    },
-    [registry, name],
-  );
 }

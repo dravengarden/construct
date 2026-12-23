@@ -25,12 +25,13 @@ a tagged MissingService render failure.
 
 Production modules import `defineAppRuntime`, `tracked`, `trackedStream`,
 `persistent` and `MissingService` from `@construct/runtime`, and Connectors
-import `useConstructResult` from `@construct/runtime/react`. That package
-carries only Effect and the React atom binding. `@construct/core` and
+import `useConstructResult` and `useScrollSurface` from
+`@construct/runtime/react`. That package carries only Effect and the React atom binding. `@construct/core` and
 `@construct/react` re-export the same bindings but also load schemas,
 Storybook and the capture environment, so import them only from Fixtures,
-Stories, Canvases and preview configuration. `useScrollSurface` still lives in
-`@construct/react`; a production Connector that uses it bundles that cost.
+Stories, Canvases and preview configuration. `useScrollSurface` names a
+scroll container for synchronized Variant comparison; outside a Construct
+Frame it does nothing.
 
 ## Real examples
 

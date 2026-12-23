@@ -19,12 +19,13 @@ import {
   type ScriptHandle,
   type SlotSelection,
 } from '@construct/core';
+import { ScrollSurfaceContext } from '@construct/runtime/react';
 import { RegistryContext, scheduleTask } from '@effect/atom-react';
 import type { Decorator, StoryContext } from '@storybook/react';
 import { Component, type ReactNode } from 'react';
 import { STORY_RENDER_PHASE_CHANGED, STORY_UNCHANGED } from 'storybook/internal/core-events';
 import { addons } from 'storybook/preview-api';
-import { ScrollContext, ScrollRegistry } from './scroll';
+import { ScrollRegistry } from './scroll';
 
 const frameKey = Symbol('construct/frame-binding');
 
@@ -153,9 +154,9 @@ export function reactLifecycle<R, E>(
     return (
       <RegistryContext.Provider value={binding.frame.registry}>
         <Boundary onError={binding.onError}>
-          <ScrollContext.Provider value={binding.scroll}>
+          <ScrollSurfaceContext.Provider value={binding.scroll}>
             <Story />
-          </ScrollContext.Provider>
+          </ScrollSurfaceContext.Provider>
         </Boundary>
       </RegistryContext.Provider>
     );

@@ -36,7 +36,7 @@ function fixture() {
     try {
       const canvas = resolveCanvas(tree, realCanvas, 'inc');
       const member = canvas.members.find((m) => m.status === 'static-only')!;
-      const compiler = new ScopedGraphCompiler(tree);
+      const compiler = new ScopedGraphCompiler(tree, '');
       const graph = compiler.build(canvas, member);
       return {
         graph,

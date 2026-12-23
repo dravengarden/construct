@@ -31,7 +31,7 @@ describe('T4 verified effective scoped graphs', () => {
     const f = fixture();
     try {
       const canvas = resolveCanvas(f.tree, realCanvas, 'inc');
-      const compiler = new ScopedGraphCompiler(f.tree);
+      const compiler = new ScopedGraphCompiler(f.tree, '');
       const base = canvas.members.find((m) => m.key[0] === 'comparison' && m.variant === null)!;
       const a = canvas.members.find((m) => m.title === 'a')!,
         b = canvas.members.find((m) => m.title === 'b')!;
@@ -94,7 +94,7 @@ describe('T4 verified effective scoped graphs', () => {
         descriptor({ modules: [{ from: '../../task.view.tsx', to: './bad-helper/outer.tsx' }] }),
       );
       const canvas = resolveCanvas(f.tree, realCanvas, 'inc'),
-        compiler = new ScopedGraphCompiler(f.tree);
+        compiler = new ScopedGraphCompiler(f.tree, '');
       for (const [title, pattern] of [
         ['bad-view', 'view cannot import model'],
         ['bad-model', 'model cannot import UI framework'],

@@ -11,6 +11,7 @@ import {
 import { CanvasInputError, canvasId, hashData, isAvaloniaCanvasPath } from '../../shared/canvasPaths';
 import { diagnostic } from '../../shared/canvasSource';
 import type { AvaloniaDevManager } from './avalonia';
+import { projectRoot } from './project-root';
 import { graphScope, type ScopedGraph, ScopedGraphCompiler } from './scoped-graph';
 import { readLayout, resolveCanvas } from './static';
 import type { Worktree } from './worktree';
@@ -84,18 +85,34 @@ export class DevIndexStore {
         };
       }
     });
-    const compiler = new ScopedGraphCompiler(this.tree, this.typeCache);
-    const built = new Map<string, ScopedGraph>();
+    const compilers = new Map<string, ScopedGraphCompiler>();
+    const built = new Map<string, { graph: ScopedGraph; project: string }>();
     const next = new Map<string, ScopedGraph>();
     for (const canvas of canvases) {
-      if (isAvaloniaCanvasSource(canvas)) continue;
+      if (isAvaloniaCanvasSource(canvas) || !canvas.members.length) continue;
+      const project = projectRoot(this.tree, canvas.path);
+      let compiler = compilers.get(project);
+      if (!compiler) {
+        compiler = new ScopedGraphCompiler(this.tree, project, this.typeCache);
+        compilers.set(project, compiler);
+      }
       for (const member of canvas.members) {
         if (member.status !== 'static-only') continue;
-        let graph = built.get(member.graphId);
-        if (!graph) {
-          graph = compiler.build(canvas, member);
-          built.set(member.graphId, graph);
+        const shared = built.get(member.graphId);
+        // One Story has one graph identity, so it cannot be compiled under
+        // the configuration of two projects at once.
+        if (shared && shared.project !== project) {
+          member.status = 'invalid';
+          member.diagnostics = [
+            {
+              path: canvas.path,
+              message: `Story ${member.story.module} is already served for project ${shared.project || '.'}; reference it from Canvases of one project`,
+            },
+          ];
+          continue;
         }
+        let graph = shared?.graph ?? compiler.build(canvas, member);
+        built.set(member.graphId, { graph, project });
         const typeDiagnostics = member.variant ? compiler.checkTypes(canvas, member, graph) : [];
         if (graph.diagnostics.length || typeDiagnostics.length) {
           member.status = 'invalid';

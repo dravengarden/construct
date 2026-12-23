@@ -21,6 +21,7 @@ import { CanvasInputError, hashBytes, hashData, isWebCanvasPath, safePath, workt
 import { type CandidateSource, candidateFiles, verifyCandidate } from './candidate';
 import { layoutError } from './control';
 import { type LockedWorktree, WorktreeMutationLock } from './lock';
+import { projectRoot } from './project-root';
 import {
   commitPromotion,
   type DirectoryTarget,
@@ -194,7 +195,8 @@ function snapshot(tree: Worktree, canvas: CanvasSource, member: IndexedMember): 
     (m) => m.variant === null && m.key[0] === 'comparison' && equal(m.key.slice(0, -1), member.key.slice(0, -1)),
   );
   if (!base) return invalid(canvas.path, 'Comparison base is missing');
-  const compiler = new ScopedGraphCompiler(tree);
+  const project = projectRoot(tree, canvas.path);
+  const compiler = new ScopedGraphCompiler(tree, project);
   const graph = compiler.build(canvas, member);
   if (!graph.mappings.length) throw new InputPromotionRequired(member.assignment, member.variant);
   const types = compiler.checkTypes(canvas, member, graph);
@@ -207,11 +209,14 @@ function snapshot(tree: Worktree, canvas: CanvasSource, member: IndexedMember): 
         .join('; '),
     );
   compiler.file(canvas.path);
-  compiler.file('package.json');
+  // Both files that select this project, so the candidate overlay finds it again.
+  compiler.file(path.posix.join(project, 'package.json'));
+  compiler.file(path.posix.join(project, 'tsconfig.json'));
   const selected = compiler.snapshots();
   const source = {
     graph,
     root: tree.root,
+    project,
     member,
     files: new Map([...selected].map(([file, data]) => [file, data.bytes])),
   };
