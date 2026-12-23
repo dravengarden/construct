@@ -2,7 +2,7 @@ import { defineSpecConfig } from 'vasco/dsl';
 
 export default defineSpecConfig({
   version: 1,
-  visibility: 'private',
+  visibility: 'public',
   areas: {
     host: {
       // Covers host/src/canvas/** and the Canvas/preview parent documents.
