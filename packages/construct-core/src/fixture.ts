@@ -7,7 +7,8 @@ export class InvalidFixture extends Schema.TaggedError<InvalidFixture>()('Invali
 
 const proofKey: unique symbol = Symbol('construct/verified-fixture');
 const seal = Object.freeze({});
-type Provider = Readonly<{ key: string; resourceful: boolean }>;
+// `tag` is compared by identity only: two Services can declare the same key.
+type Provider = Readonly<{ key: string; tag: object; resourceful: boolean }>;
 
 // The proof is bound to the exact, immutable Layer produced by the constructor.
 // Neither a caller-provided manifest nor a copied property can attest another Layer.
@@ -35,7 +36,21 @@ export type Fixture<Out, E = never, In = never> = Layer.Layer<Out, E, In> & {
 };
 export type ClosedFixture = Fixture<never, unknown, never>;
 
+// Effect finds a Service by its key alone, so the Layer that is merged last
+// would silently replace a different Service with the same key.
+const sharedKey = (key: string, where = '') =>
+  new InvalidFixture({
+    message:
+      `Two different Services share the key ${key}${where}. One would replace the other at run time. ` +
+      'Import the one Service in both places, or give each its own key',
+  });
+
 function attest<O, E, I>(layer: Layer.Layer<O, E, I>, providers: readonly Provider[]): Fixture<O, E, I> {
+  const tags = new Map<string, object>();
+  for (const { key, tag } of providers) {
+    if ((tags.get(key) ?? tag) !== tag) throw sharedKey(key);
+    tags.set(key, tag);
+  }
   Object.defineProperty(layer, proofKey, { value: new Proof(seal, layer, providers) });
   return Object.freeze(layer) as Fixture<O, E, I>;
 }
@@ -53,7 +68,7 @@ export function emptyFixture(): Fixture<never> {
 }
 
 export function valueFixture<I, S>(tag: Context.Key<I, S>, value: NoInfer<S>): Fixture<I> {
-  return attest(Layer.succeed(tag, value), [{ key: tag.key, resourceful: false }]);
+  return attest(Layer.succeed(tag, value), [{ key: tag.key, tag, resourceful: false }]);
 }
 
 // Effectful leaves are conservatively resourceful. Provider bodies are subject
@@ -62,7 +77,7 @@ export function effectFixture<I, S, E, R>(
   tag: Context.Key<I, S>,
   acquire: Effect.Effect<NoInfer<S>, E, R>,
 ): Fixture<I, E, Exclude<R, Scope.Scope>> {
-  return attest(Layer.effect(tag, acquire), [{ key: tag.key, resourceful: true }]);
+  return attest(Layer.effect(tag, acquire), [{ key: tag.key, tag, resourceful: true }]);
 }
 
 export function mergeFixtures<A, EA, IA, B, EB, IB>(
@@ -89,11 +104,13 @@ export function provideMergeFixtures<A, EA, IA, B, EB, IB>(
 
 // `names` are the Fixture names of the annotations, in the same order.
 export function verifyProviders(fixtures: readonly ClosedFixture[], names?: readonly string[]): void {
-  const keys = new Map<string, { resourceful: boolean; owner: string }>();
+  const keys = new Map<string, { tag: object; resourceful: boolean; owner: string }>();
   for (const [index, fixture] of fixtures.entries()) {
     const owner = names?.[index] === undefined ? `Fixture ${index + 1}` : `Fixture "${names[index]}"`;
     for (const provider of providersOf(fixture)) {
       const earlier = keys.get(provider.key);
+      if (earlier && earlier.tag !== provider.tag)
+        throw sharedKey(provider.key, `, from ${earlier.owner} and from ${owner}`);
       if (earlier && (provider.resourceful || earlier.resourceful)) {
         const kind = (resourceful: boolean) => (resourceful ? 'effectFixture' : 'valueFixture');
         throw new InvalidFixture({
@@ -105,7 +122,7 @@ export function verifyProviders(fixtures: readonly ClosedFixture[], names?: read
             'Effects), or remove the earlier one and provide it in the metas or stories that need it',
         });
       }
-      keys.set(provider.key, { resourceful: provider.resourceful, owner });
+      keys.set(provider.key, { tag: provider.tag, resourceful: provider.resourceful, owner });
     }
   }
 }

@@ -107,7 +107,7 @@ function main(args: string[]): number {
   );
   const recorded = recordFile === undefined ? undefined : parseUnlayered(readFileSync(recordFile, 'utf8'));
   const report = inspectAuthoring({ root: input.root, tsconfig: input.tsconfig, exclude: input.exclude });
-  const { diagnostics, excluded } = report;
+  const { diagnostics, excluded, computedServiceKeys } = report;
   for (const { path, files } of excluded) if (!files) throw new UsageError(`--exclude matches no source file: ${path}`);
 
   const { added, removed } = compareBaseline(known, diagnostics);
@@ -129,10 +129,16 @@ function main(args: string[]): number {
       ? { recorded: components.kept, unrecorded, stale }
       : { recorded: [], unrecorded: report.unlayered, stale: [] };
     console.log(
-      JSON.stringify({ ok, updated, total: diagnostics.length, added, removed, excluded, unlayered }, null, 2),
+      JSON.stringify(
+        { ok, updated, total: diagnostics.length, added, removed, excluded, unlayered, computedServiceKeys },
+        null,
+        2,
+      ),
     );
     return ok ? 0 : 1;
   }
+  for (const { path, line } of computedServiceKeys)
+    console.log(`Service key is computed, not compared with others: ${path}:${line}`);
   for (const { path, files } of excluded) console.log(`Not checked (--exclude): ${path}, ${files} source file(s).`);
   if (updated) {
     console.log(`Authoring baseline: ${diagnostics.length} known (+${total(added)}, -${total(removed)}).`);

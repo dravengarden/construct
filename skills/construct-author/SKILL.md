@@ -24,7 +24,8 @@ service dependencies.
    but no application state is a Frame, `*.frame.tsx`. Pass it props,
    callbacks and slots from a Connector; a View never imports one. Which
    sheet is open belongs in a Model, the drag offset in the Frame. Do not
-   rename application state to satisfy the naming rule.
+   rename application state to satisfy the naming rule. Give each Service one
+   literal key that contains its feature's name, declared in one file.
 2. Define one app-runtime module. Seed Live explicitly at the app entry.
    Production modules import runtime helpers from `@construct/runtime` and
    `useConstructResult`/`useScrollSurface` from `@construct/runtime/react`, never from

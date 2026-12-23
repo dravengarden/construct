@@ -231,3 +231,27 @@ it('says how features compose where a direct import is rejected, without changin
   });
   expect(check('--baseline', 'baseline.json').status).toBe(0);
 });
+
+it('fails for a Service key declared twice, with a remedy, and reports a computed key', () => {
+  const service = (key: string) => `import { Context } from 'effect';export const S = Context.Service<string>(${key});`;
+  write({
+    ...base,
+    'src/a.service.ts': service("'app/NativeRelease'"),
+    'src/b.service.ts': service("'app/NativeRelease'"),
+    'src/c.service.ts': service('String(1)'),
+  });
+  const run = check();
+  expect(run.status).toBe(1);
+  expect(run.output).toMatch(
+    /b\.service\.ts:1:\d+: Service key "app\/NativeRelease" is also declared in a\.service\.ts\n {2}.*its own key/,
+  );
+  rmSync(join(project, 'src/b.service.ts'));
+  expect(check()).toMatchObject({
+    status: 0,
+    output: expect.stringContaining('Service key is computed, not compared with others: c.service.ts:1'),
+  });
+  expect(JSON.parse(check('--json').output)).toMatchObject({
+    ok: true,
+    computedServiceKeys: [{ path: 'c.service.ts', line: 1 }],
+  });
+});

@@ -197,6 +197,29 @@ describe('external adopter', () => {
     expect((await checker(...baseline)).status).toBe(0);
   }, 60_000);
 
+  it('rejects a merge that declares one Service key in two files', async () => {
+    const file = join(project, 'src/catalogue.service.ts');
+    const { key } = /\('(?<key>consumer\/[^']+)'/.exec(readFileSync(join(project, 'src/items.service.ts'), 'utf8'))!
+      .groups!;
+    writeFileSync(
+      file,
+      `import { Context } from 'effect';
+export class Items extends Context.Service<Items, { readonly url: string }>()('${key}') {}
+`,
+    );
+    try {
+      expect(await checker()).toMatchObject({
+        status: 1,
+        output: expect.stringContaining(
+          `src/items.service.ts:7:5: Service key "${key}" is also declared in src/catalogue.service.ts`,
+        ),
+      });
+    } finally {
+      rmSync(file);
+    }
+    expect((await checker()).status).toBe(0);
+  });
+
   it('renders every story of its built Storybook without a declared exception', async () => {
     await buildStorybook('storybook-static');
     const passed = await stories('storybook-static', '--settle', '0.5');

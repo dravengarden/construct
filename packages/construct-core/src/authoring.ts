@@ -33,6 +33,9 @@ export interface AuthoringReport {
   // Component files whose name declares no layer: nothing checks their role.
   unlayered: string[];
   excluded: { path: string; files: number }[];
+  // Service declarations whose key is not a static string: they are not
+  // compared with the others.
+  computedServiceKeys: { path: string; line: number }[];
 }
 export interface AuthoringOptions {
   root: string;
@@ -96,6 +99,17 @@ const allowed: Partial<Record<Role, readonly Role[]>> = {
   live: ['domain', 'service'],
   runtime: ['domain', 'service'],
 };
+// Effect modules whose Service (or Reference) takes the Context key itself.
+const keyedModules = new Set([
+  'Context',
+  'LayerMap',
+  'LayerRef',
+  'AtomRpc',
+  'AtomHttpApi',
+  'RpcMiddleware',
+  'HttpApiMiddleware',
+  'GraphQLMiddleware',
+]);
 const slotHint =
   'Take the other Connector as a slot prop (ReactNode). The composition root, or the render of a Scene, passes it in.';
 const frameHint =
@@ -764,6 +778,108 @@ export function inspectAuthoring(options: AuthoringOptions): AuthoringReport {
     }
   }
 
+  // Whether an expression is the function that declares a Service, such as
+  // Context.Service, however Effect or its module was imported.
+  function isServiceFunction(file: FileNode, node: ts.Expression) {
+    const member = importedName(file, node);
+    const base = !member && ts.isPropertyAccessExpression(node) ? importedName(file, node.expression) : undefined;
+    // `Context.Service` and `Effect.Context.Service` through the package index,
+    // or a name of the module `effect/Context`.
+    const module = (base ? base.name : member?.module.split('/').at(-1)) ?? '';
+    const name = base && ts.isPropertyAccessExpression(node) ? node.name.text : member?.name;
+    return (
+      /^effect(?:\/|$)/.test((base ?? member)?.module ?? '') &&
+      keyedModules.has(module) &&
+      (name === 'Service' || (module === 'Context' && name === 'Reference'))
+    );
+  }
+  // Literals, their concatenation, and constants that hold one, also when they
+  // are imported directly from a local module.
+  function staticString(file: FileNode, node: ts.Expression, depth = 0): string | undefined {
+    if (depth > 20) return;
+    if (ts.isStringLiteralLike(node)) return node.text;
+    if (ts.isParenthesizedExpression(node) || ts.isAsExpression(node) || ts.isSatisfiesExpression(node))
+      return staticString(file, node.expression, depth + 1);
+    if (ts.isTemplateExpression(node)) {
+      let text = node.head.text;
+      for (const span of node.templateSpans) {
+        const value = staticString(file, span.expression, depth + 1);
+        if (value === undefined) return;
+        text += value + span.literal.text;
+      }
+      return text;
+    }
+    if (ts.isBinaryExpression(node) && node.operatorToken.kind === ts.SyntaxKind.PlusToken) {
+      const left = staticString(file, node.left, depth + 1),
+        right = staticString(file, node.right, depth + 1);
+      return left === undefined || right === undefined ? undefined : left + right;
+    }
+    if (!ts.isIdentifier(node)) return;
+    // A name that is bound more than once may be shadowed here: do not guess.
+    const constant = (source: FileNode, name: string, exported: boolean) => {
+      const found: ts.Node[] = [];
+      walk(source.source, (n) => {
+        if ((ts.isVariableDeclaration(n) || ts.isParameter(n) || ts.isBindingElement(n)) && ts.isIdentifier(n.name))
+          if (n.name.text === name) found.push(n);
+      });
+      const [only] = found;
+      if (found.length !== 1 || !only || !ts.isVariableDeclaration(only) || !only.initializer) return;
+      const statement = only.parent.parent;
+      if (!(only.parent.flags & ts.NodeFlags.Const) || !ts.isVariableStatement(statement)) return;
+      if (exported && !statement.modifiers?.some((m) => m.kind === ts.SyntaxKind.ExportKeyword)) return;
+      return staticString(source, only.initializer, depth + 1);
+    };
+    const binding = file.bindings.get(node.text);
+    if (!binding) return constant(file, node.text, false);
+    const target = file.edges.find((e) => e.module === binding.module && e.target)?.target;
+    const source = target ? graph.get(target) : undefined;
+    return source && constant(source, binding.imported, true);
+  }
+  // Effect finds a Service by its key alone. Two declarations with one key
+  // typecheck, and the Layer that is merged last silently replaces the other.
+  function checkServiceKeys() {
+    const declared = new Map<string, { file: FileNode; node: ts.Node }[]>();
+    const computed: { path: string; line: number }[] = [];
+    const name = (file: FileNode) => relative(root, file.path).split(sep).join('/');
+    // Tests come last, so that a clash is reported against the application.
+    const order = [...graph.values()].sort(
+      (a, b) =>
+        Number(a.role === 'test') - Number(b.role === 'test') || (a.path < b.path ? -1 : a.path > b.path ? 1 : 0),
+    );
+    for (const file of order)
+      walk(file.source, (node) => {
+        if (!ts.isCallExpression(node)) return;
+        // Context.Service<Self, Shape>()(key) or Context.Service<Shape>(key).
+        const curried = ts.isCallExpression(node.expression) && !node.expression.arguments.length;
+        const declares = isServiceFunction(
+          file,
+          curried ? (node.expression as ts.CallExpression).expression : node.expression,
+        );
+        if (!declares) return;
+        const inner = !node.arguments.length && ts.isCallExpression(node.parent) && node.parent.expression === node;
+        if (inner) return;
+        const [argument] = node.arguments;
+        const key = argument && staticString(file, argument);
+        if (key === undefined) {
+          const { line } = file.source.getLineAndCharacterOfPosition(node.getStart(file.source));
+          computed.push({ path: name(file), line: line + 1 });
+          return;
+        }
+        const earlier = declared.get(key) ?? [];
+        // Two test files are never part of one program.
+        const clash = earlier.find((e) => e.file === file || e.file.role !== 'test' || file.role !== 'test');
+        if (clash)
+          report(
+            file,
+            argument!,
+            `Service key ${JSON.stringify(key)} is also declared in ${name(clash.file)}`,
+            'Services with one key replace each other at run time without an error. Import the one Service in both places, or give each its own key.',
+          );
+        declared.set(key, [...earlier, { file, node }]);
+      });
+    return computed;
+  }
+
   let runtimes = 0,
     models = 0;
   for (const file of graph.values()) {
@@ -807,6 +923,9 @@ export function inspectAuthoring(options: AuthoringOptions): AuthoringReport {
     visited.add(file.path);
   }
   for (const file of graph.values()) visit(file);
+  // A Variant's replacement keeps the key of the Service that it replaces, and
+  // both can be in its effective graph.
+  const computedServiceKeys = options.verified ? [] : checkServiceKeys();
   const shown = (file: string) => relative(root, file).split(sep).join('/');
   return {
     diagnostics: diagnostics.sort(
@@ -820,5 +939,6 @@ export function inspectAuthoring(options: AuthoringOptions): AuthoringReport {
       path: shown(path),
       files: files.filter((file) => within(file, path)).length,
     })),
+    computedServiceKeys,
   };
 }

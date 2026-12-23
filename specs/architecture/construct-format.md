@@ -26,7 +26,8 @@ of a Frame component. Both consumers use the same Story exports, not mockups.
 ### req-cp1002: Fixture and Script values (req-cx0001, req-cx0003, req-cx0005)
 
 A Fixture is an Effect Layer, closed when mounted; retain type-level requirements/errors. Compose by verified Layer merge/provideMerge
-(req-cp1003), later visible service/atom values winning. Provide curated samples and Schema-derived entities seeded by Story id,
+(req-cp1003), later visible service/atom values winning. Two different Service tags with one key in the composed Fixtures are an
+error before acquisition, never a replacement. Provide curated samples and Schema-derived entities seeded by Story id,
 Fixture name and entity path, independent of merge/evaluation order, never a global random seed.
 
 Each effective annotation contribution has a stable slot (level/occurrence) with a default and named Fixture Layers (incl. empty/huge).
@@ -196,6 +197,9 @@ several Models, stories and tests merge Fixtures, and a composition root or Scen
 this as a hint outside their identity.
 A local import is judged by its resolved file, not its spelling. Leaving the root is a diagnostic, except `.storybook/` files, which
 have the Story role and are not followed. Exclusions are explicit paths, always reported, and invalid when they match nothing.
+A Service key declared in more than one place under the root is a diagnostic naming both files, except between two test files, which
+share no program. Keys are read statically; a computed key is not compared but always listed. In a scoped Variant graph a
+replacement keeps the key it replaces, so this rule applies to the root check only.
 Component files without a layer are counted, or held to a committed record with a reason per entry: unrecorded and stale
 entries fail, and updates only remove.
 Enforce this DAG/purity using Biome overrides and an import-graph checker covering resolved aliases, reexports, type imports and

@@ -72,6 +72,23 @@ renderable alone only while its layers do not reach into another feature's.
 | A Fixture that needs another feature's Services | One Fixture per feature, combined in the story or test with `mergeFixtures`. |
 | A Connector inside another feature's layout | A slot: the outer Connector and View take a `ReactNode` prop. The composition root passes the inner Connector in; a Scene does the same in `render: () => <Shell player={<PlayerConnector />} />`. |
 
+Effect finds a Service by its key alone. Two branches that each declare
+`Context.Service<…>()('app/NativeRelease')` in a file of their own merge without
+a conflict and typecheck, and at run time the Layer merged last replaces the
+other. The checker therefore rejects a key that is declared in more than one
+place below the root and names both files. Import the one Service, or give each
+its own key; a key that contains the feature's name avoids the clash.
+
+- The key is read from literals, concatenations, templates and constants,
+  including a constant imported directly from a local module.
+- A key that is computed any other way, such as in a factory function, is not
+  compared. It does not fail; every run lists it with its file and line.
+- Two test files may use the same key, because they never run together. A test
+  and the application may not.
+- Merging Fixtures of two different Services with one key fails at once, also
+  when the key is computed. Merged Live Layers cannot be checked this way: a
+  Layer keeps only the key. The static check is what protects them.
+
 Two kinds of component legitimately have no layer. The *composition root*
 (the app's root component) imports Connectors and fills their slots. An
 *engine host* is a provider that owns an imperative element, such as an audio
