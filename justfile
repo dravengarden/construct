@@ -36,6 +36,10 @@ spec-check:
 verify-format:
     bash packages/verify.sh
 
+# Installable adopter tarballs plus SHA256SUMS; relative paths are below packages/. Publishes nothing.
+pack out="dist/packages": format-deps
+    cd packages && bun scripts/pack.ts "{{out}}"
+
 # Local Canvas contracts and integration; real route/device acceptance is separate.
 verify-canvas:
     bash packages/verify-canvas.sh

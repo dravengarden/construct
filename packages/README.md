@@ -2,8 +2,8 @@
 
 These local packages are the approved P1 format and conformance harness.
 They are deliberately separate from the legacy review dependency lock.
-The package entry points are `@construct/core`, `@construct/react`, and
-`@construct/device-catalogue`. This is not a product renderer service,
+The package entry points are `@construct/runtime` (production modules),
+`@construct/core`, `@construct/react`, and `@construct/device-catalogue`. This is not a product renderer service,
 registration workflow, Host Canvas UI, or Snapshot CLI.
 
 Start with the [authoring knowledge](../knowledge/README.md) and
@@ -37,6 +37,24 @@ offline derivation with its fixed-output dependency tree. It ships the
 format sources and built harnesses alongside the knowledge and both
 skills. There is no browser or external HTTP access in that derivation;
 browser and link conformance run in the pinned dev shell.
+
+## Adopter tarballs
+
+```sh
+nix develop -c just pack            # packages/dist/packages
+nix develop -c just pack /some/dir
+```
+
+The command compiles the four packages to ESM with declarations, packs them
+twice and fails unless both runs match byte for byte, then writes
+`SHA256SUMS`. It publishes nothing. Adopter installation and the
+`construct-authoring` gate are described in the
+[practice](../knowledge/practice/README.md#adopt-in-another-repository).
+
+`tests/consumer.node.case.ts` installs those tarballs outside the workspace.
+At version 0.1.0 with Effect 4.2.1 its production bundle is 140,698 bytes raw
+and 46,663 bytes gzip with React external (about 360 KB and 115 KB when React
+DOM is bundled too). The test enforces 95 KiB gzip with React external.
 
 ## Reference policy
 

@@ -13,19 +13,14 @@ import {
   hasSceneContribution,
   initialSelection,
   isProvisionedEnvironment,
-  MissingService,
   overrideSelection,
   type PlayMode,
-  RenderCause,
   resolveSelection,
   type ScriptHandle,
   type SlotSelection,
 } from '@construct/core';
-import { RegistryContext, scheduleTask, useAtomValue } from '@effect/atom-react';
+import { RegistryContext, scheduleTask } from '@effect/atom-react';
 import type { Decorator, StoryContext } from '@storybook/react';
-import { Cause, Option } from 'effect';
-import type { Atom } from 'effect/reactivity';
-import { AsyncResult } from 'effect/reactivity';
 import { Component, type ReactNode } from 'react';
 import { STORY_RENDER_PHASE_CHANGED, STORY_UNCHANGED } from 'storybook/internal/core-events';
 import { addons } from 'storybook/preview-api';
@@ -72,23 +67,6 @@ class Boundary extends Component<{ children: ReactNode; onError: (error: unknown
     }
     return this.props.children;
   }
-}
-
-// Expected domain errors remain ordinary AsyncResult view states. Missing
-// service failures and defects are render failures with the full Effect Cause.
-export function useConstructResult<A, E>(atom: Atom.Atom<AsyncResult.AsyncResult<A, E>>) {
-  const result = useAtomValue(atom);
-  if (AsyncResult.isFailure(result)) {
-    const error = Option.getOrUndefined(Cause.findErrorOption(result.cause));
-    if (
-      error instanceof MissingService ||
-      result.cause.reasons.some(
-        (r) => Cause.isDieReason(r) || (Cause.isFailReason(r) && r.error instanceof MissingService),
-      )
-    )
-      throw new RenderCause(result.cause);
-  }
-  return result;
 }
 
 // The P2 renderer discovers the one actual preview hook associated with its

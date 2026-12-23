@@ -92,6 +92,7 @@ function scopedText(node: GraphNode, graph: ScopedGraph, seen = new Set<string>(
 
 const CLIENT_CONNECT = 'transport.connect(createHMRHandler(handleMessage));';
 const pinned = [
+  '@construct/runtime',
   '@construct/core',
   '@construct/react',
   '@construct/device-catalogue',
@@ -394,6 +395,9 @@ function createDevServer(options: DevViteOptions, hostname: string) {
     resolve: {
       tsconfigPaths: true,
       dedupe: [
+        '@construct/runtime',
+        '@construct/core',
+        '@construct/react',
         'react',
         'react-dom',
         'effect',

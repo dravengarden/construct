@@ -1,6 +1,7 @@
 // Data-only normalization shared by the service, renderer and Host.
+
+import { type DeviceId, frameGeometry, isDeviceId, ORIENTATIONS, SHELLS } from '@construct/device-catalogue';
 import { z } from 'zod';
-import { type DeviceId, frameGeometry, isDeviceId, ORIENTATIONS, SHELLS } from '../../device-catalogue/src/index';
 import { EPOCH } from './render-constants';
 import { type AppliedState, boundedJson, slotSelectionSchema, wireRecord } from './wire';
 

@@ -1,0 +1,16 @@
+{
+  "name": "@construct/runtime",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "sideEffects": false,
+  "exports": {
+    ".": "./src/index.ts",
+    "./react": "./src/react.ts"
+  },
+  "dependencies": {
+    "@effect/atom-react": "4.2.1",
+    "effect": "4.2.1",
+    "react": "19.3.1"
+  }
+}

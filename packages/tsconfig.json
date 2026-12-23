@@ -15,5 +15,5 @@
     "allowImportingTsExtensions": true
   },
   "include": ["construct-*/src", "device-catalogue/src", "tests", "conformance", "scripts", "*.ts", ".storybook"],
-  "exclude": ["**/drafts/**", "**/dist/**", "**/node_modules/**"]
+  "exclude": ["tests/consumer", "**/drafts/**", "**/dist/**", "**/node_modules/**"]
 }

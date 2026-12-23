@@ -28,6 +28,7 @@
     "zod": "4.3.6",
     "@sinonjs/fake-timers": "15.5.0",
     "@construct/device-catalogue": "workspace:*",
-    "typescript": "5.9.3"
+    "typescript": "5.9.3",
+    "@construct/runtime": "workspace:*"
   }
 }

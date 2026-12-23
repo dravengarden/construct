@@ -1,7 +1,8 @@
 // Closed schemas and pure projections for single-declaration C# Avalonia
 // WebAssembly Canvases (*.canvas.cs). Shared across CLI, service, and Host.
+
+import { type DeviceId, deviceFor, isDeviceId } from '@construct/device-catalogue';
 import { z } from 'zod';
-import { type DeviceId, deviceFor, isDeviceId } from '../../device-catalogue/src/index';
 import type { CanvasMountAssignment } from './assignment';
 import { canonicalJson, digestSchema, relativePathSchema } from './identity';
 import { MAX_CANVASES, MAX_ENTRIES } from './layout-contract';

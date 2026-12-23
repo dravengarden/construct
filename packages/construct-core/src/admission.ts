@@ -1,6 +1,6 @@
 // Browser-safe admission builder. Both visible Host and internal parent
 // consume the exact same registered identities and boot normalization.
-import { frameGeometry } from '../../device-catalogue/src/index';
+import { frameGeometry } from '@construct/device-catalogue';
 import type { CanvasMountAssignment } from './assignment';
 import { isAvaloniaAssignmentValid, isAvaloniaBootValid } from './avalonia';
 import type { FrameAdmission } from './canvas-client';

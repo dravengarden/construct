@@ -75,7 +75,7 @@ runCommand "construct-rename-compat" { nativeBuildInputs = [ git ]; } ''
   test -s "$share/dotnet/nuget/Construct.Avalonia.0.1.0.nupkg"
   format="$share/packages"
   test -s "$format/bun.lock"
-  for package in construct-core construct-react device-catalogue; do
+  for package in construct-runtime construct-core construct-react device-catalogue; do
     test -s "$format/$package/package.json"
     test -s "$format/$package/src/index.ts"
   done

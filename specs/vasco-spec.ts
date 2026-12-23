@@ -48,7 +48,13 @@ export default defineSpecConfig({
     },
     shared: {
       // Includes shared/canvas*.ts and the core Canvas/bridge contracts.
-      paths: ['shared/**', 'schema/**', 'packages/construct-core/**', 'packages/device-catalogue/**'],
+      paths: [
+        'shared/**',
+        'schema/**',
+        'packages/construct-runtime/**',
+        'packages/construct-core/**',
+        'packages/device-catalogue/**',
+      ],
       specs: [
         'specs/architecture/review-system.md',
         'specs/architecture/construct-format.md',

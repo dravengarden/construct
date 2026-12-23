@@ -23,7 +23,8 @@ import { type FileSnapshot, sourceText, type Worktree } from './worktree';
 const codeExtension = /\.[cm]?[jt]sx?$/;
 const assetExtension = /\.(?:svg|png|jpe?g|gif|webp|avif|woff2?|ttf|ico)$/i;
 const sharedPackage =
-  /^(?:@construct\/(?:core|react|device-catalogue)|react(?:-dom)?|effect|@effect\/atom-react|storybook|@storybook\/[^/]+)(?:\/|$)/;
+  /^(?:@construct\/(?:runtime|core|react|device-catalogue)|react(?:-dom)?|effect|@effect\/atom-react|storybook|@storybook\/[^/]+)(?:\/|$)/;
+const constructPackages = ['runtime', 'core', 'react', 'device-catalogue'];
 type FileEntries = { files: string[]; directories: string[] };
 type MatchFiles = (
   dir: string,
@@ -90,6 +91,7 @@ export class ScopedGraphCompiler {
   private dependencyCache = new Map<string, boolean>();
   private libDirectory: string;
   private formatModules: string[];
+  private ownsConstruct: boolean;
   constructor(
     readonly tree: Worktree,
     typeCache = new Map<string, AuthoringDiagnostic[]>(),
@@ -111,11 +113,11 @@ export class ScopedGraphCompiler {
       path.resolve(path.dirname(process.execPath), '../share/construct/packages/node_modules'),
     ];
     this.formatModules = installed.slice(1).filter((p) => canonicalDirectory(p));
+    this.ownsConstruct = constructPackages.every((name) =>
+      canonicalDirectory(path.join(tree.root, 'node_modules/@construct', name)),
+    );
     for (const modules of installed) {
-      for (const dir of [
-        modules,
-        ...['core', 'react', 'device-catalogue'].map((name) => path.join(modules, '@construct', name)),
-      ]) {
+      for (const dir of [modules, ...constructPackages.map((name) => path.join(modules, '@construct', name))]) {
         const root = canonicalDirectory(dir);
         if (root) this.dependencyRoots.push(root);
       }
@@ -653,7 +655,14 @@ export class ScopedGraphCompiler {
           if (target.kind === 'code' || target.kind === 'json')
             return { resolvedFileName: path.join(this.tree.root, target.path), extension: ext(target.path) };
         }
-        const resolved = ts.resolveModuleName(name, containing, this.options, host).resolvedModule;
+        // Construct's classes are nominal types, so all of its packages come
+        // from one installation: the worktree's when complete, else the format
+        // workspace's. A lone @construct/runtime dependency must not be mixed
+        // with the workspace's @construct/core.
+        const foreign = relative !== undefined && name.startsWith('@construct/') && !this.ownsConstruct;
+        const resolved = foreign
+          ? undefined
+          : ts.resolveModuleName(name, containing, this.options, host).resolvedModule;
         if (resolved || !sharedPackage.test(name)) return resolved;
         // The renderer serves shared packages from the installed format
         // workspace, so a worktree need not install its own copy.

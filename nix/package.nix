@@ -67,6 +67,7 @@ let
       fileset = lib.fileset.unions [
         ../packages/package.json
         ../packages/bun.lock
+        ../packages/construct-runtime/package.json
         ../packages/construct-core/package.json
         ../packages/construct-react/package.json
         ../packages/device-catalogue/package.json
@@ -83,7 +84,7 @@ let
       mkdir -p "$out"
       cp -R node_modules "$out/node_modules"
       # Bun's isolated workspace layout links these to the root store.
-      for package in construct-core construct-react device-catalogue; do
+      for package in construct-runtime construct-core construct-react device-catalogue; do
         if [ -d "$package/node_modules" ]; then
           mkdir -p "$out/$package"
           cp -R "$package/node_modules" "$out/$package/node_modules"
@@ -94,7 +95,7 @@ let
     dontFixup = true;
     outputHashMode = "recursive";
     outputHashAlgo = "sha256";
-    outputHash = "sha256-qVaH7yJ6aG2TclMSAaipnLflKynnCda2uMgRAg8NIf0=";
+    outputHash = "sha256-rTZqHLnmXPowJA+jlVO/mFmS2JBRIQUMArBObbKQOh8=";
   };
   # Pure-managed NuGet dependencies for packing Construct.Avalonia (.NET 10 SDK only;
   # never pulls Emscripten or wasm-tools into construct.service).
@@ -156,7 +157,7 @@ stdenvNoCC.mkDerivation {
       cd packages
       cp -R ${formatDeps}/node_modules node_modules
       chmod -R u+w node_modules
-      for package in construct-core construct-react device-catalogue; do
+      for package in construct-runtime construct-core construct-react device-catalogue; do
         if [ -d "${formatDeps}/$package/node_modules" ]; then
           cp -R "${formatDeps}/$package/node_modules" "$package/node_modules"
           chmod -R u+w "$package/node_modules"
@@ -217,7 +218,7 @@ stdenvNoCC.mkDerivation {
     format="$out/share/construct/packages"
     mkdir -p "$format"
     cp packages/{README.md,package.json,bun.lock,tsconfig.json,biome.authoring.json,vite.config.ts} "$format/"
-    for package in construct-core construct-react device-catalogue; do
+    for package in construct-runtime construct-core construct-react device-catalogue; do
       mkdir -p "$format/$package"
       cp -R "packages/$package/package.json" "packages/$package/src" "$format/$package/"
     done
@@ -225,7 +226,7 @@ stdenvNoCC.mkDerivation {
     # Owner-run Vite loads these locked workspace modules at runtime.
     # Keep workspace-relative symlinks inside the delivered format tree.
     cp -R packages/node_modules "$format/node_modules"
-    for package in construct-core construct-react device-catalogue; do
+    for package in construct-runtime construct-core construct-react device-catalogue; do
       if [ -d "packages/$package/node_modules" ]; then
         cp -R "packages/$package/node_modules" "$format/$package/node_modules"
       fi

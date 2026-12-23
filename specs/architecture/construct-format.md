@@ -62,6 +62,11 @@ before any Layer acquisition. Verify the full selected graph; reject repeated ke
 providers. `Layer.provideMerge(later, earlier)` does not eliminate earlier acquisitions: select the final provider first (req-cp1002).
 Fixtures remain Layers; do not claim introspection of erased Layer types.
 
+`@construct/runtime` owns the production part of this contract: defineAppRuntime with seedLive, tracked, trackedStream, persistent,
+the FrameWork tag and the tagged runtime failures; its `/react` subpath owns useConstructResult. It depends only on Effect and, for
+`/react`, the atom binding and React; no schema, Storybook, capture-environment or source-tooling dependency. `@construct/core` and
+`@construct/react` re-export these exact bindings, so tags, error classes and persistent annotations have one identity per installation.
+
 Dispose cancels/awaits both finite and persistent tracked evaluations, interrupts interruptible Layer construction, awaits Scope.close
 and async finalizers. Preserve `R` at Effect/Model/Fixture boundaries; at erased render boundaries translate only Context's named
 ServiceNotFoundError defect into tagged MissingService with stable service key. Unseeded frames fail; no default Live/fallback.
@@ -166,6 +171,8 @@ resolve and check all reachable private companions with their verified logical r
 In Variant mode do not classify-and-skip draft edges/files: inspect effective imports (including aliases, reexports, types and
 supported lazy edges) and syntax/provider boundaries for originals and replacements. Type-compatible View or Model replacement
 that violates its role/DAG/purity fails even if TS assignability passes. Retain production exclusion and no cross-Variant imports.
+Rules about runtime helpers match `@construct/runtime` and its `@construct/core` re-export alike; Views import neither, and only
+Connectors import the `/react` subpath. Annotation helpers come only from `@construct/core`.
 Enforce this DAG/purity using Biome overrides and an import-graph checker covering resolved aliases, reexports, type imports and
 relevant script blocks in .vue/.svelte files. Gate authoring examples and adopter-shaped fixtures, not a rewrite of the existing Host or
 Matrix.
@@ -176,4 +183,22 @@ Matrix.
 Ship knowledge/effect (official v4 Effect, Layer, Schema, Atom, bindings, migration), knowledge/csf4 (official CSF 4, addon, Vitest and
 visual-test refs), knowledge/practice (layering, Connectors, Fixtures, Scripts, lint, examples). Gate every link; compile/render examples.
 construct-author teaches this style alongside official Storybook skills. Install knowledge/skill alongside the existing review skill.
+- Verified-by: `check:verify`
+
+### req-cp1010: External adopter packages (req-cx0001, req-cx0006)
+
+One pack command produces runtime, core, react and device-catalogue tarballs and their SHA-256 list from the locked workspace. They
+contain compiled ESM and declarations, valid under strict adopter compiler options and Node's own loader, never raw TypeScript
+sources or `workspace:` ranges. Repeated runs with the pinned toolchain yield identical bytes; packing publishes nothing. Packages
+whose identity crosses adopter code (Effect, the atom binding, React, Storybook) are peers. Construct packages are exact-version
+optional peers of each other, so tarballs installed by URL resolve to one copy without a registry lookup.
+
+Core ships the `construct-authoring` bin: the req-cp1008 checker for a given root and tsconfig, without the service, renderer or
+network. An optional committed JSON baseline is a ratchet. Identity is file plus message with an occurrence count, independent of
+position. New diagnostics fail; fixed ones fail until the file shrinks. The explicit update only shrinks it unless growth is also
+explicitly allowed, and a refused update leaves the file unchanged. Usage and input errors are distinct from diagnostics.
+
+Gate a consumer outside the workspace that installs the served tarballs with a frozen lockfile, typechecks, builds a production
+bundle and runs the bin. That bundle contains no Storybook, zod, fake-timer, TypeScript or non-runtime Construct module and stays
+below 95 KiB gzip with React external.
 - Verified-by: `check:verify`

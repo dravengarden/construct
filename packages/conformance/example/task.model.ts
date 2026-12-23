@@ -1,4 +1,4 @@
-import { tracked } from '@construct/core';
+import { tracked } from '@construct/runtime';
 import { Clock, Effect } from 'effect';
 import { Atom } from 'effect/reactivity';
 import { AppRuntime } from './app-runtime';

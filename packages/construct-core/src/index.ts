@@ -1,3 +1,4 @@
+export * from '@construct/runtime';
 export * from './annotations';
 export * from './bar';
 export * from './bridge';
@@ -7,4 +8,3 @@ export * from './fixture';
 export * from './runtime';
 export * from './script';
 export * from './seed';
-export * from './work';

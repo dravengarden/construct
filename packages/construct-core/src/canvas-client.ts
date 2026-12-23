@@ -1,7 +1,7 @@
 // Shared browser-side v2 admission client. Both visible Host slots and
 // internal Host-origin parent use exact correlated document/generation ACKs.
 
-import { type KeyboardPlan, keyboardPlan } from '../../device-catalogue/src';
+import { type KeyboardPlan, keyboardPlan } from '@construct/device-catalogue';
 import { acceptsArg } from './arg-targets';
 import type { CanvasMountAssignment } from './assignment';
 import { isAvaloniaAssignmentValid, isAvaloniaBootValid } from './avalonia';

@@ -1,7 +1,8 @@
 // Shared closed boundary. The service consumes only validated text/metadata;
 // route ownership and filesystem authorization are separate consumer checks.
+
+import { type DeviceId, isDeviceId } from '@construct/device-catalogue';
 import { z } from 'zod';
-import { type DeviceId, isDeviceId } from '../../device-catalogue/src/index';
 import {
   avaloniaCanvasPathSchema,
   avaloniaProjectPathSchema,

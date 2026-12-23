@@ -28,6 +28,9 @@
                 "paths": {
                   "effect": "Views receive props.",
                   "@effect/atom-react": "Only Connectors bind Atoms.",
+                  "@construct/core": "Views receive props.",
+                  "@construct/runtime": "Views receive props.",
+                  "@construct/runtime/react": "Only Connectors bind the runtime.",
                   "@construct/react": "Only Connectors bind the runtime.",
                   "axios": "API clients belong to Services."
                 }
@@ -50,6 +53,7 @@
                   "react-dom": "This layer is framework agnostic.",
                   "@effect/atom-react": "Connectors bind Atoms.",
                   "@construct/react": "Connectors bind the runtime.",
+                  "@construct/runtime/react": "Connectors bind the runtime.",
                   "vue": "This layer is framework agnostic.",
                   "svelte": "This layer is framework agnostic.",
                   "solid-js": "This layer is framework agnostic."

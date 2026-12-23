@@ -4,6 +4,7 @@
   "private": true,
   "type": "module",
   "workspaces": [
+    "construct-runtime",
     "construct-core",
     "construct-react",
     "device-catalogue"
@@ -40,6 +41,7 @@
     "@types/sinonjs__fake-timers": "^15.0.0",
     "@sinonjs/fake-timers": "15.5.0",
     "@construct/react": "workspace:*",
-    "@construct/device-catalogue": "workspace:*"
+    "@construct/device-catalogue": "workspace:*",
+    "@construct/runtime": "workspace:*"
   }
 }

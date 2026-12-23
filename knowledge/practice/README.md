@@ -23,6 +23,15 @@ Layer and standalone atom seeds. Never supply an implicit Live fallback.
 Expected domain errors become ordinary view props; a missing service becomes
 a tagged MissingService render failure.
 
+Production modules import `defineAppRuntime`, `tracked`, `trackedStream`,
+`persistent` and `MissingService` from `@construct/runtime`, and Connectors
+import `useConstructResult` from `@construct/runtime/react`. That package
+carries only Effect and the React atom binding. `@construct/core` and
+`@construct/react` re-export the same bindings but also load schemas,
+Storybook and the capture environment, so import them only from Fixtures,
+Stories, Canvases and preview configuration. `useScrollSurface` still lives in
+`@construct/react`; a production Connector that uses it bundles that cost.
+
 ## Real examples
 
 These files are type-checked and rendered through the same actual CSF 4
@@ -104,6 +113,53 @@ View effects so the allowed boundary is statically checkable. Effectful
 Model atoms/functions use the shared AppRuntime and tracked boundary.
 Do not construct Layers inside Models or hide construction in Fixture
 dependencies. Keep `drafts/` out of production imports and default builds.
+The checker treats a runtime helper from `@construct/runtime` and its
+`@construct/core` re-export alike; `scene` and Fixture helpers come only from
+`@construct/core`.
+
+## Adopt in another repository
+
+`just pack` writes `construct-runtime`, `construct-core`, `construct-react`
+and `construct-device-catalogue` tarballs plus `SHA256SUMS`. List every
+package you use by URL; the Construct packages are peers of each other, so
+an omitted one is not fetched for you:
+
+```json
+{
+  "dependencies": {
+    "@construct/runtime": "https://…/construct-runtime-0.1.0.tgz",
+    "@effect/atom-react": "4.2.1",
+    "effect": "4.2.1"
+  },
+  "devDependencies": {
+    "@construct/core": "https://…/construct-core-0.1.0.tgz",
+    "@construct/device-catalogue": "https://…/construct-device-catalogue-0.1.0.tgz",
+    "@construct/react": "https://…/construct-react-0.1.0.tgz",
+    "@storybook/react": "11.0.4",
+    "@storybook/react-vite": "11.0.4",
+    "storybook": "11.0.4"
+  }
+}
+```
+
+The authoring gate needs no Construct service:
+
+```sh
+construct-authoring --root . --tsconfig tsconfig.json --baseline authoring-baseline.json
+```
+
+Without `--baseline` every diagnostic fails. With it, the committed file is a
+ratchet over the number of diagnostics per file and message, so moving code
+within a file changes nothing. New diagnostics fail. Fixed ones also fail
+until `--update` shrinks the file, and `--update` refuses to add any unless
+`--allow-growth` is also given (needed once, to create the file). Replacing
+one diagnostic with an identical one in the same file is not detected.
+Exit codes are 0 pass, 1 diagnostics or stale baseline, 2 usage or input error.
+
+Run the View and layer import rules with
+`biome lint --config-path node_modules/@construct/core/biome.authoring.json src`.
+The [consumer fixture](../../packages/tests/consumer/README.md) is a complete
+small adopter that the gate installs, typechecks and builds this way.
 
 The P1 gate is `nix develop -c just verify-format`. Its compiled index
 harness is built by `bun run build:index` in the locked packages workspace;

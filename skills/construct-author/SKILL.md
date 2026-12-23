@@ -21,6 +21,10 @@ service dependencies.
    Connector and View in their declared import DAG. Keep domain state and
    effects out of Views; only Connectors bind framework Atom hooks.
 2. Define one app-runtime module. Seed Live explicitly at the app entry.
+   Production modules import runtime helpers from `@construct/runtime` and
+   `useConstructResult` from `@construct/runtime/react`, never from
+   `@construct/core` or `@construct/react`; those stay in Fixtures, Stories,
+   Canvases and preview configuration.
    Author a verified Layer Fixture beside its Service, using the Construct
    constructors and composition helpers. No raw or hidden Layer construction,
    manual manifest or default Live fallback. Keep standalone atom seeds
@@ -35,7 +39,10 @@ service dependencies.
    waits. Controlled mounts do not auto-play; reset and arg updates remount.
    Track finite effects and explicitly annotate persistent observations.
 6. Run the authoring graph and Biome checks, typecheck and native/portable
-   conformance. Do not widen pixel tolerance, auto-update reference
+   conformance. In an adopter repository the graph check is
+   `construct-authoring --root <dir> --tsconfig <file>`, with the
+   repository's committed `--baseline` when it has one; fix new diagnostics
+   instead of passing `--allow-growth`. Do not widen pixel tolerance, auto-update reference
    screenshots, ignore missing services or bypass awaited disposal.
 
 ## C# Avalonia WebAssembly (`*.canvas.cs`)

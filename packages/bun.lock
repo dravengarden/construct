@@ -8,6 +8,7 @@
         "@construct/core": "workspace:*",
         "@construct/device-catalogue": "workspace:*",
         "@construct/react": "workspace:*",
+        "@construct/runtime": "workspace:*",
         "@effect/atom-react": "4.2.1",
         "@fontsource/roboto": "5.3.1",
         "@sinonjs/fake-timers": "15.5.0",
@@ -36,6 +37,7 @@
       "version": "0.1.0",
       "dependencies": {
         "@construct/device-catalogue": "workspace:*",
+        "@construct/runtime": "workspace:*",
         "@sinonjs/fake-timers": "15.5.0",
         "effect": "4.2.1",
         "typescript": "5.9.3",
@@ -47,12 +49,22 @@
       "version": "0.1.0",
       "dependencies": {
         "@construct/core": "workspace:*",
+        "@construct/runtime": "workspace:*",
         "@effect/atom-react": "4.2.1",
         "@storybook/react": "11.0.4",
         "effect": "4.2.1",
         "react": "19.3.1",
         "react-dom": "19.3.1",
         "storybook": "11.0.4",
+      },
+    },
+    "construct-runtime": {
+      "name": "@construct/runtime",
+      "version": "0.1.0",
+      "dependencies": {
+        "@effect/atom-react": "4.2.1",
+        "effect": "4.2.1",
+        "react": "19.3.1",
       },
     },
     "device-catalogue": {
@@ -68,6 +80,8 @@
     "@construct/device-catalogue": ["@construct/device-catalogue@workspace:device-catalogue"],
 
     "@construct/react": ["@construct/react@workspace:construct-react"],
+
+    "@construct/runtime": ["@construct/runtime@workspace:construct-runtime"],
 
     "@effect/atom-react": ["@effect/atom-react@4.2.1", "", { "peerDependencies": { "effect": "^4.2.1", "react": ">=19.0.0 <20.0.0", "scheduler": ">=0.25.0 <0.29.0" } }, "sha512-xM80ymZEG6ZfH3xyGnYZS+haJ2gL6ywkcF7o2bUhXb8/Buh5mGthNM8UDsH07R7L2RFixJu+rWDQtCt1QKGZjQ=="],
 

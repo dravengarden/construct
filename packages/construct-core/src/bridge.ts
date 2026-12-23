@@ -1,13 +1,10 @@
+import { RenderCause } from '@construct/runtime';
 import { Cause, Context } from 'effect';
 import { BridgeError, type FailureReport } from './wire';
 
 export * from './wire';
+export { RenderCause };
 
-export class RenderCause extends Error {
-  constructor(readonly cause: Cause.Cause<unknown>) {
-    super('Effect render failure');
-  }
-}
 function summary(error: unknown): Omit<FailureReport, 'cause'> {
   if (Context.isServiceNotFoundError(error))
     return { tag: 'MissingService', message: `Missing service: ${error.key}`, service: error.key.slice(0, 256) };

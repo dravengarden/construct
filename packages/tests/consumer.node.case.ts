@@ -1,0 +1,196 @@
+import { execFile } from 'node:child_process';
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { createServer, type Server } from 'node:http';
+import type { AddressInfo } from 'node:net';
+import { tmpdir } from 'node:os';
+import { basename, join, resolve } from 'node:path';
+import { gzipSync } from 'node:zlib';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+
+// The adopter's view of Construct: packed tarballs installed by URL in a
+// repository that shares nothing with this workspace. Third-party packages
+// come from the public registry, as in the adopter's own CI.
+const GZIP_BUDGET = 95 * 1024;
+const scratch = mkdtempSync(join(tmpdir(), 'construct-consumer-'));
+const project = join(scratch, 'web');
+const tarballs = join(scratch, 'packages');
+let server: Server;
+
+function run(command: string, args: readonly string[], cwd = project) {
+  return new Promise<{ status: number; output: string }>((done, fail) => {
+    // Package-manager and Vitest variables (NODE_ENV=test) would leak this
+    // workspace's settings into the consumer's install and production build.
+    const env = Object.fromEntries(
+      Object.entries(process.env).filter(([key]) => !/^(?:npm_|VITE|NODE_(?:PATH|ENV)$)/.test(key)),
+    );
+    execFile(command, args, { cwd, env, encoding: 'utf8', maxBuffer: 1 << 26 }, (error, stdout, stderr) => {
+      if (error && typeof error.code !== 'number') fail(error);
+      else done({ status: Number(error?.code ?? 0), output: stdout + stderr });
+    });
+  });
+}
+async function succeed(command: string, args: readonly string[], cwd?: string) {
+  const result = await run(command, args, cwd);
+  expect(result.output.slice(-8000) || 'ok', `${command} ${args.join(' ')}`).toSatisfy(() => result.status === 0);
+  return result.output;
+}
+const checker = (...args: string[]) =>
+  run('node_modules/.bin/construct-authoring', ['--root', '.', '--tsconfig', 'tsconfig.json', ...args]);
+
+beforeAll(async () => {
+  await succeed('bun', [resolve('scripts/pack.ts'), tarballs], resolve('.'));
+  const sums = readFileSync(join(tarballs, 'SHA256SUMS'), 'utf8').trim().split('\n');
+  server = createServer((req, res) => {
+    const path = join(tarballs, basename(req.url ?? ''));
+    if (!existsSync(path)) res.writeHead(404).end();
+    else res.writeHead(200, { 'content-type': 'application/gzip' }).end(readFileSync(path));
+  });
+  await new Promise<void>((done) => server.listen(0, '127.0.0.1', done));
+  const { port } = server.address() as AddressInfo;
+  // Bun caches a tarball by its URL; name the bytes so a reused port is safe.
+  const url = (name: string) => {
+    const [sha, file] = sums
+      .map((line) => line.split('  '))
+      .find(([, file]) => file?.startsWith(`construct-${name}-`))!;
+    return `http://127.0.0.1:${port}/${sha}/${file}`;
+  };
+  cpSync('tests/consumer', project, { recursive: true });
+  const { devDependencies: pinned } = JSON.parse(readFileSync('package.json', 'utf8')) as {
+    devDependencies: Record<string, string>;
+  };
+  const pick = (names: readonly string[]) => Object.fromEntries(names.map((name) => [name, pinned[name]]));
+  writeFileSync(
+    join(project, 'package.json'),
+    JSON.stringify({
+      name: 'consumer',
+      private: true,
+      type: 'module',
+      dependencies: {
+        '@construct/runtime': url('runtime'),
+        ...pick(['@effect/atom-react', 'effect', 'react', 'react-dom']),
+      },
+      devDependencies: {
+        '@construct/core': url('core'),
+        '@construct/device-catalogue': url('device-catalogue'),
+        '@construct/react': url('react'),
+        ...pick([
+          '@storybook/react',
+          '@storybook/react-vite',
+          '@types/react',
+          '@types/react-dom',
+          'storybook',
+          'typescript',
+          'vite',
+        ]),
+      },
+    }),
+  );
+  const registry = '--registry=https://registry.npmjs.org';
+  await succeed('bun', ['install', registry]);
+  rmSync(join(project, 'node_modules'), { recursive: true });
+  await succeed('bun', ['install', '--frozen-lockfile', registry]);
+}, 300_000);
+afterAll(() => {
+  server?.close();
+  rmSync(scratch, { recursive: true, force: true });
+});
+
+describe('external adopter', () => {
+  it('installs one copy of every identity-bearing package from the tarballs', async () => {
+    const copies = (name: string) =>
+      readdirSync(join(project, 'node_modules'), { recursive: true, encoding: 'utf8' }).filter(
+        (path) => path === `${name}/package.json` || path.endsWith(`/node_modules/${name}/package.json`),
+      );
+    for (const name of [
+      '@construct/runtime',
+      '@construct/core',
+      '@construct/device-catalogue',
+      'effect',
+      'react',
+      'storybook',
+    ])
+      expect(copies(name), name).toEqual([`${name}/package.json`]);
+    await succeed('node', ['identity.mjs']);
+  }, 60_000);
+
+  it('typechecks production modules, Fixtures, Scenes and Canvases under strict adopter options', async () => {
+    await succeed('node_modules/.bin/tsc', ['--noEmit', '-p', 'tsconfig.json']);
+  }, 120_000);
+
+  it('ships only the runtime in a production bundle within its size budget', async () => {
+    await succeed('node_modules/.bin/vite', ['build', '--logLevel', 'warn']);
+    const modules = JSON.parse(readFileSync(join(project, 'modules.json'), 'utf8')) as string[];
+    expect(modules.some((id) => id.includes('/@construct/runtime/dist/react.js'))).toBe(true);
+    expect(
+      modules.filter((id) =>
+        /storybook|\/zod\/|fake-timers|\/typescript\/|@construct\/(?:core|react|device-catalogue)\//.test(id),
+      ),
+    ).toEqual([]);
+    const assets = join(project, 'dist/assets');
+    const scripts = readdirSync(assets).filter((name) => name.endsWith('.js'));
+    const code = Buffer.concat(scripts.map((name) => readFileSync(join(assets, name))));
+    const gzip = gzipSync(code, { level: 9 }).length;
+    process.stdout.write(`Consumer production bundle, React external: ${code.length} B raw, ${gzip} B gzip\n`);
+    expect(code.length).toBeGreaterThan(50_000);
+    expect(gzip).toBeLessThan(GZIP_BUDGET);
+  }, 120_000);
+
+  it('runs the installed checker as a ratchet that ignores line shifts', async () => {
+    const baseline = ['--baseline', 'authoring-baseline.json'];
+    const file = join(project, 'authoring-baseline.json');
+    const legacy = join(project, 'src/legacy.view.tsx');
+    const bad = "import { Items } from './items.service.ts';\nexport const Legacy = () => <p>{Items.key}</p>;\n";
+
+    expect(await checker()).toMatchObject({ status: 0, output: expect.stringContaining('pass') });
+    expect((await checker(...baseline)).status).toBe(2);
+    writeFileSync(legacy, bad);
+    expect(await checker()).toMatchObject({
+      status: 1,
+      output: expect.stringContaining('src/legacy.view.tsx:1:1: view cannot import service'),
+    });
+    expect((await checker(...baseline, '--update')).status).toBe(2);
+    expect((await checker(...baseline, '--update', '--allow-growth')).status).toBe(0);
+    const recorded = readFileSync(file, 'utf8');
+    expect(JSON.parse(recorded)).toMatchObject({
+      version: 1,
+      diagnostics: [{ path: 'src/legacy.view.tsx', count: 1 }],
+    });
+
+    writeFileSync(legacy, `// moved\n\n\n${bad}`);
+    expect((await checker(...baseline)).status).toBe(0);
+
+    // A second occurrence of a known diagnostic is new, and plain --update
+    // must not absorb it.
+    writeFileSync(legacy, `${bad}import type {} from './items.service.ts';\n`);
+    for (const args of [baseline, [...baseline, '--update']]) {
+      const grown = await checker(...args);
+      expect(grown.status).toBe(1);
+      expect(grown.output).toContain('New (1; 1 more in the baseline): src/legacy.view.tsx');
+    }
+    expect(readFileSync(file, 'utf8')).toBe(recorded);
+
+    rmSync(legacy);
+    const fixed = await checker(...baseline);
+    expect(fixed.status).toBe(1);
+    expect(fixed.output).toContain('Shrink the baseline');
+    const json = await checker(...baseline, '--json');
+    expect(JSON.parse(json.output)).toMatchObject({ ok: false, added: [], removed: [{ count: 1 }] });
+    expect((await checker(...baseline, '--update')).status).toBe(0);
+    expect(JSON.parse(readFileSync(file, 'utf8'))).toEqual({ version: 1, diagnostics: [] });
+    expect((await checker(...baseline)).status).toBe(0);
+  }, 60_000);
+
+  it('ships the Biome guidance the adopter can run by path', async () => {
+    const config = 'node_modules/@construct/core/biome.authoring.json';
+    const lint = () => run(resolve('../node_modules/.bin/biome'), ['lint', '--config-path', config, 'src']);
+    expect(await lint()).toMatchObject({ status: 0 });
+    mkdirSync(join(project, 'src/lint'));
+    writeFileSync(
+      join(project, 'src/lint/bad.view.tsx'),
+      "import { tracked } from '@construct/runtime';\nexport const Bad = () => <p>{String(tracked)}</p>;\n",
+    );
+    const rejected = await lint();
+    expect(rejected.status).not.toBe(0);
+    expect(rejected.output).toContain('noRestrictedImports');
+  }, 60_000);
+});

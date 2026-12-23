@@ -1,4 +1,4 @@
-import { defineAppRuntime } from '@construct/core';
+import { defineAppRuntime } from '@construct/runtime';
 import type { ReadUnavailable } from './task.domain';
 import type { Marker, Tasks } from './task.service';
 

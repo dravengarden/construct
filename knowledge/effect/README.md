@@ -31,8 +31,9 @@ services. A Fixture is an actual Effect Layer built through the verified
 [Fixture constructors](../../packages/construct-core/src/fixture.ts).
 A Frame owns its Registry and acquisition Scope. Model evaluations have
 separate scopes: cancelling a request must not release its Frame's services.
-Use the [runtime](../../packages/construct-core/src/runtime.ts) and
-[work tracker](../../packages/construct-core/src/work.ts) rather than
+Use the [app runtime](../../packages/construct-runtime/src/app.ts),
+[Frame runtime](../../packages/construct-core/src/runtime.ts) and
+[work tracker](../../packages/construct-runtime/src/work.ts) rather than
 creating an additional runtime, supplying a default Live layer or relying
 on synchronous Registry disposal.
 

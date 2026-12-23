@@ -1,4 +1,4 @@
-import { deviceFor } from '../../device-catalogue/src/index';
+import { deviceFor } from '@construct/device-catalogue';
 import { canonicalJson } from './identity';
 import type { LayoutDocument, LayoutKey } from './layout-contract';
 import type { CanvasSource } from './registry-contract';

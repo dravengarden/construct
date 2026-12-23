@@ -39,9 +39,16 @@ export interface VerifiedAuthoringFile {
 }
 const codeFile = /\.(?:[cm]?[jt]sx?|vue|svelte)$/;
 const framework =
-  /^(?:react(?:-dom)?(?:\/|$)|@effect\/atom-(?:react|vue|solid)(?:\/|$)|@mui\/|vue(?:\/|$)|svelte(?:\/|$)|solid-js(?:\/|$)|@construct\/react(?:\/|$)|@storybook\/)/;
+  /^(?:react(?:-dom)?(?:\/|$)|@effect\/atom-(?:react|vue|solid)(?:\/|$)|@mui\/|vue(?:\/|$)|svelte(?:\/|$)|solid-js(?:\/|$)|@construct\/react(?:\/|$)|@construct\/runtime\/react$|@storybook\/)/;
 const viewLibrary =
-  /^(?:effect(?:\/|$)|@effect\/|@construct\/core(?:\/|$)|@construct\/react(?:\/|$)|axios(?:\/|$)|ky(?:\/|$)|zustand(?:\/|$)|redux(?:\/|$)|@reduxjs\/)/;
+  /^(?:effect(?:\/|$)|@effect\/|@construct\/(?:core|runtime|react)(?:\/|$)|axios(?:\/|$)|ky(?:\/|$)|zustand(?:\/|$)|redux(?:\/|$)|@reduxjs\/)/;
+// @construct/core re-exports the runtime helpers; either entry is the same
+// binding, so every rule about them must match both.
+const runtimeModules = ['@construct/core', '@construct/runtime'] as const;
+const fixtureModules = ['@construct/core'] as const;
+// Imports that a bundler handles as data are not edges of the code graph.
+const dataFile =
+  /\.(?:css|s[ac]ss|less|svg|png|jpe?g|gif|webp|avif|ico|bmp|woff2?|ttf|otf|eot|mp[34]|webm|ogg|wav|pdf|txt|md|wasm|json)$/i;
 const forbiddenGlobals = new Set(['fetch', 'WebSocket', 'EventSource', 'localStorage', 'sessionStorage']);
 const uiState = /(?:open|focus|ime|compos|hover|anchor|expanded|pressed)/i;
 const allowed: Partial<Record<Role, readonly Role[]>> = {
@@ -66,7 +73,12 @@ export function roleOf(file: string, logicalDraft = false): Role {
   return suffix === 'fixtures' ? 'fixture' : ((suffix as Role | undefined) ?? 'other');
 }
 export function authoringFiles(root: string): string[] {
-  return readdirSync(root, { withFileTypes: true }).flatMap((item) => {
+  // Directory order is filesystem-dependent, and the reported edge of an import
+  // cycle follows visit order; sort so every machine reports the same one.
+  const items = readdirSync(root, { withFileTypes: true }).sort((a, b) =>
+    a.name < b.name ? -1 : a.name > b.name ? 1 : 0,
+  );
+  return items.flatMap((item) => {
     if (['node_modules', 'dist', 'artifacts', '.git', 'drafts', '.vitest'].includes(item.name)) return [];
     const path = resolve(root, item.name);
     return item.isDirectory() ? authoringFiles(path) : codeFile.test(path) && !path.endsWith('.d.ts') ? [path] : [];
@@ -125,10 +137,10 @@ function importedName(file: FileNode, expression: ts.Expression) {
   }
   return undefined;
 }
-function callOf(file: FileNode, node: ts.Node, module: string, names: readonly string[]) {
+function callOf(file: FileNode, node: ts.Node, modules: readonly string[], names: readonly string[]) {
   if (!ts.isCallExpression(node)) return false;
   const name = importedName(file, node.expression);
-  return name?.module === module && names.includes(name.name);
+  return !!name && modules.includes(name.module) && names.includes(name.name);
 }
 
 export function checkAuthoring(options: AuthoringOptions): AuthoringDiagnostic[] {
@@ -136,7 +148,10 @@ export function checkAuthoring(options: AuthoringOptions): AuthoringDiagnostic[]
   const diagnostics: AuthoringDiagnostic[] = [];
   const dedup = new Set<string>();
   const graph = new Map<string, FileNode>();
-  const roleFor = (file: string) => options.verified?.get(file)?.role ?? roleOf(file);
+  // Classify by the path below the root: a checkout under some `tests/` or
+  // `drafts/` directory must not change the role of every file in it.
+  const pathRole = (file: string) => roleOf(`/${relative(root, file)}`);
+  const roleFor = (file: string) => options.verified?.get(file)?.role ?? pathRole(file);
   const compiler: ts.CompilerOptions = {
     moduleResolution: ts.ModuleResolutionKind.Bundler,
     module: ts.ModuleKind.ESNext,
@@ -163,16 +178,18 @@ export function checkAuthoring(options: AuthoringOptions): AuthoringDiagnostic[]
       diagnostics.push(diagnostic);
     }
   }
-  function localTarget(module: string, from: FileNode, node: ts.Node): string | undefined {
+  function localTarget(specifier: string, from: FileNode, node: ts.Node): string | undefined {
     if (options.verified) {
       const verified = options.verified.get(from.path);
-      if (!verified?.imports.has(module)) {
-        report(from, node, `Unverified effective graph edge: ${module}`);
+      if (!verified?.imports.has(specifier)) {
+        report(from, node, `Unverified effective graph edge: ${specifier}`);
         return;
       }
-      return verified.imports.get(module) ?? undefined;
+      return verified.imports.get(specifier) ?? undefined;
     }
-    if (/\.(css|svg|png|jpg|woff2?)$/.test(module)) return;
+    const query = specifier.indexOf('?', 1);
+    const module = query === -1 ? specifier : specifier.slice(0, query);
+    if (dataFile.test(module)) return;
     const relativeImport = module.startsWith('.');
     const exact = relativeImport ? resolve(dirname(from.path), module) : undefined;
     // TypeScript resolves normal aliases. Its extension handling does not
@@ -324,7 +341,7 @@ export function checkAuthoring(options: AuthoringOptions): AuthoringDiagnostic[]
       }
     });
     for (const edge of file.edges)
-      if (edge.target && (options.verified || roleOf(edge.target) !== 'draft')) read(edge.target);
+      if (edge.target && (options.verified || pathRole(edge.target) !== 'draft')) read(edge.target);
     return file;
   }
   for (const entry of options.entries ?? authoringFiles(root)) read(resolve(entry));
@@ -409,7 +426,7 @@ export function checkAuthoring(options: AuthoringOptions): AuthoringDiagnostic[]
         )
           report(file, node, 'Model cannot create another AtomRuntime');
       }
-      if (role === 'model' && callOf(file, node, '@construct/core', ['defineAppRuntime']))
+      if (role === 'model' && callOf(file, node, runtimeModules, ['defineAppRuntime']))
         report(file, node, 'Model cannot bind its own AppRuntime');
       if (role === 'model' && ts.isCallExpression(node)) {
         const called = importedName(file, node.expression);
@@ -425,7 +442,7 @@ export function checkAuthoring(options: AuthoringOptions): AuthoringDiagnostic[]
         const receiver = node.expression.expression;
         if (
           componentRoles(file, receiver).includes('runtime') &&
-          !contains(node.arguments[0], (n) => callOf(file, n, '@construct/core', ['tracked', 'trackedStream']))
+          !contains(node.arguments[0], (n) => callOf(file, n, runtimeModules, ['tracked', 'trackedStream']))
         )
           report(file, node, 'Effectful Model atoms must use the tracked boundary');
       }
@@ -438,7 +455,7 @@ export function checkAuthoring(options: AuthoringOptions): AuthoringDiagnostic[]
           if (
             componentRoles(file, target.expression).includes('runtime') &&
             node.arguments.length > 0 &&
-            !contains(node.arguments[0], (n) => callOf(file, n, '@construct/core', ['tracked', 'trackedStream']))
+            !contains(node.arguments[0], (n) => callOf(file, n, runtimeModules, ['tracked', 'trackedStream']))
           )
             report(file, node, 'Effectful Model functions must use the tracked boundary');
         }
@@ -545,7 +562,7 @@ export function checkAuthoring(options: AuthoringOptions): AuthoringDiagnostic[]
         const receiver = value.expression.expression;
         const prior = method === 'extend' && ts.isIdentifier(receiver) ? stories.get(receiver.text) : undefined;
         const helper = arg.properties.some(
-          (p) => ts.isSpreadAssignment(p) && callOf(file, p.expression, '@construct/core', ['scene']),
+          (p) => ts.isSpreadAssignment(p) && callOf(file, p.expression, fixtureModules, ['scene']),
         );
         const tags = property(arg, 'tags');
         if (tags && (!ts.isArrayLiteralExpression(tags) || tags.elements.some((n) => !ts.isStringLiteral(n))))
@@ -600,7 +617,7 @@ export function checkAuthoring(options: AuthoringOptions): AuthoringDiagnostic[]
     if (['fixture', 'story', 'canvas'].includes(file.role)) fixtureBoundary(file, new Set());
     if (file.role === 'story') checkScenes(file);
     walk(file.source, (node) => {
-      if (callOf(file, node, '@construct/core', ['defineAppRuntime'])) {
+      if (callOf(file, node, runtimeModules, ['defineAppRuntime'])) {
         if (file.role !== 'runtime') report(file, node, 'Define AppRuntime only in the app-runtime module');
         else runtimes++;
       }

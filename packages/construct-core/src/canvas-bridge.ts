@@ -1,7 +1,8 @@
 // P2 extends the closed v2 data contract without changing the v1 wire or
 // the P1 base decoder. A capability is only advertised by a working endpoint.
+
+import { KEYBOARD_LAYOUTS } from '@construct/device-catalogue';
 import { z } from 'zod';
-import { KEYBOARD_LAYOUTS } from '../../device-catalogue/src/index';
 import { canvasAssignmentSchema } from './assignment';
 import {
   assignmentIdentity,
