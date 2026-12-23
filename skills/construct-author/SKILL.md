@@ -29,6 +29,13 @@ service dependencies.
    constructors and composition helpers. No raw or hidden Layer construction,
    manual manifest or default Live fallback. Keep standalone atom seeds
    separate from Layers.
+   Features meet at three places only: a Model reads another feature's
+   Service, a Connector reads several Models, and the composition root (or a
+   Scene's render) fills a Connector's `ReactNode` slot. Never import a Model
+   from a Model, a Fixture from a Fixture or a Connector from a Connector.
+   Call the Service function directly in the event handler when work needs the
+   user gesture; `AppRuntime.fn` may start later. Atoms compare with
+   `Object.is` unless given `Atom.withEquality`.
 3. Use realistic curated or Schema-generated data with per-entity seeds,
    named latency/empty/huge/failure alternatives and typed error classes.
    Select alternatives before acquisition, never append scoped overrides.
@@ -42,7 +49,13 @@ service dependencies.
    conformance. In an adopter repository the graph check is
    `construct-authoring --root <dir> --tsconfig <file>`, with the
    repository's committed `--baseline` when it has one; fix new diagnostics
-   instead of passing `--allow-growth`. Do not widen pixel tolerance, auto-update reference
+   instead of passing `--allow-growth`. Name generated code with `--exclude`
+   and record a component without a layer, with its reason, in the
+   `--unlayered` file. Then render every story:
+   `construct-stories --storybook <built dir> --chromium <file>`. Fix a
+   reported missing Service by providing its Fixture in the story; tag a story
+   `renders-nothing` only when it is meant to be empty. In a unit test seed
+   only the Services under test with `seedTest`. Do not widen pixel tolerance, auto-update reference
    screenshots, ignore missing services or bypass awaited disposal.
 
 ## C# Avalonia WebAssembly (`*.canvas.cs`)

@@ -47,13 +47,15 @@ nix develop -c just pack /some/dir
 
 The command compiles the four packages to ESM with declarations, packs them
 twice and fails unless both runs match byte for byte, then writes
-`SHA256SUMS`. It publishes nothing. Adopter installation and the
-`construct-authoring` gate are described in the
+`SHA256SUMS`. It publishes nothing. Adopter installation and
+the `construct-authoring` and `construct-stories` gates are described in the
 [practice](../knowledge/practice/README.md#adopt-in-another-repository).
 
-`tests/consumer.node.case.ts` installs those tarballs outside the workspace.
-At version 0.1.0 with Effect 4.2.1 its production bundle is 140,698 bytes raw
-and 46,663 bytes gzip with React external (about 360 KB and 115 KB when React
+`tests/consumer.node.case.ts` installs those tarballs outside the workspace,
+builds the adopter's Storybook and checks its stories, so it needs
+`CONSTRUCT_CHROMIUM`; `just verify-format` sets it.
+At version 0.2.0 with Effect 4.2.1 its production bundle is 142,115 bytes raw
+and 47,171 bytes gzip with React external (about 360 KB and 115 KB when React
 DOM is bundled too). The test enforces 95 KiB gzip with React external.
 
 ## Reference policy

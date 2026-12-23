@@ -23,6 +23,40 @@ Layer and standalone atom seeds. Never supply an implicit Live fallback.
 Expected domain errors become ordinary view props; a missing service becomes
 a tagged MissingService render failure.
 
+### Features that need each other
+
+The import graph has no edges between two Models, two Fixtures or two
+Connectors. That is intended, not a gap: a feature is replaceable, testable and
+renderable alone only while its layers do not reach into another feature's.
+
+| You want | Write |
+|---|---|
+| A Model that needs another feature's data | Read the other feature's Service in this Model. The Service is the feature's public interface; state that both features share belongs in it, for example as a stream. |
+| A screen that shows two features' state | One Connector that reads both Models. |
+| A Fixture that needs another feature's Services | One Fixture per feature, combined in the story or test with `mergeFixtures`. |
+| A Connector inside another feature's layout | A slot: the outer Connector and View take a `ReactNode` prop. The composition root passes the inner Connector in; a Scene does the same in `render: () => <Shell player={<PlayerConnector />} />`. |
+
+Two kinds of component legitimately have no layer. The *composition root*
+(the app's root component) imports Connectors and fills their slots. An
+*engine host* is a provider that owns an imperative element, such as an audio
+element, and publishes it to a Service. Keep both small, name them without a
+layer suffix and [record them](#components-without-a-layer).
+
+### Atoms and user gestures
+
+`AppRuntime.fn` is not guaranteed to run synchronously. Its Effect runs in the
+setter's call stack only when the app Layer is already built and nothing before
+the call suspends. Work that must happen inside a user gesture, such as
+starting audio playback on iOS, must not depend on that. Give the Service a
+plain function for it, expose the Service through a Model atom, and let the
+Connector call the function directly in the event handler. Use `AppRuntime.fn`
+for the state that follows.
+
+Atoms compare values with `Object.is`. A write or a recomputed value with a
+new object identity notifies every subscriber even when its content is equal.
+Keep identities stable, or give the atom an equality:
+`Atom.make(value).pipe(Atom.withEquality(equals))`.
+
 Production modules import `defineAppRuntime`, `tracked`, `trackedStream`,
 `persistent` and `MissingService` from `@construct/runtime`, and Connectors
 import `useConstructResult` and `useScrollSurface` from
@@ -68,6 +102,14 @@ are rejected before acquisition. The static authoring checker verifies
 the local import/construction boundary; it does not claim to introspect
 arbitrary Effect or third-party code.
 
+A later annotation (preview, meta, story, extend) replaces a Service of an
+earlier one only when both use `valueFixture`. An `effectFixture` would be
+acquired even though its value is never used, so an overlap with one is an
+error that names both Fixtures. A preview default that stories may override is
+therefore a `valueFixture`; its value can hold Effects, because only the
+acquisition counts. Provide a scoped resource in the metas or stories that need
+it.
+
 Each annotation contributes a named slot. Select a declared Fixture or
 latency/failure alternative for that slot before acquiring it. Empty/huge
 are named Fixture choices; presets replace, not append. Generate data with
@@ -80,6 +122,29 @@ Normal Storybook/Construct mounts execute play once; controlled Construct
 mounts bind its context without executing steps. Run/step use that runner
 and await idle; reset/update remount with the current declared inputs,
 not transient state. Update is not an in-place render promise.
+
+A story that shows nothing on purpose, such as a closed dialog, declares it with
+the tag `renders-nothing`; the [story check](#check-every-story) rejects an
+undeclared empty story and a declared one that shows content. Next to
+`scene(...)`, whose own tag it would replace, write both:
+`tags: ['scene', 'renders-nothing']`.
+
+## Test one feature
+
+`application.seedLive` requires every Service of the app. A test of one feature
+uses `seedTest`, which accepts any part of them and no foreign Service:
+
+```ts
+import { seedTest, valueFixture } from '@construct/core';
+
+const registry = AtomRegistry.make();
+seedTest(application, registry, valueFixture(Items, { load: Effect.succeed([]) }));
+registry.mount(items);
+```
+
+Combine several Services with `mergeFixtures`. A tracked read of any other
+Service fails with the tagged `MissingService` and its key; there is no Live
+fallback, and tests still cannot import `*.live.ts`.
 
 ## Deterministic environment
 
@@ -128,14 +193,14 @@ an omitted one is not fetched for you:
 ```json
 {
   "dependencies": {
-    "@construct/runtime": "https://…/construct-runtime-0.1.0.tgz",
+    "@construct/runtime": "https://…/construct-runtime-0.2.0.tgz",
     "@effect/atom-react": "4.2.1",
     "effect": "4.2.1"
   },
   "devDependencies": {
-    "@construct/core": "https://…/construct-core-0.1.0.tgz",
-    "@construct/device-catalogue": "https://…/construct-device-catalogue-0.1.0.tgz",
-    "@construct/react": "https://…/construct-react-0.1.0.tgz",
+    "@construct/core": "https://…/construct-core-0.2.0.tgz",
+    "@construct/device-catalogue": "https://…/construct-device-catalogue-0.2.0.tgz",
+    "@construct/react": "https://…/construct-react-0.2.0.tgz",
     "@storybook/react": "11.0.4",
     "@storybook/react-vite": "11.0.4",
     "storybook": "11.0.4"
@@ -156,6 +221,76 @@ until `--update` shrinks the file, and `--update` refuses to add any unless
 `--allow-growth` is also given (needed once, to create the file). Replacing
 one diagnostic with an identical one in the same file is not detected.
 Exit codes are 0 pass, 1 diagnostics or stale baseline, 2 usage or input error.
+
+A relative import and an alias of the same file are the same edge. Code outside
+`--root` cannot be checked, so importing it is a diagnostic, except that
+stories and tests may import Storybook's own configuration (`.storybook/`)
+beside the root. Import the preview relatively in stories: the Canvas index
+reads that import literally and accepts no alias.
+
+Exclude generated or vendored code explicitly, one `--exclude <path>` per file
+or directory below the root. There are no patterns: every run prints each
+excluded path with its number of files, and a path that matches nothing is an
+error. An import of an excluded file counts as a package import, unless its
+name declares a layer.
+
+#### Components without a layer
+
+A `.tsx`, `.jsx`, `.vue` or `.svelte` file without a layer suffix has no layer
+rules of its own. The checker reports how many there are. To keep the list
+short on purpose, commit a record and pass `--unlayered unlayered.json`:
+
+```json
+{
+  "version": 1,
+  "components": [
+    { "path": "app-shell.tsx", "reason": "Composition root: fills the player slot." },
+    { "path": "audio-host.tsx", "reason": "Engine host: owns the audio element and publishes to Playback." }
+  ]
+}
+```
+
+A component that is not in the record fails, and so does an entry whose file is
+gone or has gained a layer. `--update` removes stale entries but never adds
+one, because only a person can give the reason. Record a component that you
+have not migrated yet the same way.
+
+### Check every story
+
+Two branches can each pass their gates and still break a story together: a
+Connector starts to read a Service that another feature's stories do not
+provide. Typecheck cannot see it, because a story erases the requirement. Build
+Storybook and render everything:
+
+```sh
+storybook build --output-dir storybook-static
+construct-stories --storybook storybook-static --chromium "$(command -v chromium)"
+```
+
+```text
+FAIL shell--default (Shell / Default)
+  missing Service: app/Player, read by "read player"
+Construct stories: FAIL, 41 of 42 stories passed, 9.8 s.
+```
+
+It serves the directory on loopback, runs stories in parallel, each in its own
+browser context, and fails on a render error, an uncaught error, a console
+error, a failed play function or story report, a missing Service, or an
+undeclared empty story. A missing Service is reported even when the Connector
+shows the failure as an ordinary state; this needs `reactLifecycle` in the
+preview. A story that shows a loading state on purpose is judged after
+`--settle` seconds, and the output lists the work that was still pending.
+
+`--timeout` limits one story and `--total-timeout` the run; stories that were
+not reached fail it. The browser is any Chromium or Chrome; the command
+downloads nothing. In a container without sandbox support add
+`--chromium-arg=--no-sandbox`. The browser writes only below one directory
+that the command creates in `TMPDIR` and removes after the browser has exited.
+That path must be short enough for a Unix socket; a longer one is an error that
+says so. Exit codes are 0 pass, 1 failing stories, 2 usage, input or browser
+error.
+
+### Lint and example
 
 Run the View and layer import rules with
 `biome lint --config-path node_modules/@construct/core/biome.authoring.json src`.
