@@ -1,6 +1,6 @@
 # Construct guidance
 
-Private repository registered in Columbus as an `external` project. Read
+Public MIT-licensed repository registered in Columbus as an `external` project. Read
 [Living Specs](specs/README.md) before changing anything; they are the
 canonical contract. [Documentation](docs/INDEX.md) preserves historical design
 records and guides.
