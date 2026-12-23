@@ -2,6 +2,7 @@
   "name": "construct-format-workspace",
   "version": "0.1.0",
   "private": true,
+  "license": "MIT",
   "type": "module",
   "workspaces": [
     "construct-core",

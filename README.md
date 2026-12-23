@@ -30,3 +30,7 @@ The former `storybook-canvas` CLI is a deprecated compatibility wrapper
 until P1. The agent socket is `/run/construct/agent.sock`; use
 `CONSTRUCT_SOCKET` to override it (`STORYBOOK_CANVAS_SOCKET` is the legacy
 fallback). The NixOS module is `services.construct`.
+
+## License
+
+MIT. See [LICENSE](LICENSE).
