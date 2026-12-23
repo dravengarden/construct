@@ -23,9 +23,21 @@ export interface AuthoringDiagnostic {
   line: number;
   column: number;
   message: string;
+  // The intended way to write it. Not part of a baseline's identity, so the
+  // wording can improve without invalidating committed baselines.
+  hint?: string;
+}
+export interface AuthoringReport {
+  diagnostics: AuthoringDiagnostic[];
+  // Component files whose name declares no layer: nothing checks their role.
+  unlayered: string[];
+  excluded: { path: string; files: number }[];
 }
 export interface AuthoringOptions {
   root: string;
+  // Files or directories below the root whose content is not checked. Imports
+  // of them count as package imports unless their name declares a layer.
+  exclude?: readonly string[];
   entries?: readonly string[];
   tsconfig?: string;
   // P2 supplies the verified effective graph: no raw filesystem resolution
@@ -61,6 +73,20 @@ const allowed: Partial<Record<Role, readonly Role[]>> = {
   live: ['domain', 'service'],
   runtime: ['domain', 'service'],
 };
+const slotHint =
+  'Take the other Connector as a slot prop (ReactNode). The composition root, or the render of a Scene, passes it in.';
+const hints: Partial<Record<Role, Partial<Record<Role, string>>>> = {
+  model: {
+    model:
+      "Read the other feature's Service from this Model, or read both Models in the Connector. State that two features share belongs in a Service.",
+  },
+  connector: { connector: slotHint },
+  view: { connector: slotHint },
+  fixture: {
+    fixture: 'Keep one Fixture per feature and combine them in the story or test with mergeFixtures.',
+  },
+};
+const componentFile = /\.(?:[jt]sx|vue|svelte)$/;
 export function roleOf(file: string, logicalDraft = false): Role {
   const name = file.split(sep).join('/');
   if (!logicalDraft && name.includes('/drafts/')) return 'draft';
@@ -144,14 +170,24 @@ function callOf(file: FileNode, node: ts.Node, modules: readonly string[], names
 }
 
 export function checkAuthoring(options: AuthoringOptions): AuthoringDiagnostic[] {
+  return inspectAuthoring(options).diagnostics;
+}
+export function inspectAuthoring(options: AuthoringOptions): AuthoringReport {
   const root = resolve(options.root);
+  const within = (file: string, directory: string) => file === directory || file.startsWith(directory + sep);
+  const exclusions = (options.exclude ?? []).map((path) => resolve(root, path));
+  const isExcluded = (file: string) => exclusions.some((path) => within(file, path));
   const diagnostics: AuthoringDiagnostic[] = [];
   const dedup = new Set<string>();
   const graph = new Map<string, FileNode>();
   // Classify by the path below the root: a checkout under some `tests/` or
   // `drafts/` directory must not change the role of every file in it.
   const pathRole = (file: string) => roleOf(`/${relative(root, file)}`);
-  const roleFor = (file: string) => options.verified?.get(file)?.role ?? pathRole(file);
+  // With `--root src`, Storybook's configuration is beside the root. It is the
+  // one local module outside it that stories and tests legitimately import.
+  const isStorybookConfig = (file: string) => dirname(file).split(sep).includes('.storybook');
+  const roleFor = (file: string) =>
+    options.verified?.get(file)?.role ?? (!within(file, root) && isStorybookConfig(file) ? 'story' : pathRole(file));
   const compiler: ts.CompilerOptions = {
     moduleResolution: ts.ModuleResolutionKind.Bundler,
     module: ts.ModuleKind.ESNext,
@@ -164,13 +200,14 @@ export function checkAuthoring(options: AuthoringOptions): AuthoringDiagnostic[]
     if (json.error) throw new Error(ts.flattenDiagnosticMessageText(json.error.messageText, '\n'));
     Object.assign(compiler, ts.parseJsonConfigFileContent(json.config, ts.sys, dirname(path)).options);
   }
-  function report(file: FileNode, node: ts.Node, message: string) {
+  function report(file: FileNode, node: ts.Node, message: string, hint?: string) {
     const { line, character } = file.source.getLineAndCharacterOfPosition(node.getStart(file.source));
     const diagnostic = {
       path: relative(root, file.path).split(sep).join('/'),
       line: line + 1,
       column: character + 1,
       message,
+      ...(hint ? { hint } : {}),
     };
     const key = JSON.stringify(diagnostic);
     if (!dedup.has(key)) {
@@ -215,16 +252,21 @@ export function checkAuthoring(options: AuthoringOptions): AuthoringDiagnostic[]
         )
         .filter((path) => /\.(vue|svelte)$/.test(path) && existsSync(path));
     });
-    const target =
-      exact && codeFile.test(exact) && existsSync(exact)
-        ? exact
-        : (aliasComponents[0] ??
-          ts.resolveModuleName(module, from.path, compiler, ts.sys).resolvedModule?.resolvedFileName);
+    const known = exact && codeFile.test(exact) && existsSync(exact) ? exact : aliasComponents[0];
+    const resolved = known ? undefined : ts.resolveModuleName(module, from.path, compiler, ts.sys).resolvedModule;
+    const target = known ?? resolved?.resolvedFileName;
     if (target) {
       const path = resolve(target);
-      if (path.startsWith(root + sep) && !path.includes(`${sep}node_modules${sep}`) && !path.endsWith('.d.ts'))
-        return path;
-      if (relativeImport) report(from, node, `Local code import leaves checked authoring root: ${module}`);
+      const installed = path.includes(`${sep}node_modules${sep}`);
+      // Declarations carry no code, however they are imported.
+      if (/\.d\.[cm]?ts$/.test(path) && !installed) return;
+      if (within(path, root) && !installed) return isExcluded(path) && pathRole(path) === 'other' ? undefined : path;
+      // The spelling must not decide: an alias (tsconfig paths or package
+      // imports) reaches the same file as a relative path. A linked workspace
+      // package is an external import, as any other package.
+      if (!relativeImport && (installed || resolved?.isExternalLibraryImport)) return;
+      if (!installed && isStorybookConfig(path)) return path;
+      report(from, node, `Local code import leaves checked authoring root: ${module}`);
       return;
     }
     const aliased = Object.keys(compiler.paths ?? {}).some((pattern) =>
@@ -341,10 +383,17 @@ export function checkAuthoring(options: AuthoringOptions): AuthoringDiagnostic[]
       }
     });
     for (const edge of file.edges)
-      if (edge.target && (options.verified || pathRole(edge.target) !== 'draft')) read(edge.target);
+      if (
+        edge.target &&
+        (options.verified ||
+          (within(edge.target, root) && !isExcluded(edge.target) && pathRole(edge.target) !== 'draft'))
+      )
+        read(edge.target);
     return file;
   }
-  for (const entry of options.entries ?? authoringFiles(root)) read(resolve(entry));
+  const files = (options.entries ?? authoringFiles(root)).map((entry) => resolve(entry));
+  const checkedFiles = files.filter((file) => !isExcluded(file));
+  for (const file of checkedFiles) read(file);
 
   function externalRule(role: Role, file: FileNode, edge: Edge) {
     if (['domain', 'service', 'model'].includes(role) && framework.test(edge.module))
@@ -502,6 +551,7 @@ export function checkAuthoring(options: AuthoringOptions): AuthoringDiagnostic[]
           file,
           edge.node,
           `${origin.role} cannot import ${role}${origin.role === 'view' && role === 'domain' ? ' values' : ''}: ${edge.module} (from ${relative(root, origin.path)})`,
+          hints[origin.role]?.[role],
         );
     }
   }
@@ -642,8 +692,18 @@ export function checkAuthoring(options: AuthoringOptions): AuthoringDiagnostic[]
     visited.add(file.path);
   }
   for (const file of graph.values()) visit(file);
-  return diagnostics.sort(
-    (a, b) =>
-      a.path.localeCompare(b.path) || a.line - b.line || a.column - b.column || a.message.localeCompare(b.message),
-  );
+  const shown = (file: string) => relative(root, file).split(sep).join('/');
+  return {
+    diagnostics: diagnostics.sort(
+      (a, b) =>
+        a.path.localeCompare(b.path) || a.line - b.line || a.column - b.column || a.message.localeCompare(b.message),
+    ),
+    unlayered: checkedFiles
+      .filter((file) => componentFile.test(file) && roleFor(file) === 'other' && !isStorybookConfig(file))
+      .map(shown),
+    excluded: exclusions.map((path) => ({
+      path: shown(path),
+      files: files.filter((file) => within(file, path)).length,
+    })),
+  };
 }

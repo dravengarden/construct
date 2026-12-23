@@ -118,7 +118,7 @@ export class DevIndexStore {
           member.status = 'invalid';
           member.diagnostics = [...graph.diagnostics, ...typeDiagnostics].slice(0, 64).map((d) => ({
             path: d.path.startsWith('/') ? canvas.path : d.path,
-            message: d.message.slice(0, 4096),
+            message: (d.hint ? `${d.message}. ${d.hint}` : d.message).slice(0, 4096),
             line: d.line,
             column: d.column,
           }));

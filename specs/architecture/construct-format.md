@@ -178,6 +178,13 @@ supported lazy edges) and syntax/provider boundaries for originals and replaceme
 that violates its role/DAG/purity fails even if TS assignability passes. Retain production exclusion and no cross-Variant imports.
 Rules about runtime helpers match `@construct/runtime` and its `@construct/core` re-export alike; Views import neither, and only
 Connectors import the `/react` subpath. Annotation helpers come only from `@construct/core`.
+There is no Model-Model, Fixture-Fixture or Connector-Connector edge. A Model reads another feature's Service, a Connector reads
+several Models, stories and tests merge Fixtures, and a composition root or Scene render fills Connector slots. Diagnostics carry
+this as a hint outside their identity.
+A local import is judged by its resolved file, not its spelling. Leaving the root is a diagnostic, except `.storybook/` files, which
+have the Story role and are not followed. Exclusions are explicit paths, always reported, and invalid when they match nothing.
+Component files without a layer are counted, or held to a committed record with a reason per entry: unrecorded and stale
+entries fail, and updates only remove.
 Enforce this DAG/purity using Biome overrides and an import-graph checker covering resolved aliases, reexports, type imports and
 relevant script blocks in .vue/.svelte files. Gate authoring examples and adopter-shaped fixtures, not a rewrite of the existing Host or
 Matrix.

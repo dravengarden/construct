@@ -244,7 +244,7 @@ export async function checkCanvas(file: string, offline: boolean, json: boolean,
     io.out(
       json
         ? JSON.stringify(result, null, 2)
-        : `${result.status}: ${relative}\nRenderer validity: ${result.runtime}\n${result.diagnostics.map((d) => `${d.path}: ${d.message}`).join('\n')}`,
+        : `${result.status}: ${relative}\nRenderer validity: ${result.runtime}\n${result.diagnostics.map((d) => `${d.path}: ${d.message}${'hint' in d && d.hint ? `. ${d.hint}` : ''}`).join('\n')}`,
     );
     return invalid || runtime === 'fail' ? 2 : offline || fullyValid ? 0 : 1;
   } catch (error) {
