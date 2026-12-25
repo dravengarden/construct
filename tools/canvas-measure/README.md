@@ -48,32 +48,42 @@ counts wall time inside renderer main-thread tasks, including preemption.
 
 | Metric | 80 Frames | Adopter Canvas | Limit |
 | --- | --- | --- | --- |
-| Stored open | 271.8 | 443.3 | 1,000 |
-| Pan and zoom work | 2.468 (2.651) | 3.981 (5.055) | 4 (8.3 p99) |
-| Pan interval | 16.722 (16.8) | 16.8 (33.4) | 17.5 (50 max) |
-| Warm open | 30.2 | 35.8 | 300 |
-| Story edit | 1089.45 | 2306.365 | 3,000 |
+| Stored open | 581.6 | 1209.7 miss | 1,000 |
+| Pan and zoom work | 5.034 miss (7.661) | 6.629 miss (7.965) | 4 (8.3 p99) |
+| Pan interval | 16.7 (66.6 miss) | 33.3 miss (50) | 17.5 (50 max) |
+| Warm open | 74.2 | 69.3 | 300 |
+| Story edit | 1604.602 | 3998.511 miss | 3,000 |
 | Restart captures | 0 | 0 | 0 |
 | Unselected overview iframes | 0 | 0 | 0 |
 
-All pooled rows passed. One-minute load at navigation was 13.11, 10.26 and
-7.93 for the generated Canvas and 20.78, 24.71 and 17.87 for the adopter.
-The adopter has little headroom. Its individual work p95 values were
-4.312, 3.979, 3.174 ms. Zoom cost more than pan. Earlier concurrent
-profiling before viewport containment measured 4.618 ms pooled work p95 and
-33.3 ms pan interval p95 on the adopter, with one interval over 50 ms.
-The load also changed, so the measurements cannot isolate the effect of
-containment. Raw profiles and incomplete instrumentation trials were kept
-separately from the six serial acceptance runs.
+One-minute load at navigation was 58.82, 59.59 and 56.06 for the generated
+Canvas and 14.02, 57.86 and 69.38 for the adopter on 24 cores. One earlier
+fill stopped before navigation when the capture count was 81 instead of
+78. Its partial record was retained. All six completed runs met the exact
+fill count. The harness records initial capture durations and outcomes by
+member ordinal for diagnosis.
+
+The misses coincide with CPU contention. Estimating thread CPU by weighting
+each task overlap by its trace thread-time fraction gives work p95 of
+3.172, 2.334 and 2.152 ms for the generated Canvas and 3.074, 3.641 and
+2.859 ms for the adopter. These estimates leave the wall-time verdicts
+unchanged. Only 3.132 ms of main-thread work fell in the single generated
+pan interval over 50 ms. The slower two adopter edits spent 2.80 and
+2.59 seconds between the initial state response and the first completion
+response, versus 1.55 seconds in the lighter run. Initial capture p95
+also rose from 1.67 to 3.67 and 3.66 seconds. Stored open used zero new
+captures in every run. The data cannot isolate the contribution of load
+to navigation or capture time. The earlier lower-load baseline passed
+with work p95 of 2.468 and 3.981 ms respectively.
 
 The first batch contained all members in each run. The gate separately
 checks gesture commits, per-key completion refresh and edit capture scope.
 
 | Adopter run | Cold script decoded (B) | Cold transfer (B) | Second transfer (B) |
 | --- | --- | --- | --- |
-| 1 | 5874145 | 2543188 | 31722 |
-| 2 | 5874175 | 2543491 | 31722 |
-| 3 | 5874145 | 2543162 | 31722 |
+| 1 | 5874187 | 2543556 | 31722 |
+| 2 | 5874145 | 2543176 | 31722 |
+| 3 | 5874175 | 2543550 | 31722 |
 
 Script limits are 12 MB decoded, 3 MB transferred and under 200 kB on the second Frame.
 

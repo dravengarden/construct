@@ -33,6 +33,14 @@ export class RenderStore {
   transaction<T>(fn: () => T) {
     return this.db.transaction(fn)();
   }
+  requestedKeys(id: string) {
+    // The last request alone misses other open Hosts showing different themes.
+    return this.db
+      .query<{ key: string }, [string, string, string]>(
+        'SELECT requested_key AS key FROM render_requests WHERE canvas_id=? UNION SELECT key FROM renders WHERE canvas_id=? AND environment=?',
+      )
+      .all(id, id, this.environment);
+  }
   setEnvironment(digest: string) {
     this.db.query('INSERT OR REPLACE INTO render_environment VALUES(1,?)').run(digest);
     this.environment = digest;

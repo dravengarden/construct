@@ -5,6 +5,17 @@ import type { PackageEdge } from '../construct-core/src/scoped-graph-types';
 
 export type Roots = Map<string, PackageEdge['names']>;
 
+// The optimizer sees JavaScript after TypeScript erasure. Use its full
+// entry metadata, never a declaration file or a narrowed re-export.
+export type RuntimeExports = Map<string, ReadonlySet<string> | 'full'>;
+export function runtimeNames(
+  names: PackageEdge['names'],
+  exports: ReadonlySet<string> | 'full' | undefined,
+): PackageEdge['names'] {
+  if (names === 'full' || exports === 'full') return 'full';
+  return exports ? names.filter((name) => exports.has(name)) : names;
+}
+
 export function extend(roots: Roots, file: string, names: PackageEdge['names']) {
   const old = roots.get(file);
   if (old === 'full') return false;

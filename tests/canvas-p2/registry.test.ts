@@ -1103,3 +1103,140 @@ test('settled index prerenders once, remembers member errors, and allows explici
     await f.dispose();
   }
 });
+
+async function renderFixture() {
+  const f = await registeredFixture();
+  await f.lease();
+  const id = f.registry.list()[0]!.id;
+  const member = f.registry.detail(id)!.members[0]!;
+  const request = {
+    memberId: member.id,
+    graphDigest: member.graphDigest,
+    sourceRevision: member.sourceRevision,
+    assignment: member.assignment,
+    boot: bootFor(member),
+    priority: 'visible' as const,
+  };
+  const verifier = new CanvasVerifier(f.registry, host, null, null);
+  const renders = new CanvasRenders(':memory:', f.registry, verifier, (e) => f.events.emit(e));
+  const pixel = validateImage(Buffer.from('89504e470d0a1a0a0000000d494844520000000100000001', 'hex'), formats[0], 1, 1);
+  const admission = await admissionFor(f.registry.detail(id)!, member);
+  verifier.execute = async (_slot, _id, memberId, boot) => ({
+    check: {
+      memberId,
+      static: 'pass',
+      runtime: 'pass',
+      receipt: {
+        ...(await assignmentIdentity(
+          { story: member.story, variant: member.variant, args: {}, globals: {}, selection: [], playMode: 'auto' },
+          boot ?? request.boot,
+        )),
+        identity: admission.identity,
+        documentId: 'doc',
+        generation: 1,
+        completed: 'document-disposed',
+      },
+    },
+    output: { images: [pixel], message: '' },
+  });
+  return {
+    f,
+    id,
+    request,
+    verifier,
+    renders,
+    async close() {
+      await renders.close();
+      await f.dispose();
+    },
+  };
+}
+test('3. a live edit immediately removes queued obsolete captures', async () => {
+  const { f, id, request, verifier, renders, close } = await renderFixture();
+  const gate = Promise.withResolvers<void>();
+  try {
+    for (let i = 0; i < 3; i++)
+      verifier.queue.enqueue({ id, key: `check${i}`, priority: 1, cancel: () => {}, run: () => gate.promise });
+    renders.batch(id, [request]);
+    const detail = f.registry.detail(id)!;
+    detail.members[0]!.graphDigest = hashBytes('edit');
+    f.registry.detail = () => detail;
+    renders.changed(id);
+    expect(Reflect.get(verifier.queue, 'pending')).toHaveLength(0);
+    expect(Reflect.get(renders, 'work').size).toBe(0);
+  } finally {
+    gate.resolve();
+    await close();
+  }
+});
+test('4. two Hosts can finish different themes of one member', async () => {
+  const { id, request, renders, close } = await renderFixture();
+  try {
+    const both = [
+      request,
+      {
+        ...request,
+        boot: { ...request.boot, theme: request.boot.theme === 'light' ? ('dark' as const) : ('light' as const) },
+      },
+    ];
+    expect(renders.batch(id, both)?.map((r) => r.status)).toEqual(['pending', 'pending']);
+    await Bun.sleep(10);
+    expect(renders.batch(id, both)?.map((r) => r.status)).toEqual(['current', 'current']);
+  } finally {
+    await close();
+  }
+});
+test('7. a changed environment invalidates the keys already displayed by open Hosts', async () => {
+  const { f, id, request, verifier, renders, close } = await renderFixture();
+  try {
+    const old = renders.batch(id, [request])![0]!;
+    await Bun.sleep(150);
+    expect(renders.batch(id, [request])![0]!.status).toBe('current');
+    f.seen.length = 0;
+    verifier.environment(hashBytes('new environment'));
+    await Bun.sleep(150);
+    expect(f.seen).toContainEqual({ type: 'canvas-renders', id, keys: [old.key] });
+    expect(renders.batch(id, [request])![0]).toMatchObject({ status: 'pending', imageKey: old.key });
+  } finally {
+    await close();
+  }
+});
+test('3. evicted prerenders are scheduled again after pressure subsides', async () => {
+  const { id, request, verifier, renders, close } = await renderFixture();
+  const gate = Promise.withResolvers<void>();
+  try {
+    const job = { id: 'fill', priority: 2, cancel: () => {}, run: () => gate.promise };
+    for (let i = 0; i < 2050; i++) verifier.queue.enqueue({ ...job, key: String(i), priority: i < 3 ? 0 : 2 });
+    renders.batch(id, [request], true);
+    expect(Reflect.get(renders, 'work').size).toBe(1);
+    expect(verifier.queue.enqueue({ ...job, key: 'check', priority: 1 })).toBe(true);
+    expect(Reflect.get(renders, 'work').size).toBe(0);
+    verifier.queue.cancel('fill');
+    gate.resolve();
+    await Bun.sleep(1150);
+    expect(renders.batch(id, [request])![0]!.status).toBe('current');
+  } finally {
+    gate.resolve();
+    await close();
+  }
+});
+test('3. a displaced check retries when the visible queue drains', async () => {
+  const { id, request, verifier, close } = await renderFixture();
+  const gate = Promise.withResolvers<void>();
+  try {
+    const job = { id: 'fill', priority: 1, cancel: () => {}, run: () => gate.promise };
+    for (let i = 0; i < 2049; i++) verifier.queue.enqueue({ ...job, key: String(i) });
+    const check = verifier.verify(id, request.memberId);
+    const cancelled = verifier.verify('lease-lost', request.memberId);
+    expect(verifier.queue.enqueue({ ...job, key: 'visible', priority: 0 })).toBe(true);
+    expect(verifier.queue.enqueue({ ...job, key: 'visible2', priority: 0 })).toBe(true);
+    verifier.queue.cancel('lease-lost');
+    expect((await cancelled).runtime).toBe('not_run');
+    verifier.queue.cancel('fill');
+    gate.resolve();
+    expect((await check).runtime).toBe('pass');
+  } finally {
+    gate.resolve();
+    await close();
+  }
+});

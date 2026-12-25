@@ -450,6 +450,11 @@ export class CanvasPool {
       });
     }
   }
+  private restoreSurfaceFocus(slot: Slot) {
+    // CSF play may focus a mounting comparison or a hidden warm Frame.
+    if (document.activeElement === slot.iframe)
+      document.querySelector<HTMLElement>('[data-canvas-surface]')?.focus({ preventScroll: true });
+  }
   private listen(slot: Slot, connection: CanvasConnection) {
     slot.unsubscribe = connection.subscribe((event) => {
       if (!this.present(slot) || slot.connection !== connection) return;
@@ -461,6 +466,7 @@ export class CanvasPool {
         (slot.phase !== 'ready' || !this.current(slot) || this.blocked)
       )
         return;
+      if (event.type === 'focus' && this.warm) this.restoreSurfaceFocus(slot);
       this.options.onEvent?.({
         type: 'bridge',
         slotId: slot.id,
@@ -520,10 +526,7 @@ export class CanvasPool {
         await this.retire(slot, false);
         return;
       }
-      // Automatic CSF play can move browser focus into an inert child.
-      // Restore Canvas keyboard navigation before publishing readiness.
-      if (document.activeElement === slot.iframe)
-        document.querySelector<HTMLElement>('[data-canvas-surface]')?.focus({ preventScroll: true });
+      this.restoreSurfaceFocus(slot);
       slot.phase = 'ready';
       this.recovery.reportSuccess(d.member.id);
       if (slot.notifyAssignment) {
@@ -628,6 +631,7 @@ export class CanvasPool {
         await this.retire(slot, false);
         return;
       }
+      this.restoreSurfaceFocus(slot);
       slot.phase = 'ready';
       this.recovery.reportSuccess(next.member.id);
       this.publish();

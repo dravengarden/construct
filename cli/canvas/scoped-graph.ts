@@ -122,11 +122,12 @@ export class GraphCache {
 }
 function importedNames(node: ts.ImportDeclaration | ts.ExportDeclaration): PackageEdge['names'] {
   const clause = ts.isImportDeclaration(node) ? node.importClause : undefined;
-  if (clause?.name || clause?.isTypeOnly || (ts.isExportDeclaration(node) && node.isTypeOnly)) return 'full';
+  if (clause?.isTypeOnly || (ts.isExportDeclaration(node) && node.isTypeOnly)) return [];
+  if (clause?.name) return 'full';
   const bindings = ts.isExportDeclaration(node) ? node.exportClause : clause?.namedBindings;
   if (!bindings || ts.isNamespaceImport(bindings) || ts.isNamespaceExport(bindings)) return 'full';
   const names = bindings.elements.filter((e) => !e.isTypeOnly).map((e) => (e.propertyName ?? e.name).text);
-  return !names.length || names.includes('default') ? 'full' : names;
+  return !bindings.elements.length || names.includes('default') ? 'full' : names;
 }
 
 // Keep importer information until Vite resolves each installation.
@@ -135,7 +136,7 @@ export function packageEdges(graphs: Iterable<ScopedGraph>): PackageEdge[] {
   for (const graph of graphs)
     for (const node of graph.nodes.values())
       for (const edge of node.edges)
-        if (edge.kind === 'import' && edge.target === null)
+        if (edge.kind === 'import' && edge.target === null && edge.names?.length !== 0)
           result.push({ importer: node.path, module: edge.module, names: edge.names ?? 'full' });
   return result;
 }
@@ -577,7 +578,7 @@ export class ScopedGraphCompiler {
               ts.isLiteralTypeNode(n.argument) &&
               ts.isStringLiteral(n.argument.literal)
             )
-              add(n.argument.literal.text, 'import', undefined, undefined, location(source, n));
+              add(n.argument.literal.text, 'import', undefined, undefined, location(source, n), []);
             else if (
               ts.isImportEqualsDeclaration(n) &&
               ts.isExternalModuleReference(n.moduleReference) &&

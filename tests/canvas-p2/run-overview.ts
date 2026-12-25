@@ -142,6 +142,10 @@ try {
   const capacity = Number(await pool.getAttribute('data-capacity'));
   assert(capacity > 0 && capacity <= 6);
   await ready.nth(capacity - 1).waitFor({ state: 'visible' });
+  assert(
+    await page.evaluate(() => document.activeElement?.tagName !== 'IFRAME'),
+    'Compare play must preserve Host keyboard focus',
+  );
   assert.deepEqual(
     await slots.evaluateAll((els) => els.map((el) => el.getAttribute('data-pool-member'))),
     group.slice(0, capacity).map((m) => m.id),

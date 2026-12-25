@@ -259,6 +259,10 @@ test('package edge metadata preserves named aliases and conservative full import
       path.join(f.real.root, 'example/leaf.view.tsx'),
       `
  import {One as Local,type T,Two} from 'icons';
+ import type {Only} from 'icons';
+ import {type Extra} from 'icons';
+ export type {Third} from 'icons';
+ type Ref = import('icons').Ref;
  export {Three as Public} from 'icons';
  import * as All from 'icons';
  import Default from 'icons';

@@ -11,7 +11,7 @@ import react from '@vitejs/plugin-react';
 import { createIdResolver, createServer, type Plugin, type ViteDevServer } from 'vite';
 import type { GraphNode, PackageEdge, ScopedGraph } from '../construct-core/src/scoped-graph-types';
 import type { DevFrameConfig } from '../construct-react/src/dev-frame';
-import { barrelEntry, extend, type Roots, sideEffectFree } from './barrel-entry';
+import { barrelEntry, extend, type Roots, type RuntimeExports, runtimeNames, sideEffectFree } from './barrel-entry';
 
 export interface DevFrameModule {
   config: DevFrameConfig;
@@ -168,7 +168,7 @@ function rendererState() {
 }
 const isPinned = (specifier: string) => pinned.some((name) => specifier === name || specifier.startsWith(`${name}/`));
 const isConstruct = (specifier: string) => specifier.startsWith('@construct/');
-async function extendRoots(vite: ViteDevServer, options: DevViteOptions, roots: Roots) {
+async function extendRoots(vite: ViteDevServer, options: DevViteOptions, roots: Roots, exports: RuntimeExports) {
   const resolve = createIdResolver(vite.config, { asSrc: false, scan: true });
   const client = vite.environments.client;
   let changed = false;
@@ -185,7 +185,7 @@ async function extendRoots(vite: ViteDevServer, options: DevViteOptions, roots: 
     const file = seen.get(key);
     if (!file || !path.isAbsolute(file) || !file.includes('/node_modules/') || !/\.[cm]?js$/.test(file)) continue;
     const root = module.split('/').length === (module.startsWith('@') ? 2 : 1);
-    changed = extend(roots, file, root ? names : 'full') || changed;
+    changed = extend(roots, file, root ? runtimeNames(names, exports.get(file)) : 'full') || changed;
   }
   return changed;
 }
@@ -243,6 +243,7 @@ function constructPlugin(
   { entries, globs }: ReturnType<typeof rendererState>,
   roots: Roots,
   large: Set<string>,
+  exports: RuntimeExports,
   entriesByFile: Map<string, string>,
   current: () => Promise<void>,
 ): Plugin {
@@ -346,7 +347,7 @@ startDevFrame(${JSON.stringify({ ...config, variantKeys: glob.keys })},()=>impor
     },
     async configureServer(vite) {
       server = vite;
-      await extendRoots(vite, options, roots);
+      await extendRoots(vite, options, roots, exports);
       const config = vite.environments.client.config.optimizeDeps;
       const include = new Set(config.include);
       for (const [file, names] of roots) {
@@ -460,6 +461,7 @@ async function createDevServer(
   state: ReturnType<typeof rendererState>,
   roots: Roots,
   large: Set<string>,
+  exports: RuntimeExports,
   current: () => Promise<void>,
 ) {
   const entriesByFile = new Map<string, string>();
@@ -476,7 +478,7 @@ async function createDevServer(
     cacheDir,
     // Vite's info channel writes to stdout, which the owner CLI reserves for responses.
     logLevel: 'warn',
-    plugins: [constructPlugin(options, state, roots, large, entriesByFile, current), react()],
+    plugins: [constructPlugin(options, state, roots, large, exports, entriesByFile, current), react()],
     server: {
       middlewareMode: true,
       host: '127.0.0.1',
@@ -536,6 +538,16 @@ async function createDevServer(
             // A second entry can move the root into a shared chunk. Measure
             // its actual output there, even if the entry facade is tiny.
             generateBundle(_, bundle) {
+              for (const [file, names] of roots) {
+                if (names === 'full' || exports.has(file)) continue;
+                const info = this.getModuleInfo(file);
+                const runtime =
+                  info?.inputFormat === 'es' && info.exports.length && !info.exports.includes('*')
+                    ? new Set(info.exports)
+                    : 'full';
+                exports.set(file, runtime);
+                roots.set(file, runtimeNames(names, runtime));
+              }
               for (const chunk of Object.values(bundle)) {
                 if (chunk.type !== 'chunk' || Buffer.byteLength(chunk.code) <= 1024 * 1024) continue;
                 for (const file of chunk.moduleIds) {
@@ -613,6 +625,7 @@ export async function startDevVite(options: DevViteOptions) {
     const state = rendererState();
     let bundled: Roots = new Map();
     const large = new Set<string>();
+    const exports: RuntimeExports = new Map();
     const retired: Promise<void>[] = [];
     let generation = 0;
     let replacing: Promise<void> = Promise.resolve();
@@ -622,7 +635,7 @@ export async function startDevVite(options: DevViteOptions) {
     const current = () => {
       const next = replacing.then(async () => {
         const roots = new Map(bundled);
-        if (closing || (server && !(await extendRoots(server, options, roots)))) return;
+        if (closing || (server && !(await extendRoots(server, options, roots, exports)))) return;
         const create = () =>
           createDevServer(
             options,
@@ -631,6 +644,7 @@ export async function startDevVite(options: DevViteOptions) {
             state,
             roots,
             large,
+            exports,
             current,
           );
         let started = await create();

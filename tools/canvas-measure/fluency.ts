@@ -100,6 +100,19 @@ async function run(n: number) {
     viewport: [1920, 1080],
     dpr: 1,
   };
+  const fillChecks: { member: number; runtime: string; duration: number }[] = [];
+  raw.fillChecks = fillChecks;
+  const execute = f.verifier.execute.bind(f.verifier);
+  f.verifier.execute = async (...args) => {
+    const start = performance.now();
+    const result = await execute(...args);
+    fillChecks.push({
+      member: captures.indexOf(args[2]),
+      runtime: result.check.runtime,
+      duration: performance.now() - start,
+    });
+    return result;
+  };
   const sample = () => save(`run-${n}`, raw);
   try {
     const tree = f.tree();
@@ -118,6 +131,7 @@ async function run(n: number) {
     console.log(n, 'filled', captures.length);
     assert.equal(captures.length, count);
     await fill.close();
+    f.verifier.execute = execute;
     await worker.stop();
     captures.length = 0;
     await f.dev(tree, 'restart').ready();

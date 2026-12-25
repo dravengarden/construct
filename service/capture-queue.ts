@@ -4,14 +4,41 @@ type Task = {
   priority: number;
   run: (slot: number) => Promise<void>;
   cancel: () => void;
+  defer?: () => void;
 };
 
 export class CaptureQueue {
   private pending: Task[] = [];
   private active = new Map<number, Task>();
+  private retries = new Map<Task, ReturnType<typeof setTimeout>>();
   private closed = false;
+  private retry(task: Task) {
+    // Checks have a waiting caller and cannot be rebuilt from the render store.
+    const timer = setTimeout(() => {
+      this.retries.delete(task);
+      if (!this.enqueue(task)) this.retry(task);
+    }, 100);
+    this.retries.set(task, timer);
+  }
   enqueue(task: Task) {
-    if (this.closed || this.pending.length >= 2048) return false;
+    if (this.closed) return false;
+    if (this.pending.length >= 2048) {
+      // Scan backwards to preserve FIFO within the lowest priority.
+      let victim = -1,
+        lowest = task.priority;
+      for (let i = this.pending.length - 1; i >= 0; i--) {
+        const candidate = this.pending[i]!;
+        if (candidate.priority > lowest) {
+          lowest = candidate.priority;
+          victim = i;
+          if (lowest === 2) break;
+        }
+      }
+      if (victim < 0) return false;
+      const [removed] = this.pending.splice(victim, 1);
+      if (removed!.defer) removed!.defer();
+      else this.retry(removed!);
+    }
     this.pending.push(task);
     this.drain();
     return true;
@@ -21,9 +48,16 @@ export class CaptureQueue {
     if (job) job.priority = Math.min(job.priority, priority);
     this.drain();
   }
-  cancel(id?: string) {
-    const removed = this.pending.filter((t) => !id || t.id === id);
-    this.pending = this.pending.filter((t) => id && t.id !== id);
+  cancel(id?: string, keys?: ReadonlySet<string>) {
+    const matches = (t: Task) => (!id || t.id === id) && (!keys || keys.has(t.key));
+    const removed = this.pending.filter(matches);
+    this.pending = this.pending.filter((t) => !matches(t));
+    for (const [task, timer] of this.retries) {
+      if (!matches(task)) continue;
+      clearTimeout(timer);
+      this.retries.delete(task);
+      removed.push(task);
+    }
     for (const t of removed) t.cancel();
   }
   close() {

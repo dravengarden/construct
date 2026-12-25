@@ -564,7 +564,7 @@ export async function startOwnerDev(cwd: string, adapters: OwnerDevAdapters): Pr
     const webPaths = discovered.filter(isWebCanvasPath);
     const projects = [...new Set(webPaths.map((p) => projectRoot(tree, p)))].sort();
     const digests = (projects.length ? projects : ['']).map((p) =>
-      rendererDigest(formatDirectory(adapters.formatRoot), path.join(tree.root, p)),
+      rendererDigest(formatDirectory(adapters.formatRoot), path.join(tree.root, p), tree.root),
     );
     const digest = digests.length === 1 ? digests[0] : hashData(digests);
     const avaloniaPaths = discovered.filter(isAvaloniaCanvasPath);

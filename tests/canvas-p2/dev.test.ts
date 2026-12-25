@@ -464,6 +464,16 @@ test('renderer digest covers renderer and server bytes and both lockfiles', () =
       fs.mkdirSync(path.dirname(path.join(root, file)), { recursive: true });
       fs.writeFileSync(path.join(root, file), 'a');
     }
+    const nested = path.join(project, 'web');
+    fs.mkdirSync(nested);
+    const workspace = () => rendererDigest(root, nested, project);
+    const before = workspace();
+    fs.writeFileSync(path.join(project, 'pnpm-lock.yaml'), 'b');
+    expect(workspace()).not.toBe(before);
+    fs.writeFileSync(path.join(project, 'pnpm-lock.yaml'), 'a');
+    fs.renameSync(path.join(project, 'pnpm-lock.yaml'), path.join(nested, 'pnpm-lock.yaml'));
+    expect(workspace()).not.toBe(before);
+    fs.renameSync(path.join(nested, 'pnpm-lock.yaml'), path.join(project, 'pnpm-lock.yaml'));
     const digest = () => rendererDigest(root, project);
     const first = digest();
     expect(first).toMatch(/^sha256:[a-f0-9]{64}$/);

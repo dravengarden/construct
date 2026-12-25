@@ -47,8 +47,11 @@ export class CanvasRenders {
     this.store = new RenderStore(file, registry);
     verifier.environment = (digest) => {
       if (this.closed || digest === this.store.environment) return;
+      const live = registry.list().filter((c) => c.status === 'live');
+      for (const { id } of live) for (const { key } of this.store.requestedKeys(id)) this.notify(id, key);
+      for (const task of this.work.values()) this.notify(task.id, task.key);
       this.store.setEnvironment(digest);
-      for (const c of registry.list()) if (c.status === 'live') this.changed(c.id);
+      for (const c of live) this.changed(c.id);
     };
     verifier.probeEnvironment();
   }
@@ -86,6 +89,16 @@ export class CanvasRenders {
       if (!canvas) this.purge(id);
       return;
     }
+    const obsolete = new Set<string>();
+    const members = new Map(canvas.members.map((m) => [m.id, m]));
+    for (const task of this.work.values()) {
+      if (task.id !== id) continue;
+      if (!this.valid(task, canvas, members.get(task.request.memberId))) {
+        obsolete.add(task.key);
+        this.drop(task);
+      }
+    }
+    if (obsolete.size) this.verifier.queue.cancel(id, obsolete);
     this.defer(id);
   }
   private defer(id: string) {
@@ -166,11 +179,11 @@ export class CanvasRenders {
         if (pending) {
           pending.priority = Math.min(pending.priority, priority);
           this.verifier.queue.promote(key, priority);
-        } else if (this.work.size < 2048) {
+        } else {
           const task = { id, key, request: r, fence, attempt: 0, priority };
           this.work.set(key, task);
           this.enqueue(task);
-        } else this.defer(id);
+        }
         return { ...result, status: 'pending' };
       }),
     );
@@ -184,26 +197,35 @@ export class CanvasRenders {
     const canvas = this.registry.detail(task.id);
     const r = task.request,
       m = canvas?.members.find((m) => m.id === r.memberId);
-    if (
-      canvas?.status !== 'live' ||
-      m?.status !== 'static-only' ||
-      m.sourceRevision !== r.sourceRevision ||
-      m.graphDigest !== r.graphDigest ||
-      this.store.last(task.id, r.memberId)?.requested_key !== task.key ||
-      renderKey(canvas, r, this.store.environment) !== task.key
-    )
-      return;
-    return { canvas, m };
+    if (canvas?.status === 'live' && m && this.valid(task, canvas, m)) return { canvas, m };
+  }
+  private valid(task: Work, canvas: PublicCanvas, m: PublicCanvas['members'][number] | undefined) {
+    const r = task.request;
+    return (
+      m?.status === 'static-only' &&
+      m.sourceRevision === r.sourceRevision &&
+      m.graphDigest === r.graphDigest &&
+      (task.priority !== 2 || this.store.last(task.id, r.memberId)?.requested_key === task.key) &&
+      renderKey(canvas, r, this.store.environment) === task.key
+    );
   }
   private enqueue(task: Work) {
     const { id, key, request: r } = task;
     const cancel = () => this.drop(task);
+    const defer = () => {
+      cancel();
+      // A foreground Host can have a different assignment from the saved
+      // prerender request. Ask it to resubmit its own key on pressure.
+      if (task.priority !== 2) this.notify(id, key);
+      this.defer(id);
+    };
     if (
       !this.verifier.queue.enqueue({
         id,
         key,
         priority: task.priority,
         cancel,
+        defer,
         run: async (slot) => {
           const source = this.current(task);
           if (!source) {
@@ -234,10 +256,8 @@ export class CanvasRenders {
           this.notify(id, key);
         },
       })
-    ) {
-      cancel();
-      this.defer(id);
-    }
+    )
+      defer();
   }
   purge(id: string) {
     this.verifier.queue.cancel(id);

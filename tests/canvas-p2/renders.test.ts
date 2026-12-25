@@ -109,3 +109,29 @@ test('capture enforces signatures, dimensions, pixel and byte limits and preserv
   expect(result.images.map((i) => i.info.tier)).toEqual(['m']);
   expect(result.message).toContain('byte bound');
 });
+
+test('3. a full queue displaces the newest prerenders for a check and a visible render', async () => {
+  const q = new CaptureQueue();
+  const gate = Promise.withResolvers<void>();
+  const deferred: string[] = [];
+  const add = (key: string, priority: number) =>
+    q.enqueue({
+      id: 'canvas',
+      key,
+      priority,
+      cancel: () => {},
+      defer: () => deferred.push(key),
+      run: () => gate.promise,
+    });
+  try {
+    for (let i = 0; i < 3; i++) add(`busy${i}`, 0);
+    for (let i = 0; i < 2048; i++) add(String(i), 2);
+    expect(add('check', 1)).toBe(true);
+    expect(add('visible', 0)).toBe(true);
+    expect(deferred).toEqual(['2047', '2046']);
+    expect(add('more', 2)).toBe(false);
+  } finally {
+    q.close();
+    gate.resolve();
+  }
+});

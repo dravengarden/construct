@@ -23,6 +23,7 @@ try {
   for (const file of ['package.json', 'esm/index.d.ts'])
     put(path.join(icons, file), fs.readFileSync(path.join(source, file), 'utf8'));
   fs.symlinkSync(path.join(source, 'esm/index.js'), path.join(tree.root, icons, 'esm/index.js'));
+  fs.appendFileSync(path.join(tree.root, icons, 'esm/index.d.ts'), '\nexport type IconPropsOnly = {size:number};\n');
   const parts = Array.from({ length: 40 }, (_, i) => i);
   put('node_modules/kit/package.json', JSON.stringify({ name: 'kit', version: '1.0.0', type: 'module' }));
   put('node_modules/kit/theme.js', "import {createContext} from 'react';export const Theme=createContext('unset');");
@@ -50,6 +51,7 @@ export function Themed(){const theme=useContext(Theme);if(theme!=='set')throw ne
 
   const imports = {
     pair: "import {Home,Add} from '@mui/icons-material';",
+    typed: "import {Home,Add,IconPropsOnly} from '@mui/icons-material';export type Props=IconPropsOnly;",
     more: "import {Home,Add,Delete} from '@mui/icons-material';if(!Delete)throw new Error('missing icon');",
     all: "import * as Icons from '@mui/icons-material';const {Home,Add}=Icons;if(Object.keys(Icons).length<1000)throw new Error('partial namespace');",
   };
@@ -145,6 +147,7 @@ export const Open=meta.story({...fixtureAnnotation({fixtureName:'none',fixtures:
     }
     return barrel(await show(names));
   };
+  assert.equal(await edit('typed'), first, 'A type-only name must not replace the bundle');
   const more = await edit('more');
   assert(more && more !== first);
   assert.equal(await edit('pair'), more);

@@ -14,6 +14,7 @@ export type PreviewEntry = {
   image?: HTMLImageElement;
   imageKey?: string;
   failed?: boolean;
+  deferred?: boolean;
 };
 function identity({ request: { priority: _, ...request }, ...rest }: PreviewInput) {
   return canonicalJson({ ...rest, request });
@@ -23,7 +24,7 @@ export function previewState(entry: PreviewEntry | undefined, input: PreviewInpu
   if (entry?.image)
     return matches && entry.result?.status === 'current' && entry.imageKey === entry.result.key ? 'current' : 'stale';
   if (!input.eligible || offline || entry?.failed || entry?.result?.status === 'unavailable') return 'unavailable';
-  return entry ? 'loading' : 'unscheduled';
+  return entry && !entry.deferred ? 'loading' : 'unscheduled';
 }
 export function hasImage(entry?: PreviewEntry) {
   return !!entry?.image;
@@ -32,8 +33,9 @@ export function chooseTier(tiers: RenderTier[], width: number, height: number) {
   const sizes = [...tiers].sort((a, b) => a.width - b.width);
   return sizes.find((t) => t.width >= width && t.height >= height) ?? sizes.at(-1);
 }
+const isSmall = (tier: RenderTier) => Math.max(tier.width, tier.height) <= 512;
 type Item = { input: PreviewInput; entry: PreviewEntry; small?: HTMLImageElement; target?: string; version: number };
-function client(
+export function client(
   id: string,
   gesture: RefObject<boolean>,
   publish: (entries: Record<string, PreviewEntry>) => void,
@@ -44,6 +46,7 @@ function client(
     abort = new AbortController();
   let frame = 0,
     busy = false,
+    resync = false,
     zoom = 1,
     order: Item[] = [];
   // A completion can overtake the state response carrying its key.
@@ -59,53 +62,83 @@ function client(
       publish(Object.fromEntries([...items].map(([member, item]) => [member, item.entry])));
     });
   };
-  function decode(item: Item, tier: RenderTier, small: boolean) {
+  function decode(item: Item, tier: RenderTier, small: boolean, compact = false) {
     const key = item.entry.result?.imageKey;
+    const target = compact ? `compact:${tier.sha256}` : tier.sha256;
     const image = (small && item.small) || new Image();
     if (!image.src) image.src = `/api/canvas-renders/${tier.sha256}`;
-    if (small) item.small = image;
-    void image.decode().then(
-      () => {
-        if (item.entry.result?.imageKey !== key || abort.signal.aborted) return;
-        if (item.target !== tier.sha256) return;
-        item.entry = { ...item.entry, image, imageKey: key, failed: false };
-        draw();
-      },
-      () => {
-        if (item.target === tier.sha256) {
-          if (!small && item.small && item.entry.result?.imageKey === key) {
-            const fallback = item.entry.result?.tiers.find((t) => t.tier === 's');
-            if (fallback) {
-              item.target = fallback.sha256;
-              decode(item, fallback, true);
-              return;
-            }
-          }
-          if (small) item.small = undefined;
-          item.target = undefined;
-          item.entry = { ...item.entry, failed: true };
-          draw();
+    if (small && !compact) item.small = image;
+    const current = () => !abort.signal.aborted && item.entry.result?.imageKey === key && item.target === target;
+    void image
+      .decode()
+      .then(async () => {
+        if (!current()) return;
+        let decoded = image;
+        if (compact && !item.small) {
+          // If every visible fallback exceeds 512 px, retain a reduced copy
+          // for overflow members instead of pinning unbounded native images.
+          const copy = document.createElement('canvas');
+          const factor = 512 / Math.max(tier.width, tier.height);
+          copy.width = Math.max(1, Math.round(tier.width * factor));
+          copy.height = Math.max(1, Math.round(tier.height * factor));
+          copy.getContext('2d')!.drawImage(image, 0, 0, copy.width, copy.height);
+          decoded = new Image();
+          decoded.src = copy.toDataURL('image/webp', 0.85);
+          await decoded.decode();
+          if (!current()) return;
+          item.small = decoded;
         }
-      },
-    );
+        item.entry = { ...item.entry, image: decoded, imageKey: key, failed: false, deferred: false };
+        draw();
+      })
+      .catch(() => {
+        if (!current()) return;
+        const fallback = item.entry.result?.tiers.find(isSmall);
+        if (!small && fallback) {
+          item.target = fallback.sha256;
+          decode(item, fallback, true);
+          return;
+        }
+        if (small) item.small = undefined;
+        item.target = undefined;
+        item.entry = { ...item.entry, failed: true };
+        draw();
+      });
   }
   function resize() {
     let large = 0;
-    for (const item of order) {
-      const { result } = item.entry;
-      if (!result?.tiers.length) continue;
-      const small = chooseTier(result.tiers, 0, 0)!;
-      const { width, height } = item.input.request.boot.viewport;
-      const scale = zoom * devicePixelRatio;
-      let tier = chooseTier(result.tiers, width * scale, height * scale)!;
-      if (tier.tier !== 's' && ++large > 24) {
-        if (small.tier !== 's') continue;
-        tier = small;
+    // Demote offscreen members before starting new large decodes.
+    const plan = new Map<Item, { tier: RenderTier; compact: boolean }>();
+    for (const priority of ['visible', 'other']) {
+      for (const item of order) {
+        const { result } = item.entry;
+        if (item.input.request.priority !== priority || !result?.tiers.length) continue;
+        const { width, height } = item.input.request.boot.viewport;
+        const scale = zoom * devicePixelRatio;
+        let tier = chooseTier(result.tiers, width * scale, height * scale)!;
+        let compact = false;
+        if (!isSmall(tier) && ++large > 24) {
+          tier = chooseTier(result.tiers, 0, 0)!;
+          compact = !isSmall(tier);
+          if (compact && priority === 'other' && !item.small) {
+            item.target = undefined;
+            if (!item.entry.deferred) {
+              item.entry = { ...item.entry, image: undefined, imageKey: undefined, deferred: true };
+              draw();
+            }
+            continue;
+          }
+        }
+        plan.set(item, { tier, compact });
       }
-      if (item.target === tier.sha256) continue;
-      item.target = tier.sha256;
-      if (small.tier === 's' && !item.small && tier !== small) decode(item, small, true);
-      decode(item, tier, tier.tier === 's');
+    }
+    for (const [item, { tier, compact }] of plan) {
+      const target = compact ? `compact:${tier.sha256}` : tier.sha256;
+      if (item.target === target) continue;
+      item.target = target;
+      const small = item.entry.result!.tiers.find(isSmall);
+      if (small && !item.small && tier !== small) decode(item, small, true);
+      decode(item, tier, isSmall(tier) || compact, compact);
     }
   }
   async function drain() {
@@ -119,13 +152,9 @@ function client(
         return i.version;
       });
       inFlightEvents.clear();
-      const results = await api
-        .renders(
-          id,
-          batch.map((i) => i.input.request),
-          abort.signal,
-        )
-        .catch(() => []);
+      resync = false;
+      const requests = batch.map((i) => i.input.request);
+      const results = await api.renders(id, requests, abort.signal).catch(() => []);
       if (abort.signal.aborted) return;
       let superseded = false;
       batch.forEach((item, index) => {
@@ -136,7 +165,13 @@ function client(
           return;
         }
         if (result.status === 'superseded') superseded = true;
-        if (result.status === 'pending' && inFlightEvents.has(result.key)) enqueue(item);
+        if (
+          result.status === 'pending' &&
+          (resync ||
+            inFlightEvents.has(result.key) ||
+            (requests[index]!.priority === 'other' && item.input.request.priority === 'visible'))
+        )
+          enqueue(item);
         if (item.entry.result?.imageKey !== result.imageKey) {
           item.small = undefined;
           item.target = undefined;
@@ -176,6 +211,12 @@ function client(
           };
           items.set(member, item);
           enqueue(item);
+        } else if (
+          item.entry.result?.status === 'pending' &&
+          item.input.request.priority === 'other' &&
+          input.request.priority === 'visible'
+        ) {
+          enqueue(item);
         }
         item.input = input;
         return item;
@@ -187,6 +228,7 @@ function client(
       }
     },
     complete(keys?: string[]) {
+      if (busy && !keys) resync = true;
       const completed = new Set(keys);
       if (busy) for (const key of completed) inFlightEvents.add(key);
       for (const item of items.values()) {
