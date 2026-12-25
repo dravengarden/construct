@@ -95,6 +95,7 @@ export type ServerEvent =
   | { type: 'navigate'; target: NavigateTarget; seq: number; at: number }
   | { type: 'canvas-navigate'; target: CanvasNavigateTarget; seq: number; at: number }
   | { type: 'canvas-removed'; id: string }
+  | { type: 'canvas-renders'; id: string; keys: string[] }
   | { type: 'canvas-changed'; ids: string[]; sessionId: string; incarnation: string; indexRevision: number }
   | {
       type: 'snapshot-ready';

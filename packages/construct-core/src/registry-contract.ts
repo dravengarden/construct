@@ -83,6 +83,7 @@ const worktree = z
   .refine((s) => s.startsWith('/') && !s.includes('\0'));
 const register = z.strictObject({
   op: z.literal('dev-register'),
+  rendererDigest: digestSchema.optional(),
   worktree,
   incarnation: wireKey,
   route: routeReceiptSchema,
@@ -358,6 +359,7 @@ export function decodeDevIndex(value: unknown): DevIndex | undefined {
 }
 
 const publicExtensions = {
+  rendererDigest: digestSchema.optional(),
   worktreeId: wireKey,
   sessionId: wireKey.nullable(),
   origin: z.union([httpsOriginSchema, localTestOriginSchema]).nullable(),

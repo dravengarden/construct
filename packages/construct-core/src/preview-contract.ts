@@ -49,3 +49,30 @@ export const previewResultSchema = z.union([
   z.strictObject({ status: z.literal('unavailable'), message: wireText }),
 ]);
 export type PreviewResult = z.infer<typeof previewResultSchema>;
+
+export const renderRequestSchema = previewRequestSchema
+  .pick({
+    memberId: true,
+    sourceRevision: true,
+    assignment: true,
+    boot: true,
+  })
+  .extend({ graphDigest: digestSchema, priority: z.enum(['visible', 'other']) });
+export const renderBatchSchema = z.array(renderRequestSchema).min(1).max(512);
+export type RenderRequest = z.infer<typeof renderRequestSchema>;
+export const renderTierSchema = z.strictObject({
+  tier: z.enum(['s', 'm', 'l']),
+  sha256: digestSchema,
+  width: z.number().int().positive().max(4096),
+  height: z.number().int().positive().max(4096),
+});
+export type RenderTier = z.infer<typeof renderTierSchema>;
+export const renderResultSchema = z.strictObject({
+  memberId: wireKey,
+  status: z.enum(['current', 'stale', 'pending', 'unavailable', 'superseded']),
+  key: digestSchema,
+  imageKey: digestSchema.optional(),
+  tiers: z.array(renderTierSchema).max(3),
+  message: wireText.optional(),
+});
+export type RenderResult = z.infer<typeof renderResultSchema>;

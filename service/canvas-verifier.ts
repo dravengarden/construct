@@ -22,11 +22,17 @@ import {
   verificationResultSchema,
 } from '../packages/construct-core/src/verification-job';
 import type { CanvasRegistry } from './canvas-registry';
-import { Cdp } from './snapshots';
+import { CaptureLane } from './capture-lane';
+import { CaptureQueue } from './capture-queue';
+import { captureImages } from './render-images';
+
+type Images = Awaited<ReturnType<typeof captureImages>>;
 
 export interface IssuedJob {
   url: string;
   config: VerificationJob;
+  render?: boolean;
+  output?: Images;
 }
 export type JobRunner = (job: IssuedJob) => Promise<unknown>;
 type StoredJob = { config: VerificationJob; expiresAt: number; consumed: boolean };
@@ -98,21 +104,15 @@ export class InternalCanvasJobs {
   }
 }
 export async function runCdpVerification(cdpUrl: string, job: IssuedJob) {
-  const signal = AbortSignal.timeout(job.config.deadlineMs * (job.config.mode === 'preview' ? 3 : 2) + 5000);
-  const cdp = await Cdp.connect(cdpUrl, signal);
-  let context: string | undefined;
+  const lane = new CaptureLane(cdpUrl, () => {});
   try {
-    const created = (await cdp.send('Target.createBrowserContext', { disposeOnDetach: true })) as {
-      browserContextId: string;
-    };
-    context = created.browserContextId;
-    const target = (await cdp.send('Target.createTarget', { url: 'about:blank', browserContextId: context })) as {
-      targetId: string;
-    };
-    const attached = (await cdp.send('Target.attachToTarget', { targetId: target.targetId, flatten: true })) as {
-      sessionId: string;
-    };
-    const session = attached.sessionId;
+    return await runLane(lane, job);
+  } finally {
+    await lane.close();
+  }
+}
+function runLane(lane: CaptureLane, job: IssuedJob) {
+  return lane.run(job, async (cdp, session, signal) => {
     const { boot } = job.config;
     await cdp.send(
       'Emulation.setDeviceMetricsOverride',
@@ -126,7 +126,7 @@ export async function runCdpVerification(cdpUrl: string, job: IssuedJob) {
     let image: PreviewImage | undefined;
     for (;;) {
       signal.throwIfAborted();
-      if (job.config.mode === 'preview' && !image) {
+      if (job.config.mode === 'preview' && !image && !job.output) {
         const frozen = (await cdp.send(
           'Runtime.evaluate',
           { expression: 'window.__constructJobFrozen ?? null', returnByValue: true },
@@ -137,26 +137,29 @@ export async function runCdpVerification(cdpUrl: string, job: IssuedJob) {
           frozen.result.value.documentId === job.config.documentId
         ) {
           try {
-            const maxEdge = job.config.overviewMode === 'thumbnail' ? AVALONIA_PREVIEW_MAX_EDGE : 512;
-            const shot = (await cdp.send(
-              'Page.captureScreenshot',
-              {
-                format: 'png',
-                captureBeyondViewport: false,
-                clip: {
-                  x: 0,
-                  y: 0,
-                  width: boot.viewport.width,
-                  height: boot.viewport.height,
-                  scale: Math.min(
-                    1,
-                    maxEdge / (Math.max(boot.viewport.width, boot.viewport.height) * boot.viewport.dpr),
-                  ),
+            if (job.render) job.output = await captureImages(cdp, session, boot.viewport);
+            else {
+              const maxEdge = job.config.overviewMode === 'thumbnail' ? AVALONIA_PREVIEW_MAX_EDGE : 512;
+              const shot = (await cdp.send(
+                'Page.captureScreenshot',
+                {
+                  format: 'png',
+                  captureBeyondViewport: false,
+                  clip: {
+                    x: 0,
+                    y: 0,
+                    width: boot.viewport.width,
+                    height: boot.viewport.height,
+                    scale: Math.min(
+                      1,
+                      maxEdge / (Math.max(boot.viewport.width, boot.viewport.height) * boot.viewport.dpr),
+                    ),
+                  },
                 },
-              },
-              session,
-            )) as { data: string };
-            image = { mime: 'image/png', base64: shot.data };
+                session,
+              )) as { data: string };
+              image = { mime: 'image/png', base64: shot.data };
+            }
           } finally {
             await cdp.send(
               'Runtime.evaluate',
@@ -182,14 +185,7 @@ export async function runCdpVerification(cdpUrl: string, job: IssuedJob) {
       }
       await Bun.sleep(50);
     }
-  } finally {
-    if (context)
-      await Promise.race([
-        cdp.send('Target.disposeBrowserContext', { browserContextId: context }).catch(() => undefined),
-        Bun.sleep(1000),
-      ]);
-    cdp.close();
-  }
+  });
 }
 function notPass(
   memberId: string,
@@ -201,35 +197,77 @@ function notPass(
 }
 export class CanvasVerifier {
   readonly jobs: InternalCanvasJobs;
-  private running = 0;
+  readonly queue = new CaptureQueue();
+  private lanes: CaptureLane[] = [];
+  environment: (digest: string) => void = () => {};
+  close() {
+    this.queue.close();
+    return Promise.all(this.lanes.map((l) => l.close()));
+  }
   constructor(
     readonly registry: CanvasRegistry,
     hostOrigin: string,
     hostDir: string | null,
     readonly runner: JobRunner | null,
+    cdpUrl?: string | null,
   ) {
+    if (!runner && cdpUrl)
+      this.lanes = Array.from({ length: 3 }, () => new CaptureLane(cdpUrl, (d) => this.environment(d)));
     this.jobs = new InternalCanvasJobs(hostOrigin, hostDir);
   }
+  probeEnvironment() {
+    if (!this.lanes.length) return;
+    this.queue.enqueue({
+      id: 'probe',
+      key: 'probe',
+      priority: 1,
+      cancel: () => {},
+      run: async (slot) => {
+        try {
+          await this.lanes[slot]!.probe(this.jobs.hostOrigin);
+        } catch {
+          // Use the last persisted digest until a capture reconnects.
+        }
+      },
+    });
+  }
   async verify(id: string, memberId: string, boot?: BootEnvironment): Promise<MemberCheck> {
-    return (await this.execute(id, memberId, boot)).check;
+    return (await this.schedule(id, memberId, boot)).check;
   }
   capture(id: string, request: PreviewRequest) {
-    return this.execute(id, request.memberId, request.boot, request);
+    return this.schedule(id, request.memberId, request.boot, request);
   }
-  private async execute(
+  private schedule(id: string, memberId: string, boot?: BootEnvironment, preview?: PreviewRequest) {
+    return new Promise<{ check: MemberCheck; image?: PreviewImage }>((resolve) => {
+      const cancel = () => resolve({ check: notPass(memberId, 'not_run', 'Capture cancelled') });
+      if (
+        !this.queue.enqueue({
+          id,
+          key: crypto.randomUUID(),
+          priority: 1,
+          cancel,
+          run: async (slot) => resolve(await this.execute(slot, id, memberId, boot, preview)),
+        })
+      )
+        cancel();
+    });
+  }
+  async execute(
+    slot: number,
     id: string,
     memberId: string,
     boot?: BootEnvironment,
     preview?: PreviewRequest,
-  ): Promise<{ check: MemberCheck; image?: PreviewImage }> {
+    render = false,
+  ): Promise<{ check: MemberCheck; image?: PreviewImage; output?: Images }> {
     const failure = (
       runtime: 'not_run' | 'unavailable' | 'fail',
       message: string,
       staticState: 'pass' | 'fail' = 'pass',
     ) => ({ check: notPass(memberId, runtime, message, staticState) });
-    if (!this.runner) return failure('unavailable', 'Headless renderer verifier unavailable');
-    if (this.running >= 3) return failure('unavailable', 'Verifier capacity busy');
-    this.running++;
+    const lane = this.lanes[slot];
+    if (!this.runner && !lane) return failure('unavailable', 'Headless renderer verifier unavailable');
+    let passed = false;
     let job: IssuedJob | undefined;
     try {
       await this.registry.poll();
@@ -261,8 +299,10 @@ export class CanvasVerifier {
       const admission = await admissionFor(canvas, member, effectiveBoot, effectiveAssignment);
       const deadlineMs = isAvaloniaMember(member) ? AVALONIA_VERIFIER_DEADLINE_MS : 15000;
       job = this.jobs.issue(admission, deadlineMs, preview ? 'preview' : 'check');
-      const raw = await this.runner(job);
-      const result = preview ? previewVerificationResultSchema.safeParse(raw) : verificationResultSchema.safeParse(raw);
+      job.render = render;
+      const raw = lane ? await runLane(lane, job) : await this.runner!(job);
+      const result =
+        preview && !render ? previewVerificationResultSchema.safeParse(raw) : verificationResultSchema.safeParse(raw);
       if (!result.success || result.data.jobId !== job.config.jobId || !this.jobs.consumed(job.config.jobId))
         return failure('unavailable', 'Missing or unrelated job result');
       if (result.data.status !== 'pass')
@@ -293,13 +333,18 @@ export class CanvasVerifier {
       )
         return failure('unavailable', 'Source retired before verification result');
       const image = 'image' in result.data ? (result.data.image as PreviewImage) : undefined;
-      if (preview && !image) return failure('unavailable', 'Frozen thumbnail missing');
-      return { check: { memberId, static: 'pass', runtime: 'pass', receipt }, ...(image ? { image } : {}) };
+      if (preview && !image && !job.output) return failure('unavailable', 'Frozen thumbnail missing');
+      passed = true;
+      return {
+        output: job.output,
+        check: { memberId, static: 'pass', runtime: 'pass', receipt },
+        ...(image ? { image } : {}),
+      };
     } catch (error) {
       return failure('unavailable', error instanceof Error ? error.message : String(error));
     } finally {
       if (job) this.jobs.release(job.config.jobId);
-      this.running--;
+      if (!passed) await lane?.reset();
     }
   }
 }

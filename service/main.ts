@@ -7,9 +7,10 @@ import { BarJobs } from './bars';
 import type { DevFetcher } from './canvas-index';
 import { CanvasPreviewCache } from './canvas-previews';
 import { CanvasRegistry } from './canvas-registry';
+import { CanvasRenders } from './canvas-renders';
 import type { RouteReader } from './canvas-routes';
-import { CanvasVerifier, type JobRunner, runCdpVerification } from './canvas-verifier';
-import { createFetchHandler, EventHub } from './http';
+import { CanvasVerifier, type JobRunner } from './canvas-verifier';
+import { createFetchHandler, EventHub, RENDER_BODY_BYTES } from './http';
 import { ReviewRegistry } from './reviews';
 import { SnapshotService } from './snapshots';
 import { startAgentSocket } from './socket';
@@ -69,22 +70,30 @@ export function serve(opts: ServeOptions): { stop(): void } {
   migrateLegacyDb(opts.stateDir, dbFile);
   const store = new ReviewStore(dbFile);
   const events = new EventHub();
+  let renders: CanvasRenders;
   const canvases = new CanvasRegistry(path.join(opts.stateDir, 'canvases.sqlite'), {
     routes: opts.canvasRoutes,
     fetcher: opts.canvasFetcher,
     localTest: opts.canvasLocalTest,
-    emit: (e) => events.emit(e),
+    emit: (e) => {
+      events.emit(e);
+      if (e.type === 'canvas-changed') for (const id of e.ids) renders.changed(id);
+    },
   });
   const canvasVerifier = new CanvasVerifier(
     canvases,
     opts.hostOrigin,
     opts.hostDir,
-    opts.canvasRunner ?? (opts.cdpUrl ? (job) => runCdpVerification(opts.cdpUrl!, job) : null),
+    opts.canvasRunner ?? null,
+    opts.cdpUrl,
   );
   const canvasPreviews = new CanvasPreviewCache(
     path.join(opts.stateDir, 'canvas-previews.sqlite'),
     canvases,
     canvasVerifier,
+  );
+  renders = new CanvasRenders(path.join(opts.stateDir, 'canvas-previews.sqlite'), canvases, canvasVerifier, (e) =>
+    events.emit(e),
   );
   let canvasBusy = false;
   const canvasPoll = setInterval(async () => {
@@ -261,13 +270,14 @@ export function serve(opts: ServeOptions): { stop(): void } {
   const server = Bun.serve({
     hostname: opts.listen,
     port: opts.port,
-    maxRequestBodySize: LIMITS.requestBodyBytes,
+    maxRequestBodySize: RENDER_BODY_BYTES,
     idleTimeout: 0,
     fetch: createFetchHandler({
       registry,
       canvases,
       canvasJobs: canvasVerifier.jobs,
       canvasPreviews,
+      canvasRenders: renders,
       snapshots,
       hostDir: opts.hostDir,
       hostOrigin: opts.hostOrigin,
@@ -281,7 +291,12 @@ export function serve(opts: ServeOptions): { stop(): void } {
   const sock = startAgentSocket(sockPath, {
     registry,
     canvases,
-    canvasPreviews,
+    canvasPreviews: {
+      purge(id) {
+        renders.purge(id);
+        canvasPreviews.purge(id);
+      },
+    },
     canvasVerifier,
     navigateCanvas: (target) => events.navigateCanvas(target),
     hostOrigin: opts.hostOrigin,
@@ -300,7 +315,7 @@ export function serve(opts: ServeOptions): { stop(): void } {
       clearInterval(poll);
       clearInterval(sbPoll);
       clearInterval(canvasPoll);
-      void canvasPreviews.close().finally(() => canvases.close());
+      void Promise.all([renders.close(), canvasPreviews.close()]).finally(() => canvases.close());
       server.stop(true);
       sock.close();
       store.close();

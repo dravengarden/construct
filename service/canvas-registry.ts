@@ -38,6 +38,7 @@ type Session = {
   tree: WorktreeIdentity;
   treeId: string;
   route: RouteReceipt;
+  rendererDigest?: string;
   sessionId: string;
   lease: string;
   writeFence: number;
@@ -389,7 +390,11 @@ export class CanvasRegistry {
     this.expire();
     const active = [...this.sessions.values()].find((s) => s.treeId === treeId || s.route.origin === req.route.origin);
     if (active) {
-      if (active.treeId !== treeId || !sameRoute(active.route, req.route))
+      if (
+        active.treeId !== treeId ||
+        !sameRoute(active.route, req.route) ||
+        active.rendererDigest !== req.rendererDigest
+      )
         return refusal('conflict', 'Worktree or route already has an active incarnation');
       await this.refresh(active);
       return this.leaseResult(active);
@@ -421,6 +426,7 @@ export class CanvasRegistry {
       tree,
       treeId,
       route: req.route,
+      rendererDigest: req.rendererDigest,
       sessionId: crypto.randomUUID(),
       lease: crypto.randomUUID(),
       writeFence: fence,
@@ -617,7 +623,10 @@ export class CanvasRegistry {
   }
   detail(id: string) {
     this.expire();
-    return this.parse(this.db.query<SavedRow, [string]>('SELECT json FROM canvas_records WHERE id=?').get(id));
+    const canvas = this.parse(this.db.query<SavedRow, [string]>('SELECT json FROM canvas_records WHERE id=?').get(id));
+    const digest = canvas?.sessionId ? this.sessions.get(canvas.sessionId)?.rendererDigest : undefined;
+    if (canvas && digest) canvas.rendererDigest = digest;
+    return canvas;
   }
   poll() {
     return this.exclusive(async () => {

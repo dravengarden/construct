@@ -19,6 +19,7 @@ import {
 import { boundedDevFetch, type DevReadEndpoint } from '../../service/canvas-index';
 import { CanvasPreviewCache } from '../../service/canvas-previews';
 import { CanvasRegistry } from '../../service/canvas-registry';
+import { CanvasRenders, renderKey } from '../../service/canvas-renders';
 import {
   ConditionalRouteFake,
   newRouteIncarnation,
@@ -29,6 +30,7 @@ import {
 import { CanvasVerifier } from '../../service/canvas-verifier';
 import { HawkRouteError } from '../../service/hawk-routes';
 import { createFetchHandler, EventHub } from '../../service/http';
+import { formats, validateImage } from '../../service/render-images';
 import { ReviewRegistry } from '../../service/reviews';
 import { startAgentSocket } from '../../service/socket';
 import { ReviewStore } from '../../service/store';
@@ -937,4 +939,163 @@ describe('owner-confirmed Canvas removal', () => {
       await f.dispose();
     }
   });
+});
+
+test('render state survives content-equivalent sessions, fences changed content and purges immutable bytes', async () => {
+  const f = await registeredFixture();
+  const file = path.join(f.tree.scratch, 'renders.sqlite');
+  const legacy = new ReviewStore(':memory:');
+  const verifier = new CanvasVerifier(f.registry, host, null, null);
+  const renders = new CanvasRenders(file, f.registry, verifier, (e) => f.events.emit(e));
+  try {
+    const rendererDigest = hashBytes('renderer');
+    const start = async (dev: FakeDev) =>
+      leaseSchema.parse(await f.registry.request(uid, { ...f.register(dev), rendererDigest }));
+    const first = await start(f.dev);
+    const id = f.registry.list()[0]!.id;
+    const canvas = f.registry.detail(id)!;
+    expect(canvas.rendererDigest).toBe(rendererDigest);
+    const m = canvas.members[0]!;
+    const r = {
+      memberId: m.id,
+      sourceRevision: m.sourceRevision,
+      graphDigest: m.graphDigest,
+      assignment: m.assignment,
+      boot: bootFor(m),
+      priority: 'visible' as const,
+    };
+    const fallback = { ...canvas, rendererDigest: undefined };
+    expect(renderKey(fallback, r, 'env')).not.toBe(renderKey({ ...fallback, sessionId: 'another' }, r, 'env'));
+    const admission = await admissionFor(canvas, m);
+    const identity = await assignmentIdentity(
+      { story: m.story, variant: m.variant, args: {}, globals: {}, selection: [], playMode: 'auto' },
+      r.boot,
+    );
+    const png = Buffer.from('89504e470d0a1a0a0000000d494844520000000100000001', 'hex');
+    const pixel = validateImage(png, formats[0], 1, 1);
+    let captures = 0;
+    verifier.execute = async () => {
+      captures++;
+      return {
+        check: {
+          memberId: m.id,
+          static: 'pass',
+          runtime: 'pass',
+          receipt: {
+            ...identity,
+            identity: admission.identity,
+            documentId: 'doc',
+            generation: 1,
+            completed: 'document-disposed',
+          },
+        },
+        output: { images: [pixel], message: '' },
+      };
+    };
+    const handler = createFetchHandler({
+      hostOrigin: host,
+      hostDir: null,
+      csrfToken: 'secret',
+      registry: new ReviewRegistry(legacy, () => {}),
+      canvasRenders: renders,
+      events: f.events,
+    });
+    const headers = { 'sec-fetch-site': 'same-origin', origin: host, 'x-sbr-csrf': 'secret' };
+    const batch = (body: unknown) =>
+      handler(
+        new Request(`${host}/api/canvases/${id}/renders`, { method: 'POST', headers, body: JSON.stringify(body) }),
+      );
+    expect((await batch(['x'.repeat(5 * 1024 * 1024)])).status).toBe(413);
+    expect((await batch(Array(513).fill(r))).status).toBe(400);
+    expect((await batch([{ ...r, extra: true }])).status).toBe(400);
+    const states = (await (await batch(Array(512).fill(r))).json()) as { status: string; key: string }[];
+    expect(states).toHaveLength(512);
+    expect(states.every((s) => s.status === 'pending')).toBe(true);
+    const key = states[0]!.key;
+    await Bun.sleep(150);
+    expect(f.seen).toContainEqual({ type: 'canvas-renders', id, keys: [key] });
+    expect(captures).toBe(1);
+    const image = (dest = 'image') =>
+      handler(
+        new Request(`${host}/api/canvas-renders/${pixel.info.sha256}`, {
+          headers: { 'sec-fetch-site': 'same-origin', 'sec-fetch-dest': dest },
+        }),
+      );
+    expect((await image('script')).status).toBe(403);
+    const res = await image();
+    expect(res.headers.get('content-type')).toBe('image/png');
+    expect(res.headers.get('x-content-type-options')).toBe('nosniff');
+    expect(res.headers.get('cache-control')).toBe('private, max-age=31536000, immutable');
+    expect(Buffer.from(await res.arrayBuffer())).toEqual(png);
+    await f.registry.request(uid, { op: 'dev-unregister', ...leaseReq(first) });
+    expect(renders.batch(id, [r])![0]).toMatchObject({ status: 'stale', imageKey: key });
+    const next = await start(await f.add(claim('next', 'https://next.example.test', 41112)));
+    expect(next.sessionId).not.toBe(first.sessionId);
+    expect(renders.batch(id, [r])![0]).toMatchObject({ status: 'current', imageKey: key, key });
+    expect(renders.batch(id, [{ ...r, graphDigest: hashBytes('changed') }])![0]).toMatchObject({
+      status: 'superseded',
+      tiers: [],
+    });
+    expect(captures).toBe(1);
+    const pressure = renders.batch(
+      id,
+      Array.from({ length: 12 }, (_, i) => ({ ...r, assignment: { ...r.assignment, args: { i } } })),
+    )!;
+    expect(pressure.every((s) => s.status === 'pending' && s.imageKey === key && s.key !== key)).toBe(true);
+    await f.registry.request(uid, { op: 'dev-unregister', ...leaseReq(next) });
+    await f.registry.remove(
+      uid,
+      { op: 'canvas-remove', id, confirm: true, revision: hashData([f.registry.detail(id), next.writeFence]) },
+      renders,
+    );
+    expect((await image()).status).toBe(404);
+    const db = new Database(file);
+    try {
+      for (const table of ['renders', 'render_images', 'render_requests'])
+        expect(db.query(`SELECT * FROM ${table}`).all()).toHaveLength(0);
+    } finally {
+      db.close();
+    }
+  } finally {
+    await renders.close();
+    legacy.close();
+    await f.dispose();
+  }
+}, 15000);
+
+test('settled index prerenders once, remembers member errors, and allows explicit retry', async () => {
+  const f = await registeredFixture();
+  const verifier = new CanvasVerifier(f.registry, host, null, null);
+  const renders = new CanvasRenders(':memory:', f.registry, verifier, (e) => f.events.emit(e));
+  try {
+    await f.lease();
+    const id = f.registry.list()[0]!.id;
+    const m = f.registry.detail(id)!.members[0]!;
+    const r = {
+      memberId: m.id,
+      graphDigest: m.graphDigest,
+      sourceRevision: m.sourceRevision,
+      assignment: m.assignment,
+      boot: bootFor(m, { theme: 'light' }),
+      priority: 'visible' as const,
+    };
+    let calls = 0;
+    verifier.execute = async (_, __, memberId) => {
+      if (memberId === m.id) calls++;
+      return { check: { memberId, static: 'pass', runtime: 'fail', diagnostics: ['Render failed'] } };
+    };
+    renders.changed(id);
+    renders.changed(id);
+    expect(calls).toBe(0);
+    await Bun.sleep(1100);
+    expect(calls).toBe(1);
+    expect(renders.batch(id, [r])![0]?.status).toBe('unavailable');
+    expect(renders.batch(id, [r], true)![0]?.status).toBe('unavailable');
+    expect(renders.batch(id, [r], false, true)![0]?.status).toBe('pending');
+    await Bun.sleep(5);
+    expect(calls).toBe(2);
+  } finally {
+    await renders.close();
+    await f.dispose();
+  }
 });
