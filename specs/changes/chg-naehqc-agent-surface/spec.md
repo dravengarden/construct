@@ -49,7 +49,7 @@ baselines behave as before. Decision 7 of `chg-r4vyjb` is superseded by this cha
 
 | Task | Outcome | Owns | Depends on |
 | --- | --- | --- | --- |
-| B1 operations | req-ag0001 to req-ag0003 as CLI and socket operations | `service/**`, `cli/main.ts`, new `cli/agent/**`, new `packages/construct-core/src/agent-contract.ts`, `cli/canvas/{commands,promotion}.ts`, new `tests/agent/**` except `mcp.test.ts`, `package.json`, `bun.lock`, `nix/**`, `justfile` | `chg-zayqe4` closed |
+| B1 operations | req-ag0001 to req-ag0003 as CLI and socket operations | `service/**`, `cli/main.ts`, new `cli/agent/**`, new `packages/construct-core/src/agent-contract.ts`, `cli/canvas/{commands,promotion,candidate}.ts`, `host/src/canvas/job-entry.ts`, `packages/construct-core/src/{verification-job,canvas-client}.ts`, `tests/canvas-p2/{run-verifier,run-promotion}.ts`, new `tests/agent/**` except `mcp.test.ts`, `package.json`, `bun.lock`, `nix/**`, `justfile` | `chg-zayqe4` closed |
 | B2 MCP and skill | req-ag0004 | new `cli/mcp/**`, the `mcp` case in `cli/main.ts`, `skills/**`, `README.md`, `docs/**`, new `tests/agent/mcp.test.ts` | B1 |
 | B3 Matrix lazy topic | Matrix integration above, under a Matrix change | Matrix repository | B2 released |
 
@@ -57,7 +57,9 @@ baselines behave as before. Decision 7 of `chg-r4vyjb` is superseded by this cha
 
 ### ADDED req-ag0001: Agent read operations
 
-Operations use the agent socket with kernel peer uid. A caller reads only Canvases of worktrees it owns.
+Operations use the agent socket with kernel peer uid. Every operation of this document, read or write and including MCP `open`,
+first requires that uid to own the Canvas worktree and answers `not_found` otherwise. Existing CLI operations keep their admission.
+The client socket timeout is the operation's own deadline plus 15 s, and the service connection deadline covers it.
 
 | Operation | Input | Result |
 | --- | --- | --- |
@@ -76,9 +78,14 @@ Every result has `rev`; passing it back as `if_rev` returns `{ "unchanged": true
 
 ### ADDED req-ag0002: Interact and diff
 
-`interact` takes one frame and 1 to 16 typed steps: `setArgs`, `setFixture`, `setLatency`, `injectFailure`, `setSetting`,
-`invokeAction`, `runScript`, `stepScript`. It mounts a new capture document in a render lane, applies the steps through Bridge
-Protocol v2 with idle after each, optionally captures, and disposes. The result names the first failed step and its typed error. Its
+`interact` takes one frame, optional `inputs` and 0 to 16 ordered `steps`. `inputs` (args, Fixture, latency and failure selections)
+are merged into the assignment before the only mount, because changing them later remounts a capture document. `steps` are
+`setSetting`, `invokeAction`, `runScript` and `stepScript`; input changes are not steps. The mount is `controlled` when a Script step is
+present, else the declared play mode. A frame without a Script rejects Script steps before mounting. It mounts one new
+capture document in a render lane, sends the steps through Bridge Protocol v2 with idle after each, optionally captures, and
+disposes. A step answering `remount-required` or an error ends the call; nothing is replayed or retried. This is a new closed
+verification job mode `interact` whose job carries the steps and whose result carries one outcome per step; the internal
+Host parent executes it. `avalonia-wasm` frames accept neither inputs nor steps. The result names the first failed step and its typed error. Its
 image is returned, never stored as a render or baseline. It is bounded at 45 s and never touches a reviewer's Frame.
 
 `diff` compares two `l` tiers: a frame with its baseline, with another frame, or a Variant with its base. It returns `equal`,
@@ -91,17 +98,22 @@ before, after and difference, cropped to the changed region with 32 px margin, m
 ### ADDED req-ag0003: Visual baselines
 
 `construct baseline accept <canvas> <frame>... --expect <sha256>...` writes the current `l` PNG to
-`<name>.canvas.baseline/<frame-key-hash>.png` beside the Canvas and updates `index.json` there: version, and per Frame its key,
-image SHA-256, normalized assignment and boot, and environment digest (Chromium version, font set digest, architecture). `--expect` is the SHA-256 the
+`<name>.canvas.baseline/<hash>.png` beside the Canvas and updates `index.json` there: version, and per
+Frame its semantic `member.key`, image SHA-256, normalized assignment and boot, and the `environmentDigest` stored with that render
+(req-rs0001). `<hash>` is SHA-256 of canonical JSON of `member.key`. Never use registered Canvas or Frame ids, which contain the
+worktree path and uid. `--expect` is the SHA-256 the
 caller inspected; a different current image refuses. `construct baseline remove` deletes named entries. Writes use the worktree
 mutation lock, containment checks and atomic replacement of req-cp2003. Limits: 128 Frames per Canvas and 1 MiB per image. Frames without a
-baseline are reported as `missing`, not as failures.
+baseline are reported as `missing`, not as failures. An index entry without a matching Frame or image file is `orphaned` and exits 2.
 
 `construct check <canvas> --visual --json` renders and compares every Frame that has a baseline. `equal` passes; `changed` or `size`
 exits 2; `incomparable` (another environment digest) and unavailable rendering exit 1. It needs no registered dev session: without one
 it uses the existing owner-private local parent and renderer of promotion, so CI can run it with the packaged Chromium.
+For a `*.canvas.cs` Canvas this version requires a registered dev session and otherwise exits 1 with code `dev_required`.
 
-`construct promote --apply` compares the promoted base with the chosen Variant and reports the diff. When the base has a
+`construct promote --apply` obtains and holds the winner's `l` image for the reviewed plan's source and graph before the first
+write; if it cannot, it applies nothing. After commit it waits for the base render of the new source revision, compares and reports
+the diff. A failed or timed-out comparison is reported as `diff: "unavailable"` beside the completed promotion, never as a failed one. When the base has a
 baseline, promotion states that it is outdated and leaves acceptance to an explicit command.
 
 - Verified-by: `check:verify`

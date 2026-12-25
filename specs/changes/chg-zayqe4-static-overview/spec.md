@@ -32,8 +32,8 @@ Visible web Frames at least 240 px wide also mount live, up to six at once.
 | Which Frames are live | Only one the user opened, plus one warm selection | Cost no longer grows with the number of designs |
 | Where interaction happens | Existing focus/page stage | No second in-place interactive mode; pool, controls and Esc already work there |
 | Compare several live | Explicit "Compare live" on a Variant group | Keeps synchronized scroll and playback without making overview heavy |
-| Image key | Content (source, graph, renderer packages, assignment, boot) | Survives a dev restart; correct because capture mode is deterministic |
-| Image delivery | Batch state, then immutable image URLs | One request for state; browser caches and decodes images off the main thread |
+| Image key | Content (source, graph, renderer, capture environment, requested assignment, boot) | Survives a dev restart; correct because capture mode is deterministic |
+| Image delivery | Batch state, then immutable image URLs | Few requests for state; browser caches and decodes images off the main thread |
 | Resolutions | `s` 512, `m` 1280, `l` native, taken from one frozen document | Sharp at every zoom for one capture |
 | Camera | Imperative transform, React only on settle | Pan cost independent of Frame count |
 
@@ -50,12 +50,14 @@ Visible web Frames at least 240 px wide also mount live, up to six at once.
 
 ## Migration / Compatibility
 
-- `canvas-previews.sqlite` keeps its file name (req-cr0002). The service creates `renders`, `render_images` and
-  `render_requests` and drops the old `previews` and `requests` tables; an older service recreates its own empty tables.
-  The cache is disposable.
+- `canvas-previews.sqlite` keeps its file name (req-cr0002). A1 adds `renders`, `render_images` and `render_requests` beside the
+  old tables. A4 drops `previews` and `requests`; an older service recreates them empty. The cache is disposable.
+- Until A4 the old path stays unchanged and working: `CanvasPreviewCache`, `POST /api/canvases/:id/preview`, its PNG schema and
+  policy versions. A1 implements the new store in new files beside it, sharing the lanes. A4 deletes the old class, route, schemas,
+  policy versions and tests together with the old client.
 - `rendererDigest` is an optional field of `dev-register`, held with the session and never written to `canvases.sqlite`
-  records, so persisted rows stay byte-compatible. Without it the content key also includes the session id.
-- `POST /api/canvases/:id/preview` is removed together with its only client in the same change.
+  records, so persisted rows stay byte-compatible. Without it the key also includes the session id.
+
 - Host and service ship in one package. No external route, socket path or CLI output changes.
 
 ## Task breakdown
@@ -64,24 +66,30 @@ Owned paths are disjoint. `just verify` exit 0 is required per task. Executors d
 
 | Task | Outcome | Owns | Depends on |
 | --- | --- | --- | --- |
-| A1 render service | req-rs0001, req-rs0002 and the service side of req-rs0003 | `service/**`, `packages/construct-core/src/{preview-contract,registry-contract,verification-job,avalonia}.ts`, `tests/service.test.ts`, `tests/canvas-p2/{registry,contracts,avalonia}.test.ts`, `tests/canvas-p2/{run-verifier,run-avalonia}.ts`, new `tests/canvas-p2/renders.test.ts` | none |
-| A2 fluent surface | req-vw0001, req-vw0002, req-vw0003 | `host/src/canvas/**` except `previews.tsx`, `host/src/capability.ts`, `tests/host-logic.test.ts`, `tests/canvas-p2/{run-canvas,run-pool,run-comparison,run-controls,run-keyboard,run-flow}.ts`, `tests/canvas-p2/{comparison,controls,flow}.test.ts`, `tests/canvas-p2/pool-browser-entry.ts`, new `tests/canvas-p2/run-overview.ts` and its line in `packages/verify-canvas.sh` | none |
-| A3 light renderer | req-rs0004 and computing `rendererDigest` | `packages/scripts/dev-vite.ts`, `cli/canvas/{dev,dev-index,scoped-graph}.ts`, `packages/construct-core/src/scoped-graph-types.ts`, `tests/canvas-p2/{dev,scoped-graph}.test.ts`, `tests/canvas-p2/{dev-harness,dev-worker,run-packages,run-variants}.ts`, new `packages/scripts/barrel-entry.ts` | none |
-| A4 render client and acceptance | Host side of req-rs0003, req-vw0004 harness and receipt | `host/src/canvas/previews.tsx`, `host/src/api.ts`, the render inputs in `CanvasDocument.tsx`, `tools/canvas-measure/**`, `tests/canvas-p2/run-overview.ts`, `docs/**` | A1, A2, A3 |
+| A1 render service | req-rs0001, req-rs0002 and the service side of req-rs0003 | `service/**`, `shared/types.ts`, `host/src/canvas/job-entry.ts`, `packages/construct-core/src/{preview-contract,registry-contract,verification-job,avalonia}.ts`, `tests/service.test.ts`, `tests/canvas-p2/{registry,contracts,avalonia}.test.ts`, `tests/canvas-p2/{run-verifier,run-avalonia}.ts`, new `tests/canvas-p2/renders.test.ts` | none |
+| A2 fluent surface | req-vw0001, req-vw0002, req-vw0003 | `host/src/canvas/**` except `previews.tsx` and `job-entry.ts`, `host/src/capability.ts`, `tests/host-logic.test.ts`, `tests/canvas-p2/{run-canvas,run-pool,run-comparison,run-controls,run-keyboard,run-flow}.ts`, `tests/canvas-p2/{comparison,controls,flow}.test.ts`, `tests/canvas-p2/pool-browser-entry.ts`, new `tests/canvas-p2/run-overview.ts` and its line in `packages/verify-canvas.sh` | none |
+| A3 light renderer | req-rs0004 and a tested function that computes `rendererDigest`, not yet sent | `packages/scripts/dev-vite.ts`, `cli/canvas/{dev,dev-index,scoped-graph}.ts`, `packages/construct-core/src/scoped-graph-types.ts`, `tests/canvas-p2/{dev,scoped-graph}.test.ts`, `tests/canvas-p2/{dev-harness,dev-worker,run-packages,run-variants}.ts`, new `packages/scripts/barrel-entry.ts` | none |
+| A4 render client and acceptance | Host side of req-rs0003, req-vw0004 harness and receipt | `host/**`, `service/**`, `cli/canvas/dev.ts`, `packages/construct-core/src/**`, `shared/types.ts`, `tests/**`, `tools/canvas-measure/**`, `docs/**` | A1, A2, A3 integrated |
 
-To keep A1 independent, it leaves the old `/preview` endpoint as a thin adapter over the new store returning the `s` tier; A4
-removes it with the old client. A3 computes `rendererDigest` and passes it to registration through the optional field; the
-field in `registry-contract.ts` is defined by A1 as `rendererDigest: digestSchema.optional()` on the dev registration and
-`PublicCanvas`. A3 adds the sending side only after merging A1's commit; the planner supplies the SHA.
+A1 defines `rendererDigest: digestSchema.optional()` on the dev registration and on `PublicCanvas`. A4 sends A3's value. The new
+event is `{ type: 'canvas-renders', id: string, keys: string[] }` with at most 512 keys, in the `ServerEvent` union.
 
 ## Delta
 
 ### ADDED req-rs0001: Content-keyed render store
 
-A render is the frozen capture-mode image set of one member plus its runtime receipt. Its key is SHA-256 of canonical JSON of
-[policy version `3`, canvas id, member id, sourceRevision, graphDigest, rendererDigest, normalized assignment, normalized boot].
-`rendererDigest` covers what the scoped graph digest does not: the Construct package version, the format workspace lockfile and
-the lockfile bytes of the adopter project. The key contains no session, graph revision, route, port or time.
+A render is the frozen capture-mode image set of one member plus its runtime receipt. There is one key, computable before capture:
+SHA-256 of canonical JSON of [policy version `3`, canvas id, member id, sourceRevision, graphDigest, rendererDigest,
+environmentDigest, normalized requested assignment, normalized boot]. It contains no session, graph revision, route, port or time.
+Defaults resolved by the renderer are a deterministic function of these inputs, so no second effective key exists. Publish only when
+the receipt's applied story, Variant, play mode, boot and assignment match the request (`matchesAssignment`).
+
+- `rendererDigest` is computed by the owner's dev process over what the scoped graph digest omits: the bytes of the Construct renderer
+  sources and dev server module it serves (or the immutable Nix store path that contains them), the format workspace lockfile
+  and the adopter project's lockfile.
+- `environmentDigest` is computed by the service over the browser product version, architecture and the pixel hash of one internal
+  probe image drawing fixed Latin, CJK and emoji text in the generic font families. Compute it when a browser connection is
+  established and persist the last value for use while the browser is unavailable. Each render row stores it.
 
 Take three tiers from one frozen document, in device pixels and never upscaled:
 
@@ -91,8 +99,7 @@ Take three tiers from one frozen document, in device pixels and never upscaled:
 | `m` | 1280 | WebP quality 90 | 512 KiB |
 | `l` | native, capped at 4096 | PNG | 4 MiB |
 
-Reject a decoded size above 16 megapixels, a wrong signature or a wrong dimension. A tier equal in size to the next lower one is
-omitted. An `l` tier over its byte bound is omitted with a diagnostic; `s` is required. Store images by SHA-256 of their bytes so
+Reject a decoded size above 16 megapixels, a wrong signature or a wrong dimension. Omit `s` or `m` when it would have the size of `l`; `l` is always kept when within its bound. An `l` tier over its byte bound is omitted with a diagnostic, and then the largest lossy tier is kept; at least one tier is required. Store images by SHA-256 of their bytes so
 identical images share a row. Bound the store at 4096 renders and 512 MiB with least-recently-used eviction, never evicting the
 newest render of a member of a live Canvas before those of offline ones.
 
@@ -123,16 +130,19 @@ recorded for that key and not retried until the key changes or the user asks. Cl
 
 ### ADDED req-rs0003: Batched render state and immutable images
 
-`POST /api/canvases/:id/renders` takes up to 512 closed requests `{ memberId, assignment, boot, priority: "visible" | "other" }`
-and answers from the store without waiting for a capture. Each result is `{ memberId, status, key, tiers, message? }` with status
-`current`, `stale`, `pending` or `unavailable`, where `key` is the current key, and `tiers` is `[{ tier, sha256, width, height }]`
-of the shown image. `pending` may accompany a stale image. The call enqueues missing renders at the given priority. Completion emits
-one coalesced SSE event `canvas-renders { id, keys }` at most every 100 ms; the Host then requests only affected members.
+`POST /api/canvases/:id/renders` takes up to 512 closed requests `{ memberId, sourceRevision, graphDigest, assignment, boot, priority: "visible" | "other" }`
+and answers from the store without waiting for a capture. Larger Canvases use sequential batches, visible members first. Each result
+is `{ memberId, status, key, imageKey?, tiers, message? }` with status `current`, `stale`, `pending`, `unavailable` or `superseded`.
+`key` is the requested key. `imageKey` names the render that `tiers`, `[{ tier, sha256, width, height }]`, belongs to; only
+`imageKey === key` is current, any other image is shown as stale, also with `pending`. A request whose `sourceRevision` or
+`graphDigest` is not the registered one answers `superseded` without images, and the Host refreshes the Canvas. For an offline
+Canvas the newest stored render is `stale`. The call enqueues missing renders at the given priority. Completion emits
+one coalesced SSE event `canvas-renders { id, keys }` at most every 100 ms; the Host then requests only members
+  whose latest `key` is listed. The Host ignores a response older than its latest request for that member.
 
 `GET /api/canvas-renders/<sha256>` serves an image referenced by a registered Canvas with its exact MIME type,
 `cache-control: private, max-age=31536000, immutable` and `x-content-type-options: nosniff`, under the reviewer API's same-origin and
-fetch-metadata checks (destination `image` or `empty`). No CORS. Unknown or purged digests answer 404. The service validates each
-receipt against the key before storing; the Host compares returned member and key and never derives trust from an image URL.
+fetch-metadata checks (destination `image` or `empty`). No CORS. Unknown or purged digests answer 404. The service validates each receipt before storing (req-rs0001).
 
 The Host picks the smallest tier at least as large as the Frame's on-screen size in device pixels, decodes it before showing it,
 swaps only outside a gesture and keeps the previous image until then. It holds `s` for all members and at most 24 `m` or `l` images.
@@ -146,8 +156,11 @@ Prebundled dependencies are minified without source maps, and served with a cont
 
 For an included package root whose package declares `sideEffects: false`, whose prebundled module exceeds 1 MiB and whose every
 import from the admitted graphs is a static named import, prebundle a generated entry that re-exports exactly the union of those names.
-Any namespace, default, dynamic or side-effect import, or `export *`, of that root uses the full entry. A name first imported by a later edit replaces the bundle
-through the existing mechanism before the next document loads. One package keeps one module instance in a Frame. Adopter source
+Any namespace, default, dynamic or side-effect import, or `export *`, of that root uses the full entry. The scoped graph records the
+imported names or "full" on each package edge. The bundle identity is the set of package roots with their names or "full": a new
+name or a change to "full" replaces the bundle through the existing mechanism before the next document loads, in a new cache
+directory and with new versioned URLs. Removing a name does not. Resolve through an explicit map from the package root file, as
+Vite resolves it, to its optimized entry, not by comparing the generated entry path. One package keeps one module instance in a Frame. Adopter source
 and its type checks are unchanged.
 
 On the 78-Frame adopter workload one cold Frame decodes at most 12 MB and transfers at most 3 MB of script; a second Frame on the same
@@ -209,7 +222,7 @@ Record on Hawk Chromium desktop at 1920 × 1080 with a synthetic 80-Frame Canvas
 | Restart `construct dev` without edits: new captures | 0 |
 | Iframes in an overview without selection | 0 |
 
-The structural rows (last two, request count and React commits per gesture) are asserted in `just verify`. Timing rows are
+The structural rows (last two, one state request per 512 members, and React commits per gesture) are asserted in `just verify`. Timing rows are
 recorded with raw samples and commands; a miss is reported as a miss, and limits change only by an owner decision.
 
 - Verified-by: `check:verify`
@@ -223,7 +236,7 @@ reserved, mounting, ready, retiring and failed. No adopter code in Host, no shar
 reserved and retiring slots (no hidden overflow); prioritize focus/selected frames and visible candidates deterministically.
 No member is admitted to the live pool because it is visible. Overview shows renders (req-vw0001, req-rs0001); the pool holds
 only the slots of req-vw0002. For `avalonia-wasm` Frames leaving focus immediately retires and awaits document disposal for
-that slot (req-av0004). The Host obtains render states for all members in one bounded batch, not one request per member.
+that slot (req-av0004). The Host obtains render states for all members in bounded batches, not one request per member.
 Prewarm only bounded slots/assets; retain last-good thumbs/placeholders until matching ready. During active pan/pinch/scroll
 gesture coalesce desired changes and defer expensive mount/navigation/swap/HMR/layout work until settle; urgent revoked source
 teardown is not permission to admit another frame. Start with one expensive admission at a time, stagger and adapt only within
@@ -249,7 +262,8 @@ admission/idle/dispose receipt without image. Lanes and prerender scheduling fol
 up to 25 s for `avalonia-wasm` cold boot, capped at 30 s in `verificationJobSchema`. Failure/no ACK/late identity means no current result; close failed job.
 Bounded jobs/bytes/deadline, no arbitrary navigation, adopter execution in service or live relay. Key/match full normalized
 assignment+boot digest per req-5bc009, no transient state capture or one-shot replay. Prior image explicitly stale or
-placeholder. Internal service-owned job only, no public capture/control API, baseline update, Snapshot CLI/verdict/diff.
+placeholder. A verification job is internal to the service: its URL is not a public capture or control API, and it updates no
+baseline and gives no diff verdict.
 - Verified-by: `check:verify`
 
 ### MODIFIED req-cp2008 @ sha256:56a15c7a8fff: Target-device admission and operational acceptance (req-cx0008)
@@ -371,9 +385,7 @@ device/orientation/shell, actual viewport/DPR, locale, timezone, theme, mode, ep
 revision identifies nonserialized seeds/Layer code or compiled Avalonia WASM runtime-asset digests, not raw runtime objects.
 Pin or reject any environment/assignment field not supported by that schema; never silently omit variation.
 A render is keyed by content, not by dev session (req-rs0001). Runtime receipts use the same
-complete normalization for their actual mode. Match the actual reported effective inputs and boot digest on ready; where
-defaults can only resolve in the renderer, do not infer a valid effective key from static metadata or hit a different prior
-cache entry. Publish only under the verified effective identity and current revision. Never reuse an image or live assignment
+complete normalization for their actual mode. Match the actual reported effective inputs and boot digest on ready; where defaults resolve only in the renderer, take the applied values from the receipt, not from static metadata. Publish only a render whose verified receipt matches the request and current revision. Never reuse an image or live assignment
 as current for a different identity; a prior image may remain explicitly stale. Invalidate affected caches on source/draft/index
 change without losing navigation or unrelated last-good views. A render is evidence of appearance, not a verification verdict.
 
