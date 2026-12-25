@@ -41,49 +41,45 @@ Timing limits are manual acceptance criteria only.
 
 ## Hawk receipt for the static overview
 
-Chromium 158.0.8127.88 on Linux x86-64, three serial runs per workload.
-All durations below are in milliseconds. Each timing cell reports pooled p95,
-with p99 for work and the maximum for intervals in parentheses. The trace
-counts wall time inside renderer main-thread tasks, including preemption.
+Chromium 158.0.8127.88 on Linux x86-64. Commit `5f414ad` ran interleaved with
+its parent change `ee6e8c9` as a control: four runs per commit for the adopter
+and three for the generated Canvas. Each run started once the one-minute load
+was at most 24 on 24 cores. Durations are in milliseconds, pooled p95, with p99
+for work and the maximum for intervals in parentheses.
 
-| Metric | 80 Frames | Adopter Canvas | Limit |
-| --- | --- | --- | --- |
-| Stored open | 581.6 | 1209.7 miss | 1,000 |
-| Pan and zoom work | 5.034 miss (7.661) | 6.629 miss (7.965) | 4 (8.3 p99) |
-| Pan interval | 16.7 (66.6 miss) | 33.3 miss (50) | 17.5 (50 max) |
-| Warm open | 74.2 | 69.3 | 300 |
-| Story edit | 1604.602 | 3998.511 miss | 3,000 |
-| Restart captures | 0 | 0 | 0 |
-| Unselected overview iframes | 0 | 0 | 0 |
+| Metric | 80 Frames | Adopter Canvas | Adopter control | Limit |
+| --- | --- | --- | --- | --- |
+| Stored open | 376 | 578 | 490 | 1,000 |
+| Pan and zoom work | 3.00 (3.43) | 3.91 (5.03) | 4.10 (5.45) | 4 (8.3 p99) |
+| Pan interval | 16.7 (16.8) | 16.8 (33.4) | 16.8 (33.4) | 17.5 (50 max) |
+| Warm open | 42 | 68 | 44 | 300 |
+| Story edit | 1227 | 2220 | 2533 | 3,000 |
+| Restart captures | 0 | 0 | 0 | 0 |
+| Unselected overview iframes | 0 | 0 | 0 | 0 |
 
-One-minute load at navigation was 58.82, 59.59 and 56.06 for the generated
-Canvas and 14.02, 57.86 and 69.38 for the adopter on 24 cores. One earlier
-fill stopped before navigation when the capture count was 81 instead of
-78. Its partial record was retained. All six completed runs met the exact
-fill count. The harness records initial capture durations and outcomes by
-member ordinal for diagnosis.
+One-minute load at navigation was 16 to 21 for the generated Canvas, 16 to 30
+for the adopter and 9 to 23 for the control. Adopter work has little headroom:
+zoom alone pools to 4.11 ms, and two of the four adopter runs exceed 4 ms for
+zoom.
 
-The misses coincide with CPU contention. Estimating thread CPU by weighting
-each task overlap by its trace thread-time fraction gives work p95 of
-3.172, 2.334 and 2.152 ms for the generated Canvas and 3.074, 3.641 and
-2.859 ms for the adopter. These estimates leave the wall-time verdicts
-unchanged. Only 3.132 ms of main-thread work fell in the single generated
-pan interval over 50 ms. The slower two adopter edits spent 2.80 and
-2.59 seconds between the initial state response and the first completion
-response, versus 1.55 seconds in the lighter run. Initial capture p95
-also rose from 1.67 to 3.67 and 3.66 seconds. Stored open used zero new
-captures in every run. The data cannot isolate the contribution of load
-to navigation or capture time. The earlier lower-load baseline passed
-with work p95 of 2.468 and 3.981 ms respectively.
+An earlier set of three runs per workload on `5f414ad` missed limits under
+contention. With load between 56 and 69 the adopter reached 1209.7 ms for
+stored open, 8.36 ms for zoom work and 3998.5 ms for a Story edit, while its
+one run at load 14 met every limit. The generated Canvas missed the work limit
+(5.034 ms) and the interval maximum (66.6 ms). The trace counts wall time inside
+main-thread tasks, including preemption, so timing rows are only comparable at
+similar load. One fill in that set stopped at 81 captures instead of 78. It did
+not recur in the seven later runs of the commit and its cause is unknown.
 
 The first batch contained all members in each run. The gate separately
 checks gesture commits, per-key completion refresh and edit capture scope.
 
 | Adopter run | Cold script decoded (B) | Cold transfer (B) | Second transfer (B) |
 | --- | --- | --- | --- |
-| 1 | 5874187 | 2543556 | 31722 |
-| 2 | 5874145 | 2543176 | 31722 |
-| 3 | 5874175 | 2543550 | 31722 |
+| 1 | 5874145 | 2543223 | 31722 |
+| 2 | 5874157 | 2543242 | 31722 |
+| 3 | 5874187 | 2543553 | 31722 |
+| 4 | 5874145 | 2543191 | 31722 |
 
 Script limits are 12 MB decoded, 3 MB transferred and under 200 kB on the second Frame.
 

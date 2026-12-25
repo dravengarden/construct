@@ -113,15 +113,10 @@ effective args, globals, selected Fixture slots/presets, play mode and full supp
 device/orientation/shell, actual viewport/DPR, locale, timezone, theme, mode, epoch and animation policy. Source/graph
 revision identifies nonserialized seeds/Layer code or compiled Avalonia WASM runtime-asset digests, not raw runtime objects.
 Pin or reject any environment/assignment field not supported by that schema; never silently omit variation.
-Preview key is session/member source/graph revision + SHA-256 of full normalized assignment and capture boot environment +
-per-mode preview policy version (`1` for `overviewMode: "live"` web Frames so existing offline TS caches remain valid across
-upgrade/rollback; `2` for crisp 1× `overviewMode: "thumbnail"` captures up to 1920 px / 1 MiB). Runtime receipts use the same
-complete normalization for their actual mode. Match the actual reported effective inputs and boot digest on ready; where
-defaults can only resolve in the renderer, do not infer a valid effective key from static metadata or hit a different prior
-cache entry. Publish only under the verified effective identity and current revision. Never reuse an image or live assignment
+A render is keyed by content, not by dev session (req-rs0001). Runtime receipts use the same
+complete normalization for their actual mode. Match the actual reported effective inputs and boot digest on ready; where defaults resolve only in the renderer, take the applied values from the receipt, not from static metadata. Publish only a render whose verified receipt matches the request and current revision. Never reuse an image or live assignment
 as current for a different identity; a prior image may remain explicitly stale. Invalidate affected caches on source/draft/index
-change without losing navigation or unrelated last-good views. These are internal preview thumbnails only, not P3 Snapshot
-artifacts or verification verdicts.
+change without losing navigation or unrelated last-good views. A render is evidence of appearance, not a verification verdict.
 
 - Verified-by: `test:tests/canvas.test.ts::canvas cells follow each variant`
 - Verified-by: `test:tests/service.test.ts::pollStorybooks detects /index.json changes even when buildId stays constant`

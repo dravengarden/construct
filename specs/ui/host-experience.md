@@ -20,14 +20,13 @@ or state and settles; never sacrifice stability for flourish.
 
 ### req-5bc00f: Canvas and staged views
 
-Canvas provides a pannable/zoomable overview of variant/device snapshots, with selected live frames on desktop for
-`overviewMode: "live"` web Frames and static crisp screenshots only for `overviewMode: "thumbnail"` Frames (`avalonia-wasm`,
-req-av0004). Focus stages the chosen device below the controls and mounts the live Frame on demand (including WebAssembly);
+Canvas provides a pannable/zoomable overview of crisp static renders for every Frame and renderer. Select highlights a Frame and
+warms it; double-click or Enter opens it live; Compare live is an explicit action on a Variant group (req-vw0001, req-vw0002). Focus stages the chosen device below the controls and mounts the live Frame on demand (including WebAssembly);
 leaving Focus immediately disposes `overviewMode: "thumbnail"` live Frames. Page mode fills desktop tabs in review mode and
 emulates mobile device geometry for web Frames. Raw-story links open without review mode. Keep navigation and appearance
 stable through republish; live and snapshot schemes match the Host unless overridden by the app.
 
-Phones and tablets support touch navigation, bounded live frame budgets and a compact phone dock for web Frames. Use real
+Phones and tablets support touch navigation, static overview without warming and a compact phone dock for web Frames. Use real
 input on touch hosts, rather than emulating a keyboard or finger. Keep the reviewed app responsive during pan and zoom. Legacy
 device emulation uses addon geometry and applied keyboard overlap, not competing layout rules. Support orientation, safe areas
 and browser/PWA/native shell modes. The legacy virtual keyboard follows editable focus or the reviewer's explicit mode; draw
@@ -37,7 +36,7 @@ orientation, browser shell, and Light/Dark appearance across URL/storage restora
 
 Open registered Canvas documents in the existing dotted/glass Host, with semantic Sections/Frames, committed positions and
 local Variant/build status tiles; drag persists only at gesture end via the serving dev, offline is last-good read-only (req-cp2003).
-Every new-format live Frame is an iframe; use the bounded pool, thumbnails, off-gesture admission/swaps and explicit teardown
+Every new-format live Frame is an iframe; use the bounded pool, renders, off-gesture admission/swaps and explicit teardown
 (req-cp2006/8). Keep focus/page navigation and selected appearance/device stable across revisions; use explicit comparison and
 Flow controls (req-cp2007) where supported, not a new design surface or another feedback tool.
 

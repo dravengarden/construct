@@ -45,6 +45,7 @@ the owning specs.
 ## specs/domains
 
 - [Avalonia WebAssembly](domains/avalonia-wasm.md) — Read before changing Construct's Avalonia WebAssembly Scene SDK, Roslyn manifest/analyzers, owner-run dotnet WASM dev server, Bridge v2 WASM bootstrapper, thumbnail-only overview, or Nix dotnet-wasm toolchain.
+- [Canvas rendering](domains/canvas-rendering.md) — Read before changing Construct's render store, capture lanes, prerender, render APIs, renderer prebundles, static Canvas overview, warm selection, gesture path, or fluency acceptance.
 - [Construct Canvas](domains/construct-canvas.md) — Read before changing worktree Canvases, construct dev, layout sidecars, Variants, promotion, the Host Frame pool, or Canvas removal.
 - [Review registry and delivery](domains/reviews.md) — Read before changing review files, registration, validation, service APIs, preview capture, or CLI operations.
 - [Story Bar](domains/story-bar.md) — Read before changing the story-owned control declaration, validation, extraction cache, or runtime dispatch.

@@ -168,17 +168,13 @@ Extend `CanvasSource`, `PublicCanvas`, and `IndexedMember` with a discriminated 
 for web Canvases), enforced across CLI, service, and Host.
 
 - **Zero live WASM in overview and unbounded progressive preview scheduling.** Every `avalonia-wasm` Canvas and member
-  declares `overviewMode: "thumbnail"`. In `view.mode === "canvas"` (overview), `CanvasDocument` never admits
-  `overviewMode: "thumbnail"` members to `CanvasPool`. `useCanvasPreviews` schedules all visible/eligible members through
-  a bounded-concurrency progressive queue (never hard-dropping members past index 64), distinguishing unscheduled, loading,
-  stale, and unavailable states while keeping the in-memory client cache bounded.
+  declares `overviewMode: "thumbnail"`. In `view.mode === "canvas"` (overview), `CanvasDocument` never admits `overviewMode: "thumbnail"` members to `CanvasPool`,
+  including the warm slot of req-vw0002. Render states cover every member and distinguish unscheduled, loading, stale, and
+  unavailable (req-rs0003).
 - **On-demand live WASM in Focus and Page.** Double-clicking a Frame, selecting Focus, or opening Page admits at most one
   live WebAssembly iframe for the selected member. Returning from Focus to Canvas immediately retires and awaits
   `disposeDocument` on that slot and removes the iframe, releasing its browser memory.
-- **Crisp overview screenshots with isolated preview policy.** For `overviewMode: "thumbnail"` members, `CanvasVerifier`
-  captures PNG screenshots at native 1× viewport resolution up to 1920 px max edge within a 1 MiB PNG bound under
-  Avalonia's dedicated preview policy version (`2`), leaving `overviewMode: "live"` web Frames on policy version `1`
-  (512 px / 512 KiB) so existing TS offline caches remain valid across upgrade and rollback.
+- **Crisp overview renders.** Avalonia members use the same tiers, key and store as web members (req-rs0001).
 - **Uniform desktop-only and closed-assignment enforcement in v1.** Enforce desktop catalogue devices (`kind === "desktop"`),
   portrait orientation, browser shell, and the single legal closed Avalonia assignment (`playMode: "auto"`, no args/
   fixtures/selection/globals) across all layers: Roslyn generator, service manifest validation, Host URL/localStorage

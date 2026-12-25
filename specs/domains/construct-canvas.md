@@ -246,10 +246,9 @@ Use real Host Canvas/DeviceStage/focus/page with bounded iframe-element pool. Ea
 and current registration/session + source/graph revision + document id + Frame generation + request identity; states include
 reserved, mounting, ready, retiring and failed. No adopter code in Host, no shared-document Frames. Cap counts live, mounting,
 reserved and retiring slots (no hidden overflow); prioritize focus/selected frames and visible candidates deterministically.
-Members with `overviewMode: "thumbnail"` (including all `avalonia-wasm` Frames) are excluded from overview live pool admission
-and are admitted only when opened in focus or page mode (req-av0004); leaving focus immediately retires and awaits document
-disposal for that slot. `useCanvasPreviews` progresses through all visible/eligible members in bounded batches rather than
-truncating at 64 members.
+No member is admitted to the live pool because it is visible. Overview shows renders (req-vw0001, req-rs0001); the pool holds
+only the slots of req-vw0002. For `avalonia-wasm` Frames leaving focus immediately retires and awaits document disposal for
+that slot (req-av0004). The Host obtains render states for all members in bounded batches, not one request per member.
 Prewarm only bounded slots/assets; retain last-good thumbs/placeholders until matching ready. During active pan/pinch/scroll
 gesture coalesce desired changes and defer expensive mount/navigation/swap/HMR/layout work until settle; urgent revoked source
 teardown is not permission to admit another frame. Start with one expensive admission at a time, stagger and adapt only within
@@ -270,15 +269,13 @@ The bounded headless job navigates an **internal Host-origin parent**, never dir
 one-use job id binds current route/assignment; parent has exact CSP and one sandboxed iframe. Reuse T3b admission client: exact
 origin/source init+hello, matching ready, awaitIdle/freeze in capture mode (halting further capture-clock/RAF ticks until
 disposal), capture only frame thumbnail, await document-dispose ACK/release before publishing. Online mount check uses same
-admission/idle/dispose receipt without image. Never relax renderer parent/origin checks, closed Avalonia assignment checks
-(`playMode: "auto"` only), or desktop-only `avalonia-wasm` boot validation. For `overviewMode: "thumbnail"` members, capture
-at native 1× viewport resolution up to 1920 px max edge within a 1 MiB PNG bound under dedicated preview policy version `2`
-(with up to 25 s verifier job deadline for `avalonia-wasm` cold boot, capped at 30 s in `verificationJobSchema`, and a 64 MiB
-bounded `canvas-previews.sqlite` cache); retain policy version `1` and existing 512 px / 15 s defaults for `overviewMode: "live"`
-web Frames so existing TS offline caches stay valid. Failure/no ACK/late identity means no current result; close failed job.
+admission/idle/dispose receipt without image. Lanes and prerender scheduling follow req-rs0002. Never relax renderer parent/origin checks, closed Avalonia assignment checks
+(`playMode: "auto"` only), or desktop-only `avalonia-wasm` boot validation. Capture the image tiers of req-rs0001 for every member from one frozen document. Keep the 15 s job deadline for web Frames and
+up to 25 s for `avalonia-wasm` cold boot, capped at 30 s in `verificationJobSchema`. Failure/no ACK/late identity means no current result; close failed job.
 Bounded jobs/bytes/deadline, no arbitrary navigation, adopter execution in service or live relay. Key/match full normalized
 assignment+boot digest per req-5bc009, no transient state capture or one-shot replay. Prior image explicitly stale or
-placeholder. Internal service-owned job only, no public capture/control API, baseline update, Snapshot CLI/verdict/diff.
+placeholder. A verification job is internal to the service: its URL is not a public capture or control API, and it updates no
+baseline and gives no diff verdict.
 - Verified-by: `check:verify`
 
 ### req-cp2007: Synchronized Variant comparison and Script/Flow playback (req-cx0004, req-cx0005)
@@ -334,7 +331,7 @@ All physical-device and Safari/WKWebView measurements are deferred to a separate
 Safari, iPad Safari, iPhone Safari, iOS WKWebView and measurement of the macOS fixed-Host shell. P2 acceptance is limited to
 Hawk Chromium desktop.
 
-6/3/2 are provisional maxima (desktop/tablet/phone), never guaranteed. For each tested capacity retain raw cold navigation/
+6/3/2 are provisional maxima (desktop/tablet/phone) for explicit Compare live only (req-vw0002), never guaranteed. For each tested capacity retain raw cold navigation/
 ready and warm settle durations (distinguish cold vs warmed Vite graph and post-gesture admission), p50/p95/max and deadline/
 failure counts. In at least three independent Hawk Chromium desktop runs exercise sustained pans/pinches with queued HMR/
 Fixture/device swaps. Record rAF intervals, p95 and count >50 ms. Current Host bad pan is p95 >34 ms or >=4 intervals >50 ms.
@@ -392,6 +389,7 @@ sidecar receipts passed: layout writes and the CLI restore succeeded and every r
 (`sha256:4334fb11e1f29ab1520a4055ebd31728296ebdd6993cd41014e97f6eed4318f4`). The pool keeps its six-slot desktop maximum.
 The three-slot candidate `4eeda3f` is not adopted; the future change decides between them from a retest on a quiet host.
 - Verified-by: `check:verify`
+The envelope above describes the superseded visible-live overview. Fluency of the static overview is accepted by req-vw0004.
 - Verified-by: manual:recorded T13 trial with passing route, socket and sidecar receipts and an unmet performance envelope (owner decision 2026-12-21)
 
 ### req-cr0001: Exact owner-confirmed Canvas removal
