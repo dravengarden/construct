@@ -2,7 +2,6 @@ import { z } from 'zod';
 import { canvasAssignmentSchema } from './assignment';
 import { runtimeReceiptSchema } from './canvas-bridge';
 import { bootEnvironmentSchema, frameTargetReferenceSchema, relativePathSchema } from './identity';
-import { previewImageSchema } from './preview-contract';
 import { frameIdentitySchema, httpsOriginSchema, localTestOriginSchema } from './registry-contract';
 import { wireKey, wireText } from './wire';
 
@@ -31,16 +30,3 @@ export const verificationResultSchema = z.union([
   }),
 ]);
 export type VerificationResult = z.infer<typeof verificationResultSchema>;
-export const previewVerificationResultSchema = z.union([
-  z.strictObject({
-    jobId: wireKey,
-    status: z.literal('pass'),
-    receipt: runtimeReceiptSchema,
-    image: previewImageSchema,
-  }),
-  z.strictObject({
-    jobId: wireKey,
-    status: z.enum(['fail', 'unavailable']),
-    error: z.strictObject({ tag: wireText, message: wireText }),
-  }),
-]);

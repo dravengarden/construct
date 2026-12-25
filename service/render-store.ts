@@ -2,6 +2,7 @@ import { Database } from 'bun:sqlite';
 import type { RuntimeReceipt } from '../packages/construct-core/src/canvas-bridge';
 import type { RenderRequest, RenderTier } from '../packages/construct-core/src/preview-contract';
 import { hashData } from '../shared/canvasPaths';
+import { discardLegacyPreviews } from './canvas-previews';
 import type { CanvasRegistry } from './canvas-registry';
 import type { Pixels } from './render-images';
 
@@ -14,6 +15,7 @@ export class RenderStore {
     private registry: CanvasRegistry,
   ) {
     this.db = new Database(file, { create: true, strict: true });
+    discardLegacyPreviews(this.db);
     this.db.exec(`PRAGMA journal_mode=WAL; PRAGMA synchronous=FULL; PRAGMA foreign_keys=ON;
  CREATE TABLE IF NOT EXISTS render_environment(id INTEGER PRIMARY KEY,digest TEXT);
  CREATE TABLE IF NOT EXISTS renders(key TEXT PRIMARY KEY,canvas_id TEXT,member_id TEXT,environment TEXT,receipt TEXT,tiers TEXT,message TEXT,touched INTEGER);
@@ -73,7 +75,7 @@ export class RenderStore {
     const refs = this.db
       .query<{ canvas_id: string }, [string]>('SELECT canvas_id FROM renders JOIN render_refs USING(key) WHERE sha=?')
       .all(sha);
-    if (refs.some((r) => this.registry.previewFence(r.canvas_id) !== undefined))
+    if (refs.some((r) => this.registry.renderFence(r.canvas_id) !== undefined))
       return this.db
         .query<{ data: Uint8Array; mime: string }, [string]>('SELECT data,mime FROM render_images WHERE sha=?')
         .get(sha);

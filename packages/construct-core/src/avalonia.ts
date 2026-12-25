@@ -8,9 +8,6 @@ import { canonicalJson, digestSchema, relativePathSchema } from './identity';
 import { MAX_CANVASES, MAX_ENTRIES } from './layout-contract';
 
 export const AVALONIA_VERIFIER_DEADLINE_MS = 25_000;
-export const AVALONIA_PREVIEW_MAX_EDGE = 1920;
-export const AVALONIA_PREVIEW_BYTES = 1024 * 1024;
-export const AVALONIA_PREVIEW_POLICY_VERSION = 2;
 
 export const avaloniaSceneIdSchema = z.string().regex(/^[a-z0-9][a-z0-9-]{0,63}$/);
 export type AvaloniaSceneId = z.infer<typeof avaloniaSceneIdSchema>;

@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { type PreviewRequest, previewResultSchema } from '../../packages/construct-core/src/preview-contract';
+import { type RenderRequest, renderResultSchema } from '../../packages/construct-core/src/preview-contract';
 import {
   httpsOriginSchema,
   localTestOriginSchema,
@@ -64,8 +64,8 @@ async function call<T>(path: string, init: RequestInit = {}): Promise<T> {
 export const api = {
   canvases: () =>
     call<{ canvases: unknown }>('/api/canvases').then((r) => z.array(canvasSummarySchema).parse(r.canvases)),
-  canvas: (id: string) =>
-    call<{ canvas: unknown }>(`/api/canvases/${encodeURIComponent(id)}`).then((r) =>
+  canvas: (id: string, admit = false) =>
+    call<{ canvas: unknown }>(`/api/canvases/${encodeURIComponent(id)}${admit ? '?admit=1' : ''}`).then((r) =>
       publicCanvasSchema.parse(r.canvas),
     ),
   layoutCapability: (id: string, signal?: AbortSignal) =>
@@ -82,12 +82,12 @@ export const api = {
           })
           .parse(result),
     ),
-  preview: (id: string, request: PreviewRequest, signal: AbortSignal) =>
-    call<unknown>(`/api/canvases/${encodeURIComponent(id)}/preview`, {
+  renders: (id: string, request: RenderRequest[], signal: AbortSignal) =>
+    call<unknown>(`/api/canvases/${encodeURIComponent(id)}/renders`, {
       method: 'POST',
       body: JSON.stringify(request),
       signal,
-    }).then((result) => previewResultSchema.parse(result)),
+    }).then((result) => renderResultSchema.array().parse(result)),
   bar: (review: string, build: string, story: string, signal: AbortSignal) =>
     call<{ state: string; bar?: unknown }>(`/api/bars/${[review, build, story].map(encodeURIComponent).join('/')}`, {
       signal,

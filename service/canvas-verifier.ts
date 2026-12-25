@@ -5,7 +5,6 @@ export { admissionFor, defaultBoot } from '../packages/construct-core/src/admiss
 
 import path from 'node:path';
 import {
-  AVALONIA_PREVIEW_MAX_EDGE,
   AVALONIA_VERIFIER_DEADLINE_MS,
   isAvaloniaAssignmentValid,
   isAvaloniaBootValid,
@@ -13,10 +12,9 @@ import {
 import { type MemberCheck, verifiedReceiptIdentity } from '../packages/construct-core/src/canvas-bridge';
 import { type FrameAdmission, matchesAssignment, sameIdentity } from '../packages/construct-core/src/canvas-client';
 import { type BootEnvironment, canonicalJson } from '../packages/construct-core/src/identity';
-import type { PreviewImage, PreviewRequest } from '../packages/construct-core/src/preview-contract';
+import type { RenderRequest } from '../packages/construct-core/src/preview-contract';
 import { isAvaloniaMember } from '../packages/construct-core/src/registry-contract';
 import {
-  previewVerificationResultSchema,
   type VerificationJob,
   verificationJobSchema,
   verificationResultSchema,
@@ -31,7 +29,6 @@ type Images = Awaited<ReturnType<typeof captureImages>>;
 export interface IssuedJob {
   url: string;
   config: VerificationJob;
-  render?: boolean;
   output?: Images;
 }
 export type JobRunner = (job: IssuedJob) => Promise<unknown>;
@@ -123,10 +120,9 @@ function runLane(lane: CaptureLane, job: IssuedJob) {
     await cdp.send('Emulation.setLocaleOverride', { locale: boot.locale }, session);
     // Fixed internal Host parent, never the renderer URL.
     await cdp.send('Page.navigate', { url: job.url }, session);
-    let image: PreviewImage | undefined;
     for (;;) {
       signal.throwIfAborted();
-      if (job.config.mode === 'preview' && !image && !job.output) {
+      if (job.config.mode === 'preview' && !job.output) {
         const frozen = (await cdp.send(
           'Runtime.evaluate',
           { expression: 'window.__constructJobFrozen ?? null', returnByValue: true },
@@ -137,29 +133,7 @@ function runLane(lane: CaptureLane, job: IssuedJob) {
           frozen.result.value.documentId === job.config.documentId
         ) {
           try {
-            if (job.render) job.output = await captureImages(cdp, session, boot.viewport);
-            else {
-              const maxEdge = job.config.overviewMode === 'thumbnail' ? AVALONIA_PREVIEW_MAX_EDGE : 512;
-              const shot = (await cdp.send(
-                'Page.captureScreenshot',
-                {
-                  format: 'png',
-                  captureBeyondViewport: false,
-                  clip: {
-                    x: 0,
-                    y: 0,
-                    width: boot.viewport.width,
-                    height: boot.viewport.height,
-                    scale: Math.min(
-                      1,
-                      maxEdge / (Math.max(boot.viewport.width, boot.viewport.height) * boot.viewport.dpr),
-                    ),
-                  },
-                },
-                session,
-              )) as { data: string };
-              image = { mime: 'image/png', base64: shot.data };
-            }
+            job.output = await captureImages(cdp, session, boot.viewport);
           } finally {
             await cdp.send(
               'Runtime.evaluate',
@@ -175,13 +149,7 @@ function runLane(lane: CaptureLane, job: IssuedJob) {
         session,
       )) as { result?: { value?: unknown } };
       if (result.result?.value) {
-        const value = result.result.value;
-        return job.config.mode === 'preview' &&
-          image &&
-          typeof value === 'object' &&
-          Reflect.get(value, 'status') === 'pass'
-          ? { ...value, image }
-          : value;
+        return result.result.value;
       }
       await Bun.sleep(50);
     }
@@ -234,11 +202,8 @@ export class CanvasVerifier {
   async verify(id: string, memberId: string, boot?: BootEnvironment): Promise<MemberCheck> {
     return (await this.schedule(id, memberId, boot)).check;
   }
-  capture(id: string, request: PreviewRequest) {
-    return this.schedule(id, request.memberId, request.boot, request);
-  }
-  private schedule(id: string, memberId: string, boot?: BootEnvironment, preview?: PreviewRequest) {
-    return new Promise<{ check: MemberCheck; image?: PreviewImage }>((resolve) => {
+  private schedule(id: string, memberId: string, boot?: BootEnvironment) {
+    return new Promise<{ check: MemberCheck }>((resolve) => {
       const cancel = () => resolve({ check: notPass(memberId, 'not_run', 'Capture cancelled') });
       if (
         !this.queue.enqueue({
@@ -246,7 +211,7 @@ export class CanvasVerifier {
           key: crypto.randomUUID(),
           priority: 1,
           cancel,
-          run: async (slot) => resolve(await this.execute(slot, id, memberId, boot, preview)),
+          run: async (slot) => resolve(await this.execute(slot, id, memberId, boot)),
         })
       )
         cancel();
@@ -257,9 +222,8 @@ export class CanvasVerifier {
     id: string,
     memberId: string,
     boot?: BootEnvironment,
-    preview?: PreviewRequest,
-    render = false,
-  ): Promise<{ check: MemberCheck; image?: PreviewImage; output?: Images }> {
+    preview?: RenderRequest & { sessionId: string | null; graphId: string; graphRevision: number },
+  ): Promise<{ check: MemberCheck; output?: Images }> {
     const failure = (
       runtime: 'not_run' | 'unavailable' | 'fail',
       message: string,
@@ -299,10 +263,8 @@ export class CanvasVerifier {
       const admission = await admissionFor(canvas, member, effectiveBoot, effectiveAssignment);
       const deadlineMs = isAvaloniaMember(member) ? AVALONIA_VERIFIER_DEADLINE_MS : 15000;
       job = this.jobs.issue(admission, deadlineMs, preview ? 'preview' : 'check');
-      job.render = render;
       const raw = lane ? await runLane(lane, job) : await this.runner!(job);
-      const result =
-        preview && !render ? previewVerificationResultSchema.safeParse(raw) : verificationResultSchema.safeParse(raw);
+      const result = verificationResultSchema.safeParse(raw);
       if (!result.success || result.data.jobId !== job.config.jobId || !this.jobs.consumed(job.config.jobId))
         return failure('unavailable', 'Missing or unrelated job result');
       if (result.data.status !== 'pass')
@@ -332,13 +294,11 @@ export class CanvasVerifier {
         fresh.status !== 'static-only'
       )
         return failure('unavailable', 'Source retired before verification result');
-      const image = 'image' in result.data ? (result.data.image as PreviewImage) : undefined;
-      if (preview && !image && !job.output) return failure('unavailable', 'Frozen thumbnail missing');
+      if (preview && !job.output) return failure('unavailable', 'Frozen thumbnail missing');
       passed = true;
       return {
         output: job.output,
         check: { memberId, static: 'pass', runtime: 'pass', receipt },
-        ...(image ? { image } : {}),
       };
     } catch (error) {
       return failure('unavailable', error instanceof Error ? error.message : String(error));

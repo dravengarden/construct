@@ -10,6 +10,14 @@ import { installMeter, type MeasureConfig } from './meter';
 import { exposeFormatDependencies, HOST, type Owner, startOwner, WORKLOAD } from './owner';
 
 const [mode, destination, limit] = process.argv.slice(2);
+if (mode === 'fluency') {
+  assert(destination, 'usage: run.ts fluency <fresh output directory> [adopter worktree]');
+  fs.mkdirSync(destination);
+  execFileSync(process.execPath, [path.join(import.meta.dir, 'fluency.ts'), destination, ...(limit ? [limit] : [])], {
+    stdio: 'inherit',
+  });
+  process.exit(0);
+}
 const acceptance = '/srv/storage/fast0/agent/acceptance/construct';
 assert(
   mode === 'desktop' || mode === 'devices',

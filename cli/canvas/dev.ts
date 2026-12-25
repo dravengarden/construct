@@ -30,7 +30,7 @@ import {
 } from '../../service/canvas-routes';
 import { HawkRouteError } from '../../service/hawk-routes';
 import { monotonicMs, verifyLayoutCapability } from '../../shared/canvasCapabilities';
-import { CanvasInputError, isAvaloniaCanvasPath, isWebCanvasPath } from '../../shared/canvasPaths';
+import { CanvasInputError, hashData, isAvaloniaCanvasPath, isWebCanvasPath } from '../../shared/canvasPaths';
 import { AvaloniaDevManager } from './avalonia';
 import {
   type ControlDescriptor,
@@ -44,6 +44,8 @@ import { DevIndexStore } from './dev-index';
 import { formatDirectory } from './format-root';
 import { LayoutWriter, type LayoutWriterHooks, type LeaseWindow } from './layout';
 import { WorktreeMutationLock } from './lock';
+import { projectRoot } from './project-root';
+import { rendererDigest } from './renderer-digest';
 import { graphScope } from './scoped-graph';
 import { Worktree } from './worktree';
 
@@ -336,7 +338,14 @@ export async function startOwnerDev(cwd: string, adapters: OwnerDevAdapters): Pr
     if (stopping || refreshTimer !== undefined) return;
     refreshTimer = setTimeout(() => {
       refreshTimer = undefined;
-      if (!stopping) void refreshIndex().catch(() => undefined);
+      if (stopping) return;
+      const prior = indexes.snapshot()?.indexRevision;
+      void refreshIndex()
+        .then((next) => {
+          // Publish a changed index promptly through the existing attested lease.
+          if (next && next.indexRevision !== prior) triggerImmediateRenew();
+        })
+        .catch(() => undefined);
     }, 50);
   }
   function notifyAvaloniaUpdate() {
@@ -553,6 +562,11 @@ export async function startOwnerDev(cwd: string, adapters: OwnerDevAdapters): Pr
   try {
     const discovered = tree.discover();
     const webPaths = discovered.filter(isWebCanvasPath);
+    const projects = [...new Set(webPaths.map((p) => projectRoot(tree, p)))].sort();
+    const digests = (projects.length ? projects : ['']).map((p) =>
+      rendererDigest(formatDirectory(adapters.formatRoot), path.join(tree.root, p)),
+    );
+    const digest = digests.length === 1 ? digests[0] : hashData(digests);
     const avaloniaPaths = discovered.filter(isAvaloniaCanvasPath);
     if (avaloniaPaths.length > 0) {
       avalonia = new AvaloniaDevManager(
@@ -647,7 +661,7 @@ export async function startOwnerDev(cwd: string, adapters: OwnerDevAdapters): Pr
     checkNotAborted('route read-back');
     const started = performance.now();
     const initial = acceptLease(
-      await adapters.agent({ op: 'dev-register', worktree: tree.root, incarnation, route }),
+      await adapters.agent({ op: 'dev-register', rendererDigest: digest, worktree: tree.root, incarnation, route }),
       started,
     );
     checkNotAborted('dev registration');

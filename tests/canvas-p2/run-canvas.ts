@@ -6,16 +6,18 @@ import path from 'node:path';
 import { agentRequest } from '../../cli/main';
 import { bootFor } from '../../packages/construct-core/src/admission';
 import { canonicalJson } from '../../packages/construct-core/src/identity';
-import type { PreviewRequest, PreviewResult } from '../../packages/construct-core/src/preview-contract';
+import type { RenderRequest } from '../../packages/construct-core/src/preview-contract';
 import { deviceFor } from '../../packages/device-catalogue/src';
 import { chromium } from '../../packages/node_modules/playwright';
 import { chromiumArgs, chromiumPath } from '../../packages/scripts/chromium';
-import { CanvasPreviewCache } from '../../service/canvas-previews';
+import { CanvasRenders } from '../../service/canvas-renders';
 import type { IssuedJob, JobRunner } from '../../service/canvas-verifier';
 import { runCdpVerification } from '../../service/canvas-verifier';
+import { formats, validateImage } from '../../service/render-images';
 import { canvasUrl } from '../../shared/canvasNavigation';
 import { hashBytes } from '../../shared/canvasPaths';
 import { devHarness, realCanvas, realSidecar, untilFile } from './dev-harness';
+import { storedRender } from './render-fixture';
 
 const browser = await chromium.launch({ executablePath: chromiumPath(), args: chromiumArgs, headless: true });
 let jobs = 0,
@@ -40,7 +42,6 @@ async function runner(job: IssuedJob) {
     assert.equal(response?.status(), 200);
     assert(response?.headers()['content-security-policy']?.includes(`frame-src ${job.config.origin}`));
     assert(!response?.headers()['content-security-policy']?.includes('https://*'));
-    let image: { mime: 'image/png'; base64: string } | undefined;
     if (job.config.mode === 'preview') {
       await page.waitForFunction(
         () => !!Reflect.get(window, '__constructJobFrozen') || !!Reflect.get(window, '__constructJobResult'),
@@ -77,7 +78,10 @@ async function runner(job: IssuedJob) {
           clip: { x: 0, y: 0, width: boot.viewport.width, height: boot.viewport.height },
           scale: 'css',
         });
-        image = { mime: 'image/png', base64: Buffer.from(bytes).toString('base64') };
+        job.output = {
+          images: [validateImage(Buffer.from(bytes), formats[0], boot.viewport.width, boot.viewport.height)],
+          message: '',
+        };
         frozenJobs++;
         await page.evaluate((id) => Reflect.set(window, '__constructJobContinue', id), job.config.jobId);
       }
@@ -95,7 +99,7 @@ async function runner(job: IssuedJob) {
       assert(trace?.includes('beforeAll-release-end'), 'Coordinated document ACK follows async release');
     }
     afterResult?.();
-    return result.status === 'pass' && image ? { ...result, image } : result;
+    return result;
   } finally {
     await context.close();
   }
@@ -166,20 +170,18 @@ export const BadCleanup = meta.story({
   const canvasId = f.registry.list().find((c) => c.path === realCanvas)!.id;
   const canvas = () => f.registry.detail(canvasId)!;
   const member = () => canvas().members.find((m) => m.title === 'Review queue')!;
-  const request = (patch: Record<string, string> = {}, locale = 'en-GB', timeZone = 'UTC'): PreviewRequest => {
-    const c = canvas(),
-      m = member();
+  const request = (patch: Record<string, string> = {}, locale = 'en-GB', timeZone = 'UTC'): RenderRequest => {
+    const m = member();
     return {
       memberId: m.id,
-      sessionId: c.sessionId,
       sourceRevision: m.sourceRevision,
-      graphId: m.graphId,
-      graphRevision: m.graphRevision,
+      priority: 'visible',
+      graphDigest: m.graphDigest,
       assignment: { ...m.assignment, globals: patch },
       boot: bootFor(m, { locale, timeZone }),
     };
   };
-  const current = (result: PreviewResult) => {
+  const current = (result: Awaited<ReturnType<typeof storedRender>>) => {
     assert.equal(result.status, 'current', JSON.stringify(result));
     if (result.status !== 'current') throw new Error('No current thumbnail');
     return result;
@@ -189,9 +191,9 @@ export const BadCleanup = meta.story({
   const requestA = request({ density: 'comfortable' }),
     requestB = request({ density: 'compact' }),
     requestC = request({ density: 'compact' }, 'fr-FR', 'Europe/Paris');
-  const a = current(await f.previews.get(canvasId, requestA));
-  const b = current(await f.previews.get(canvasId, requestB));
-  const c = current(await f.previews.get(canvasId, requestC));
+  const a = current(await storedRender(f, canvasId, requestA));
+  const b = current(await storedRender(f, canvasId, requestB));
+  const c = current(await storedRender(f, canvasId, requestC));
   assert.equal(new Set([a.key, b.key, c.key]).size, 3);
   assert.equal(new Set([a.receipt.digest, b.receipt.digest, c.receipt.digest]).size, 3);
   assert.equal(b.receipt.assignment.globals.density, 'compact');
@@ -199,15 +201,15 @@ export const BadCleanup = meta.story({
   assert.equal(c.receipt.boot.timeZone, 'Europe/Paris');
   assert.deepEqual(lastEnvironment, { locale: 'fr-FR', zone: 'Europe/Paris', density: 'compact' });
   const count = jobs;
-  const cached = current(await f.previews.get(canvasId, requestA));
+  const cached = current(await storedRender(f, canvasId, requestA));
   assert.equal(cached.key, a.key);
   assert.equal(cached.image.base64, a.image.base64);
   assert.equal(jobs, count, 'Only a verified complete request can hit the actual cache');
-  const unsupported = await f.previews.get(canvasId, { ...requestA, boot: { ...requestA.boot, unsupported: true } });
+  const unsupported = await storedRender(f, canvasId, { ...requestA, boot: { ...requestA.boot, unsupported: true } });
   assert.equal(unsupported.status, 'unavailable');
   assert.equal(
     (
-      await f.previews.get(canvasId, {
+      await storedRender(f, canvasId, {
         ...requestA,
         boot: { ...requestA.boot, viewport: { ...requestA.boot.viewport, dpr: 50 } },
       })
@@ -248,7 +250,7 @@ export const BadCleanup = meta.story({
     await untilFile(path.join(profile, 'DevToolsActivePort'));
     const port = fs.readFileSync(path.join(profile, 'DevToolsActivePort'), 'utf8').split('\n')[0];
     alternate = (job) => runCdpVerification(`http://127.0.0.1:${port}`, job);
-    const d = current(await f.previews.get(canvasId, request({ density: 'compact' }, 'de-DE', 'Europe/Berlin')));
+    const d = current(await storedRender(f, canvasId, request({ density: 'compact' }, 'de-DE', 'Europe/Berlin')));
     assert.notEqual(d.key, c.key);
     console.log(
       'T6 actual CDP thumbnail',
@@ -267,19 +269,18 @@ export const BadCleanup = meta.story({
   const bad = f.registry.detail(f.registry.list().find((c) => c.path === 'example/bad-cleanup.canvas.ts')!.id)!;
   const badMember = bad.members[0]!;
   const beforeBad = frozenJobs;
-  const failed = await f.previews.get(bad.id, {
+  const failed = await storedRender(f, bad.id, {
     memberId: badMember.id,
-    sessionId: bad.sessionId,
+    priority: 'visible',
+    graphDigest: badMember.graphDigest,
     sourceRevision: badMember.sourceRevision,
-    graphId: badMember.graphId,
-    graphRevision: badMember.graphRevision,
     assignment: badMember.assignment,
     boot: bootFor(badMember),
   });
   assert.equal(
     frozenJobs,
-    beforeBad + 1,
-    `Actual ready/idle/freeze occurred before cleanup failed: ${JSON.stringify(failed)}`,
+    beforeBad + 3,
+    `All three operational attempts froze before cleanup failed: ${JSON.stringify(failed)}`,
   );
   assert.equal(failed.status, 'unavailable');
   assert(!('image' in failed), 'No thumbnail is published without a document ACK');
@@ -288,19 +289,22 @@ export const BadCleanup = meta.story({
   // the service verifies/publishes it.
   const original = fs.readFileSync(storyPath, 'utf8');
   afterResult = () => fs.appendFileSync(storyPath, '\n// changed during capture receipt\n');
-  const staleResult = await f.previews.get(canvasId, request({ density: 'comfortable' }, 'it-IT', 'Europe/Rome'));
+  const staleResult = await storedRender(f, canvasId, request({ density: 'comfortable' }, 'it-IT', 'Europe/Rome'));
   afterResult = undefined;
-  assert.equal(staleResult.status, 'stale');
+  assert.equal(staleResult.status, 'superseded');
   fs.writeFileSync(storyPath, original);
   await f.registry.poll();
 
   // A failed thumbnail must settle even if a live slot later covers it.
   const phoneId = member().id;
-  await page.route('**/preview', (route) =>
-    route.request().postDataJSON().memberId === phoneId
-      ? route.fulfill({ json: { status: 'unavailable', message: 'Test capture failure' } })
-      : route.continue(),
-  );
+  await page.route('**/renders', async (route) => {
+    const results = f.renders.batch(canvasId, route.request().postDataJSON())!;
+    await route.fulfill({
+      json: results.map((r: { memberId: string }) =>
+        r.memberId === phoneId ? { ...r, status: 'unavailable', tiers: [] } : r,
+      ),
+    });
+  });
   const navigated = page.waitForResponse(
     (r) => r.request().isNavigationRequest() && new URL(r.url()).searchParams.get('canvas') === canvasId,
   );
@@ -334,7 +338,7 @@ export const BadCleanup = meta.story({
   const phone = page.getByTestId(`canvas-member-${phoneId}`);
   await phone.getByText('Preview unavailable', { exact: true }).waitFor();
   assert.equal(await phone.getByRole('progressbar').count(), 0);
-  await page.unroute('**/preview');
+  await page.unroute('**/renders');
   let writes = 0;
   const layoutTraffic: string[] = [];
   page.on('request', (req) => {
@@ -348,7 +352,7 @@ export const BadCleanup = meta.story({
   assert(!fs.existsSync(sidecar));
   const handle = page.getByTestId(`layout-handle-${member().id}`);
   const layoutRequest = request({ density: 'compact' });
-  const priorLayoutPreview = current(await f.previews.get(canvasId, layoutRequest));
+  const priorLayoutPreview = current(await storedRender(f, canvasId, layoutRequest));
   const zoom = Number(await surface.getAttribute('data-zoom'));
   assert(zoom > 0 && zoom !== 1);
   const box = (await handle.boundingBox())!;
@@ -400,7 +404,7 @@ export const BadCleanup = meta.story({
   // graph revisions, so use the current exact capture).
   const currentRequest = request({ density: 'compact' });
   assert.equal(canonicalJson(currentRequest), canonicalJson(layoutRequest));
-  const layoutCached = current(await f.previews.get(canvasId, currentRequest));
+  const layoutCached = current(await storedRender(f, canvasId, currentRequest));
   assert.equal(layoutCached.key, priorLayoutPreview.key);
   assert.equal(layoutCached.receipt.documentId, priorLayoutPreview.receipt.documentId);
   await page.mouse.move(1180, 100);
@@ -518,9 +522,13 @@ export const BadCleanup = meta.story({
 
   // Use the declared devices, independent of the preceding page-mode override.
   await page.evaluate((id) => localStorage.removeItem(`construct-device-choices:${id}`), canvasId);
-  await page.route('**/preview', (route) =>
-    route.fulfill({ json: { status: 'unavailable', message: 'No cached image' } }),
-  );
+  await page.route('**/renders', async (route) => {
+    await route.fulfill({
+      json: f.renders
+        .batch(canvasId, route.request().postDataJSON())!
+        .map((r: object) => ({ ...r, status: 'unavailable', tiers: [] })),
+    });
+  });
   await page.reload();
   await surface.waitFor();
   for (const deltaY of [0, -65, 95]) {
@@ -566,9 +574,9 @@ export const BadCleanup = meta.story({
   assert(!off.headers.get('content-security-policy')?.includes(ready.origin));
   assert.equal((await fetch(`${f.hostOrigin}/`)).headers.get('content-security-policy'), legacyCsp);
   const offlineRequest = request({ density: 'compact' });
-  const reopened = new CanvasPreviewCache(path.join(f.scratch, 'previews.sqlite'), f.registry, f.verifier);
+  const reopened = new CanvasRenders(path.join(f.scratch, 'previews.sqlite'), f.registry, f.verifier, () => {});
   try {
-    const offline = await reopened.get(canvasId, offlineRequest);
+    const offline = reopened.batch(canvasId, [offlineRequest])![0]!;
     assert.equal(offline.status, 'stale', 'Persistent last-good cache is explicitly stale while offline');
   } finally {
     await reopened.close();
@@ -618,7 +626,7 @@ export const BadCleanup = meta.story({
       assert.equal(await tab.locator('iframe').count(), 0);
     }
     assert(attempts > 1);
-    assert.equal((await f.previews.get(canvasId, offlineRequest)).status, 'unavailable');
+    assert.equal((await storedRender(f, canvasId, offlineRequest)).status, 'unavailable');
     assert.equal(fs.readFileSync(sidecar, 'utf8'), winner);
   } finally {
     reconnect.resolve();

@@ -128,21 +128,27 @@ const Surface = forwardRef<SurfaceHandle, Props>(function CanvasSurface(
   const [region, setRegion] = useState(camera);
   const lastRegion = useRef(camera);
   const viewport = useRef({ w: 1200, h: 800 });
+  const gridStep = useRef(0);
   const paint = useCallback(
-    (c: Camera) => {
+    (c: Camera, settled = false) => {
       const transform = `translate3d(${c.x}px,${c.y}px,0) scale(${c.z})`;
       if (world.current) world.current.style.transform = transform;
       if (poolRoot.current) poolRoot.current.style.transform = transform;
       const step = Math.max(10, 24 * c.z);
       if (dots.current) {
-        dots.current.style.transform = `translate3d(${c.x % step}px,${c.y % step}px,0)`;
-        dots.current.style.setProperty('--grid', `${step}px`);
+        // Keep the rasterized tile through small zoom increments. Scale up
+        // from a smaller grid so the layer always covers the viewport.
+        if (settled || step < gridStep.current || step > gridStep.current * 1.25) {
+          gridStep.current = settled ? step : Math.max(10, step / 1.12);
+          dots.current.style.setProperty('--grid', `${gridStep.current}px`);
+        }
+        dots.current.style.transform = `translate3d(${c.x % step}px,${c.y % step}px,0) scale(${step / gridStep.current})`;
       }
     },
     [poolRoot],
   );
   useLayoutEffect(() => {
-    paint(cameraRef.current);
+    paint(cameraRef.current, true);
     const root = poolRoot.current;
     return () => {
       if (root) root.style.transform = '';
@@ -214,7 +220,7 @@ const Surface = forwardRef<SurfaceHandle, Props>(function CanvasSurface(
       raf.current = requestAnimationFrame(() => {
         raf.current = 0;
         const next = cameraRef.current;
-        paint(next);
+        paint(next, !active.current);
         const { w, h } = viewport.current;
         const prior = lastRegion.current;
         const k = next.z / prior.z;
@@ -283,6 +289,7 @@ const Surface = forwardRef<SurfaceHandle, Props>(function CanvasSurface(
   const endGesture = useCallback(() => {
     if (!active.current) return;
     active.current = false;
+    paint(cameraRef.current, true);
     setCamera(cameraRef.current);
     setRegion(cameraRef.current);
     lastRegion.current = cameraRef.current;
@@ -296,7 +303,7 @@ const Surface = forwardRef<SurfaceHandle, Props>(function CanvasSurface(
         notePan(gaps[Math.floor(gaps.length * 0.95)]!, gaps.filter((g) => g > 50).length);
       }
     }
-  }, [onGesture]);
+  }, [onGesture, paint]);
   useEffect(() => {
     const el = host.current;
     if (!el) return;
@@ -509,7 +516,10 @@ const Surface = forwardRef<SurfaceHandle, Props>(function CanvasSurface(
       sx={{
         position: 'absolute',
         inset: 0,
-        overflow: 'hidden',
+        // The camera alone moves the world. Avoid maintaining scrollable
+        // overflow for the entire transformed Canvas on each zoom tick.
+        overflow: 'clip',
+        contain: 'strict',
         touchAction: 'none',
         bgcolor: tokens.stage,
         userSelect: 'none',
@@ -520,6 +530,8 @@ const Surface = forwardRef<SurfaceHandle, Props>(function CanvasSurface(
         sx={{
           position: 'absolute',
           inset: -48,
+          transformOrigin: '0 0',
+          willChange: 'transform',
           pointerEvents: 'none',
           '& [style*="background-size"]': { backgroundSize: 'var(--grid) var(--grid) !important' },
         }}

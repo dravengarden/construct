@@ -18,13 +18,7 @@ import {
 } from '../../cli/canvas/avalonia';
 import { WorktreeMutationLock } from '../../cli/canvas/lock';
 import { Worktree } from '../../cli/canvas/worktree';
-import {
-  CLIENT_PREVIEW_CONCURRENCY,
-  type PreviewEntry,
-  previewState,
-  prunePreviewEntries,
-  runProgressivePreviewQueue,
-} from '../../host/src/canvas/previews';
+import { chooseTier, previewState } from '../../host/src/canvas/previews';
 import {
   defaultDeviceChoice,
   memberBoot,
@@ -39,15 +33,7 @@ import {
   isAvaloniaAssignmentValid,
   isAvaloniaBootValid,
 } from '../../packages/construct-core/src/avalonia';
-import { assignmentIdentity, canonicalJson } from '../../packages/construct-core/src/identity';
-import {
-  PREVIEW_BYTES,
-  PREVIEW_POLICY_VERSION,
-  previewMaxBytes,
-  previewPolicyVersion,
-  THUMBNAIL_OVERVIEW_POLICY_VERSION,
-  THUMBNAIL_OVERVIEW_PREVIEW_BYTES,
-} from '../../packages/construct-core/src/preview-contract';
+import { canonicalJson } from '../../packages/construct-core/src/identity';
 import {
   type AvaloniaCanvasSource,
   type DevIndex,
@@ -58,14 +44,12 @@ import {
   type WebPublicCanvas,
 } from '../../packages/construct-core/src/registry-contract';
 import { verifyDevIndex } from '../../service/canvas-index';
-import { CanvasPreviewCache } from '../../service/canvas-previews';
 import { CanvasRegistry } from '../../service/canvas-registry';
 import { CanvasVerifier, type IssuedJob } from '../../service/canvas-verifier';
 import {
   assertNoCanvasBasenameCollision,
   canvasId,
   hashBytes,
-  hashData,
   layoutPath,
   opaqueId,
   type WorktreeIdentity,
@@ -82,22 +66,6 @@ function makeTempRepo(): { root: string; cleanup(): void } {
       fs.rmSync(root, { recursive: true, force: true });
     },
   };
-}
-
-function makeTinyPng(width = 16, height = 16): Buffer {
-  // Minimal valid PNG header + IHDR + IEND for unit cache validation.
-  const sig = Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]);
-  const ihdrLen = Buffer.alloc(4);
-  ihdrLen.writeUInt32BE(13, 0);
-  const ihdrType = Buffer.from('IHDR', 'ascii');
-  const ihdrData = Buffer.alloc(13);
-  ihdrData.writeUInt32BE(width, 0);
-  ihdrData.writeUInt32BE(height, 4);
-  ihdrData[8] = 8;
-  ihdrData[9] = 6;
-  const crc = Buffer.alloc(4);
-  const iend = Buffer.from([0, 0, 0, 0, 73, 69, 78, 68, 174, 66, 96, 130]);
-  return Buffer.concat([sig, ihdrLen, ihdrType, ihdrData, crc, iend]);
 }
 
 function sampleAvaloniaCanvas(tree: WorktreeIdentity, incarnation = 'inc-1'): AvaloniaCanvasSource {
@@ -266,91 +234,38 @@ describe('Avalonia core contracts, schemas, and rollback compatibility', () => {
     expect(boot.shell).toBe('browser');
   });
 
-  test('preview policy versions isolate web (v1, 512 KiB) from thumbnail-overview (v2, 1 MiB)', () => {
-    expect(previewPolicyVersion('live')).toBe(PREVIEW_POLICY_VERSION);
-    expect(previewPolicyVersion('live')).toBe(1);
-    expect(previewPolicyVersion('thumbnail')).toBe(THUMBNAIL_OVERVIEW_POLICY_VERSION);
-    expect(previewPolicyVersion('thumbnail')).toBe(2);
-    expect(previewMaxBytes('live')).toBe(PREVIEW_BYTES);
-    expect(previewMaxBytes('thumbnail')).toBe(THUMBNAIL_OVERVIEW_PREVIEW_BYTES);
-  });
-
-  test('previewState distinguishes unscheduled, loading, current, stale, and unavailable without truncating past 64', async () => {
+  test('previewState distinguishes unscheduled, loading, current, stale, and unavailable and picks tiers by both axes', async () => {
     const tree: WorktreeIdentity = { ownerUid: 1000, root: '/tmp/test-tree' };
     const canvas = sampleAvaloniaCanvas(tree);
     const member = canvas.members[0]!;
     const input = {
       eligible: true,
-      story: member.story,
-      variant: null,
+      session: 'sess-1',
       request: {
         memberId: member.id,
-        sessionId: 'sess-1',
+        priority: 'visible' as const,
+        graphDigest: member.graphDigest,
         sourceRevision: member.sourceRevision,
-        graphId: member.graphId,
-        graphRevision: member.graphRevision,
         assignment: member.assignment,
         boot: bootFor(member),
       },
     };
     expect(previewState(undefined, input, false)).toBe('unscheduled');
-    expect(previewState({ loadingKey: canonicalJson(input), loading: true }, input, false)).toBe('loading');
-    // Stale image from a prior key must stay marked 'stale' (never 'current') while loading a new key!
-    const priorResult = {
-      status: 'current' as const,
-      image: { mime: 'image/png' as const, base64: makeTinyPng().toString('base64') },
-      receipt: {} as never,
-    };
-    expect(
-      previewState(
-        { key: 'old-key', result: priorResult, loadingKey: canonicalJson(input), loading: true },
-        input,
-        false,
-      ),
-    ).toBe('stale');
-    expect(
-      previewState(
-        { key: canonicalJson(input), result: { status: 'unavailable', message: 'nope' }, loading: false },
-        input,
-        false,
-      ),
-    ).toBe('unavailable');
-    expect(previewState(undefined, { ...input, eligible: false }, true)).toBe('unavailable');
-
-    // Prune keeps image-bearing entries bounded to maxImages prioritizing preferredOrder.
-    const bigEntries: Record<string, PreviewEntry> = {};
-    const order: string[] = [];
-    for (let i = 0; i < 140; i++) {
-      const id = `m-${i}`;
-      order.push(id);
-      bigEntries[id] = { key: id, result: priorResult, loading: false };
-    }
-    const pruned = prunePreviewEntries(bigEntries, order, 128);
-    expect(Object.keys(pruned).length).toBe(128);
-    expect(pruned['m-0']).toBeDefined();
-    expect(pruned['m-127']).toBeDefined();
-    expect(pruned['m-128']).toBeUndefined();
-
-    // Verify progressive queue visits all 72 (>64) visible members with bounded concurrency.
-    const items = Array.from({ length: 72 }, (_, i) => i);
-    const visited: number[] = [];
-    let active = 0;
-    let maxActive = 0;
-    const abort = new AbortController();
-    await runProgressivePreviewQueue(items, CLIENT_PREVIEW_CONCURRENCY, abort.signal, async (item) => {
-      active++;
-      maxActive = Math.max(maxActive, active);
-      await Bun.sleep(1);
-      visited.push(item);
-      active--;
-    });
-    expect(visited.length).toBe(72);
-    expect(new Set(visited).size).toBe(72);
-    expect(maxActive).toBeLessThanOrEqual(CLIENT_PREVIEW_CONCURRENCY);
+    const { priority, ...request } = input.request;
+    const inputKey = canonicalJson({ ...input, request });
+    expect(previewState({ inputKey }, input, false)).toBe('loading');
+    const image = {} as HTMLImageElement;
+    const result = { memberId: member.id, status: 'current' as const, key: 'new', tiers: [] };
+    expect(previewState({ inputKey, image, result, imageKey: 'old' }, input, false)).toBe('stale');
+    expect(previewState({ inputKey, image, result, imageKey: 'new' }, input, false)).toBe('current');
+    expect(previewState(undefined, input, true)).toBe('unavailable');
+    const tiers = [512, 1280, 1920].map((width) => ({ width, height: width, sha256: '', tier: 's' as const }));
+    expect(chooseTier(tiers, 400, 513)?.width).toBe(1280);
+    expect(chooseTier(tiers, 2000, 400)?.width).toBe(1920);
   });
 });
 
-describe('Service independent Avalonia projection, registry rollback, verifier, and preview cache', () => {
+describe('Service independent Avalonia projection, registry rollback, and verifier', () => {
   test('verifyDevIndex independently projects Avalonia canvases and rejects forged manifests or sibling collisions', () => {
     const tree: WorktreeIdentity = { ownerUid: 1000, root: '/tmp/test-tree' };
     const canvas = sampleAvaloniaCanvas(tree, 'inc-verify');
@@ -415,7 +330,6 @@ describe('Service independent Avalonia projection, registry rollback, verifier, 
       };
 
       const regFile = path.join(dbDir, 'canvases.sqlite');
-      const prevFile = path.join(dbDir, 'previews.sqlite');
       const reg = new CanvasRegistry(regFile, { localTest: true });
       // Insert pre-upgrade web row directly into SQLite and verify strict parse + byte-identical shape.
       reg.db
@@ -431,64 +345,6 @@ describe('Service independent Avalonia projection, registry rollback, verifier, 
       expect('renderer' in readBack!).toBe(false);
       expect('overviewMode' in readBack!).toBe(false);
       expect(canonicalJson(readBack)).toBe(canonicalJson(preUpgradeWebRow));
-
-      // Verify persisted policy v1 web preview survives upgrade as stale offline fallback.
-      const verifier = new CanvasVerifier(reg, 'http://127.0.0.1:47621', null, null);
-      const previews = new CanvasPreviewCache(prevFile, reg, verifier);
-      const webBoot = bootFor(preUpgradeWebRow.members[0]!);
-      const webEffective = await assignmentIdentity(
-        {
-          story: preUpgradeWebRow.members[0]!.story,
-          variant: null,
-          args: {},
-          globals: {},
-          selection: [],
-          playMode: 'auto',
-        },
-        webBoot,
-      );
-      const webReceipt = {
-        identity: {
-          sessionId: 'old-session',
-          canvasId: webCanvasId,
-          sourceRevision: preUpgradeWebRow.members[0]!.sourceRevision,
-          graphId: preUpgradeWebRow.members[0]!.graphId,
-          graphRevision: 1,
-          bootId: webEffective.bootId,
-        },
-        documentId: 'doc-1',
-        generation: 1,
-        assignment: webEffective.assignment,
-        boot: webEffective.boot,
-        digest: webEffective.digest,
-        completed: 'document-disposed' as const,
-      };
-      const v1Key = hashData([
-        1,
-        webReceipt.identity.sessionId,
-        webReceipt.identity.canvasId,
-        webMemberId,
-        webReceipt.identity.sourceRevision,
-        webReceipt.identity.graphId,
-        webReceipt.identity.graphRevision,
-        webReceipt.digest,
-      ]);
-      // Insert pre-upgrade policy v1 row directly.
-      const dbRef = (previews as unknown as { db: CanvasRegistry['db'] }).db;
-      dbRef
-        .prepare('INSERT INTO previews(key,canvas_id,member_id,receipt,image,touched) VALUES(?,?,?,?,?,?)')
-        .run(v1Key, webCanvasId, webMemberId, JSON.stringify(webReceipt), makeTinyPng(), Date.now());
-
-      const offlineFallback = await previews.get(webCanvasId, {
-        memberId: webMemberId,
-        sessionId: null,
-        sourceRevision: preUpgradeWebRow.members[0]!.sourceRevision,
-        graphId: preUpgradeWebRow.members[0]!.graphId,
-        graphRevision: 1,
-        assignment: preUpgradeWebRow.members[0]!.assignment,
-        boot: webBoot,
-      });
-      expect(offlineFallback.status).toBe('stale');
 
       // Now register a live Avalonia canvas and verify avaloniaManifest is stripped from PublicCanvas
       // and CanvasVerifier uses the 25s Avalonia deadline.
@@ -542,7 +398,6 @@ describe('Service independent Avalonia projection, registry rollback, verifier, 
       );
       expect(badBootCheck.runtime).toBe('fail');
 
-      await previews.close();
       await reg.close();
       await reg2.close();
     } finally {

@@ -20,8 +20,8 @@ import { isReviewId, readReviewConfig } from '../shared/reviewConfig';
 import { fetchStorybookJson } from '../shared/storybookFetch';
 import type { ServerEvent } from '../shared/types';
 import { hostUrl, type NavigateTarget, type Shell } from '../shared/types';
-import type { CanvasPreviewCache } from './canvas-previews';
 import { type CanvasRegistry, CanvasRegistryError } from './canvas-registry';
+import type { CanvasRenders } from './canvas-renders';
 import type { CanvasVerifier } from './canvas-verifier';
 import { type PeerCred, peerCred } from './peercred';
 import { RegistryError, type ReviewRegistry } from './reviews';
@@ -30,7 +30,7 @@ import { summarize } from './telemetry';
 export interface SocketDeps {
   registry: ReviewRegistry;
   canvases?: CanvasRegistry;
-  canvasPreviews?: Pick<CanvasPreviewCache, 'purge'>;
+  canvasRenders?: Pick<CanvasRenders, 'purge'>;
   canvasVerifier?: CanvasVerifier;
   navigateCanvas?: (target: CanvasNavigateTarget) => void;
   hostOrigin: string;
@@ -86,9 +86,9 @@ export async function handleAgentRequest(deps: SocketDeps, actor: string, req: u
     if (!parsed.success) return fail('invalid', 'Invalid Canvas removal request');
     const uid = /^agent:(\d+)$/.exec(actor);
     if (!uid) return fail('forbidden', 'Attested owner required');
-    if (!deps.canvases || !deps.canvasPreviews) return fail('unavailable', 'Canvas storage unavailable');
+    if (!deps.canvases || !deps.canvasRenders) return fail('unavailable', 'Canvas storage unavailable');
     try {
-      return { ok: true, result: await deps.canvases.remove(Number(uid[1]), parsed.data, deps.canvasPreviews) };
+      return { ok: true, result: await deps.canvases.remove(Number(uid[1]), parsed.data, deps.canvasRenders) };
     } catch (error) {
       if (error instanceof CanvasRegistryError) return fail(error.code, error.message);
       return fail('unavailable', 'Canvas removal storage failure');

@@ -1,3 +1,82 @@
+# Local overview fluency
+
+Run on Hawk in the pinned development shell. Set `ADOPTER` to the absolute
+path of the adopter worktree. Keep the output directory outside the repository.
+The harness uses the built Host, a temporary service registry and agent socket,
+the actual dev CLI with a loopback route double, and separate Chromium processes
+for the Host and capture lanes. It makes no deployed service or route changes.
+
+```bash
+export RECEIPT="$(mktemp -d "$TMPDIR/fluency.XXXXXX")"
+nix develop
+bun install --frozen-lockfile
+just format-deps
+(cd packages && bun run build:index)
+just build-host
+export CONSTRUCT_INDEX_BIN="$PWD/packages/dist/index-canvas"
+export CONSTRUCT_CHROMIUM="$(nix build --no-link --print-out-paths --impure --expr \
+  "(builtins.getFlake \"git+file://$PWD\").inputs.nixpkgs.legacyPackages.x86_64-linux.chromium")/bin/chromium"
+bun tools/canvas-measure/run.ts fluency "$RECEIPT/synthetic"
+bun tools/canvas-measure/run.ts fluency "$RECEIPT/adopter" "$ADOPTER"
+```
+
+Each command runs three independent trials. The generated workload contains
+80 Frames. For the adopter workload the harness locates the 78-Frame Canvas,
+copies its project including installed dependencies into a disposable Git
+tree and removes unrelated Canvas declarations there. All edits and owner
+processes use that copy. The harness fills the store, restarts dev and opens
+a fresh Host context at 1920 × 1080, DPR 1. It records Linux load averages,
+Chromium version, navigation through visible image decode, state batch sizes,
+overview iframe count and capture starts. The two successive warm selections
+report script resource timing bytes including transfer overhead. Enter to a
+visible ready iframe measures warm promotion.
+
+The gesture trace contains 120 pan and 120 zoom wheel updates driven by rAF.
+Each interval includes the overlap of Chromium main-thread RunTask spans
+with consecutive user timing marks. Pan intervals use the rAF timestamps.
+The edit clock starts before the first Story file write and ends when the
+first Frame displays a different decoded image URL after a visible decorator edit. Keep all `run-N.json`
+files and `summary.json`. Percentiles are nearest rank over pooled samples.
+Timing limits are manual acceptance criteria only.
+
+## Hawk receipt for the static overview
+
+Chromium 158.0.8127.88 on Linux x86-64, three serial runs per workload.
+All durations below are in milliseconds. Each timing cell reports pooled p95,
+with p99 for work and the maximum for intervals in parentheses. The trace
+counts wall time inside renderer main-thread tasks, including preemption.
+
+| Metric | 80 Frames | Adopter Canvas | Limit |
+| --- | --- | --- | --- |
+| Stored open | 271.8 | 443.3 | 1,000 |
+| Pan and zoom work | 2.468 (2.651) | 3.981 (5.055) | 4 (8.3 p99) |
+| Pan interval | 16.722 (16.8) | 16.8 (33.4) | 17.5 (50 max) |
+| Warm open | 30.2 | 35.8 | 300 |
+| Story edit | 1089.45 | 2306.365 | 3,000 |
+| Restart captures | 0 | 0 | 0 |
+| Unselected overview iframes | 0 | 0 | 0 |
+
+All pooled rows passed. One-minute load at navigation was 13.11, 10.26 and
+7.93 for the generated Canvas and 20.78, 24.71 and 17.87 for the adopter.
+The adopter has little headroom. Its individual work p95 values were
+4.312, 3.979, 3.174 ms. Zoom cost more than pan. Earlier concurrent
+profiling before viewport containment measured 4.618 ms pooled work p95 and
+33.3 ms pan interval p95 on the adopter, with one interval over 50 ms.
+The load also changed, so the measurements cannot isolate the effect of
+containment. Raw profiles and incomplete instrumentation trials were kept
+separately from the six serial acceptance runs.
+
+The first batch contained all members in each run. The gate separately
+checks gesture commits, per-key completion refresh and edit capture scope.
+
+| Adopter run | Cold script decoded (B) | Cold transfer (B) | Second transfer (B) |
+| --- | --- | --- | --- |
+| 1 | 5874145 | 2543188 | 31722 |
+| 2 | 5874175 | 2543491 | 31722 |
+| 3 | 5874145 | 2543162 | 31722 |
+
+Script limits are 12 MB decoded, 3 MB transferred and under 200 kB on the second Frame.
+
 # T12 preliminary measurement
 
 Run this harness from the Construct task worktree with a deployed P2 Host and

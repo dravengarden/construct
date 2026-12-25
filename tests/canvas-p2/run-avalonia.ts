@@ -1,7 +1,7 @@
 // End-to-end Avalonia WebAssembly conformance test:
 // Real pinned .NET 10 + wasm-tools, real Construct.Avalonia SDK, real owner
 // construct dev (pure-C# skipping Vite + mixed TS+C#), real CanvasRegistry,
-// real CanvasVerifier + CanvasPreviewCache (policy v2, crisp 1x up to 1920px),
+// real CanvasVerifier + CanvasRenders,
 // real Host bundle in headless Chromium (0 live WASM in overview, Focus live
 // interactive WASM + force-cache blobs + immediate disposeDocument on leave,
 // desktop-only controls, mid-mount dispose, warm <=10s rebuild, MSBuild
@@ -26,8 +26,11 @@ import { isAvaloniaPublicCanvas } from '../../packages/construct-core/src/regist
 import { chromium } from '../../packages/node_modules/playwright';
 import { chromiumArgs, chromiumPath } from '../../packages/scripts/chromium';
 import { admissionFor, type IssuedJob } from '../../service/canvas-verifier';
+import { captureImages } from '../../service/render-images';
+import type { Cdp } from '../../service/snapshots';
 import { canvasUrl } from '../../shared/canvasNavigation';
 import { devHarness, formatRoot, ownerCli, realTree, untilValue } from './dev-harness';
+import { storedRender } from './render-fixture';
 
 function copyConformanceAvalonia(destDir: string) {
   const srcDir = path.join(formatRoot, 'conformance/avalonia');
@@ -106,29 +109,18 @@ async function runAvaloniaBrowserJob(job: IssuedJob) {
   try {
     const response = await page.goto(job.url, { waitUntil: 'domcontentloaded' });
     assert.equal(response?.status(), 200, `Job page returned ${response?.status()}`);
-    let image: { mime: 'image/png'; base64: string } | undefined;
     const deadline = performance.now() + job.config.deadlineMs * (job.config.mode === 'preview' ? 3 : 2) + 5000;
     for (;;) {
       assert(performance.now() < deadline, `Avalonia job timed out; errors=${JSON.stringify(errors.slice(-10))}`);
-      if (job.config.mode === 'preview' && !image) {
+      if (job.config.mode === 'preview' && !job.output) {
         const frozen = (await page.evaluate(() => Reflect.get(window, '__constructJobFrozen') ?? null)) as {
           jobId: string;
           documentId: string;
         } | null;
         if (frozen?.jobId === job.config.jobId && frozen.documentId === job.config.documentId) {
-          const maxEdge = job.config.overviewMode === 'thumbnail' ? 1920 : 512;
-          const scale = Math.min(
-            1,
-            maxEdge / (Math.max(boot.viewport.width, boot.viewport.height) * boot.viewport.dpr),
-          );
           const cdp = await context.newCDPSession(page);
           try {
-            const shot = (await cdp.send('Page.captureScreenshot', {
-              format: 'png',
-              captureBeyondViewport: false,
-              clip: { x: 0, y: 0, width: boot.viewport.width, height: boot.viewport.height, scale },
-            })) as { data: string };
-            image = { mime: 'image/png', base64: shot.data };
+            job.output = await captureImages(cdp as unknown as Cdp, '', boot.viewport);
           } finally {
             await cdp.detach();
             await page.evaluate((id) => {
@@ -142,9 +134,7 @@ async function runAvaloniaBrowserJob(job: IssuedJob) {
         if ((result as { status?: string }).status !== 'pass') {
           console.error('Avalonia verifier non-pass:', JSON.stringify(result), 'errors:', errors.slice(-10));
         }
-        return job.config.mode === 'preview' && image && (result as { status?: string }).status === 'pass'
-          ? { ...(result as object), image }
-          : result;
+        return result;
       }
       await Bun.sleep(50);
     }
@@ -209,21 +199,20 @@ try {
   console.log(`  Online check verified all ${onlineJson.members.length} Avalonia WASM frames.`);
 
   // ---------------------------------------------------------------------------
-  // 2. Crisp 1x overview screenshot (policy v2, 1280x800, <= 1 MiB) + determinism
+  // 2. Crisp 1x overview screenshot (1280x800, <= 1 MiB) + determinism
   // ---------------------------------------------------------------------------
-  console.log('[3/7] Verifying crisp 1x overview preview capture (policy v2) & determinism...');
+  console.log('[3/7] Verifying crisp 1x overview render capture & determinism...');
   const idleMember = canvas().members.find((m) => m.title === 'Idle · Light')!;
   const idleAdmission = await admissionFor(canvas(), idleMember);
   const previewReq = {
     memberId: idleMember.id,
-    sessionId: canvas().sessionId,
+    graphDigest: idleMember.graphDigest,
+    priority: 'visible' as const,
     sourceRevision: idleMember.sourceRevision,
-    graphId: idleMember.graphId,
-    graphRevision: idleMember.graphRevision,
     assignment: idleMember.assignment,
     boot: idleAdmission.boot,
   };
-  const preview1 = await f.previews.get(canvas().id, previewReq);
+  const preview1 = await storedRender(f, canvas().id, previewReq);
   assert.equal(preview1.status, 'current', JSON.stringify(preview1));
   if (preview1.status !== 'current') throw new Error('Expected current preview');
   const dims1 = pngDimensions(preview1.image.base64);
@@ -232,13 +221,18 @@ try {
   assert(dims1.bytes <= 1024 * 1024, `PNG exceeded 1 MiB: ${dims1.bytes}`);
 
   // Second direct verifier capture proves repeated capture determinism in Software2D mode.
-  const capture2 = await f.verifier.capture(canvas().id, previewReq);
+  const capture2 = await f.verifier.execute(0, canvas().id, idleMember.id, previewReq.boot, {
+    ...previewReq,
+    sessionId: canvas().sessionId,
+    graphId: idleMember.graphId,
+    graphRevision: idleMember.graphRevision,
+  });
   assert.equal(capture2.check.runtime, 'pass');
-  assert(capture2.image, 'Second capture missing image');
-  const dims2 = pngDimensions(capture2.image!.base64);
+  const repeated = capture2.output!.images.at(-1)!.data.toString('base64');
+  const dims2 = pngDimensions(repeated);
   assert.equal(dims2.width, 1280);
   assert.equal(dims2.height, 800);
-  assert.equal(capture2.image!.base64, preview1.image.base64, 'Repeated Software2D capture must be pixel-identical');
+  assert.equal(repeated, preview1.image.base64, 'Repeated Software2D capture must be pixel-identical');
   console.log(
     `  Crisp 1x preview verified: ${dims1.width}x${dims1.height}, ${dims1.bytes} bytes, pixel-deterministic.`,
   );

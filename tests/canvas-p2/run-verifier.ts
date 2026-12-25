@@ -204,7 +204,6 @@ try {
     assert(await verifiedReceiptIdentity(result.receipt));
     const frozen = f.verifier.jobs.issue(await admissionFor(single, single.members[0]!), 15000, 'preview');
     try {
-      frozen.render = true;
       const captured = verificationResultSchema.parse(await alternateRunner(frozen));
       assert.equal(captured.status, 'pass');
       assert.deepEqual(

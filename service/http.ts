@@ -7,13 +7,12 @@
 import { timingSafeEqual } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
-import { previewRequestSchema, renderBatchSchema } from '../packages/construct-core/src/preview-contract';
+import { renderBatchSchema } from '../packages/construct-core/src/preview-contract';
 import { boundedJson } from '../packages/construct-core/src/wire';
 import { type CanvasNavigateTarget, canvasDocumentPolicy, canvasIdSchema } from '../shared/canvasNavigation';
 import { LIMITS } from '../shared/limits';
 import type { ServerEvent } from '../shared/types';
 import { storyBarResult } from './bars';
-import type { CanvasPreviewCache } from './canvas-previews';
 import { type CanvasRegistry, CanvasRegistryError } from './canvas-registry';
 import type { CanvasRenders } from './canvas-renders';
 import type { InternalCanvasJobs } from './canvas-verifier';
@@ -26,7 +25,6 @@ export interface AppDeps {
   canvases?: CanvasRegistry;
   canvasJobs?: InternalCanvasJobs;
   canvasRenders?: CanvasRenders;
-  canvasPreviews?: CanvasPreviewCache;
   snapshots?: SnapshotService;
   hostDir: string | null;
   hostOrigin: string;
@@ -181,7 +179,8 @@ export function createFetchHandler(deps: AppDeps): (req: Request) => Promise<Res
     const id = url.searchParams.get('canvas');
     if (url.searchParams.getAll('canvas').length !== 1 || !canvasIdSchema.safeParse(id).success)
       return err(400, 'invalid', 'Invalid Canvas id');
-    await deps.canvases.poll();
+    // The registry expires leases on read. Serve the exact registered policy
+    // immediately, then revalidate before the Host admits any live document.
     const canvas = deps.canvases.detail(id!);
     if (!canvas) return err(404, 'not_found', 'Canvas not registered');
     const policy = canvasDocumentPolicy(canvas, deps.hostOrigin);
@@ -353,21 +352,6 @@ export function createFetchHandler(deps: AppDeps): (req: Request) => Promise<Res
       const results = deps.canvasRenders?.batch(id, parsed.data, false, url.searchParams.get('retry') === '1');
       return results ? json(results) : err(404, 'not_found', 'Unknown Canvas');
     }
-    const previewMatch = /^\/api\/canvases\/([^/]+)\/preview$/.exec(p);
-    if (req.method === 'POST' && previewMatch) {
-      let id: string;
-      try {
-        id = decodeURIComponent(previewMatch[1]!);
-      } catch {
-        return err(400, 'invalid', 'Invalid Canvas id');
-      }
-      if (!canvasIdSchema.safeParse(id).success) return err(400, 'invalid', 'Invalid Canvas id');
-      if (!deps.canvasPreviews) return err(503, 'unavailable', 'Canvas thumbnail cache unavailable');
-      const body = await readJsonBody(req);
-      if (body instanceof Response) return body;
-      if (!previewRequestSchema.safeParse(body).success) return err(400, 'invalid', 'Invalid thumbnail request');
-      return json(await deps.canvasPreviews.get(id, body));
-    }
     const capabilityMatch = /^\/api\/canvases\/([^/]+)\/layout-capability$/.exec(p);
     if (req.method === 'POST' && capabilityMatch) {
       let id: string;
@@ -394,6 +378,7 @@ export function createFetchHandler(deps: AppDeps): (req: Request) => Promise<Res
         return err(400, 'invalid', 'Invalid Canvas id');
       }
       if (!canvasIdSchema.safeParse(id).success) return err(400, 'invalid', 'Invalid Canvas id');
+      if (url.searchParams.get('admit') === '1') await deps.canvases?.poll();
       const canvas = deps.canvases?.detail(id);
       return canvas ? json({ canvas }) : err(404, 'not_found', 'Canvas not registered');
     }

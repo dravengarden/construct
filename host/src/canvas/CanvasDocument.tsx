@@ -80,6 +80,7 @@ export function CanvasDocument({ policy }: { policy: CanvasDocumentPolicy }) {
     leavingRef = useRef(false);
   const [saving, setSaving] = useState(false),
     mutation = useRef<AbortController | null>(null);
+  const renderEvents = useRef<(keys?: string[]) => void>(() => {});
   const gesture = useRef(false);
   const gestureEpoch = useRef(0);
   const [settled, setSettled] = useState(0);
@@ -195,11 +196,35 @@ export function CanvasDocument({ policy }: { policy: CanvasDocumentPolicy }) {
     refreshCanvases();
     void api.reviews().then(setReviews, () => undefined);
   }, [refreshCanvases]);
+  const initialAdmission = useRef<Promise<PublicCanvas> | null>(null);
+  const verifiedSource = useRef(!policy.origin);
   const refresh = useCallback(async () => {
     const seq = ++refreshSequence.current;
     try {
-      let detail = await api.canvas(policy.canvasId);
+      // Render the saved index while the owner connection is being checked.
+      // Only the verified response may unblock the pool and layout writer.
+      if (!verifiedSource.current && !initialAdmission.current) {
+        blockedRef.current = true;
+        setBlocked(true);
+        void api.canvas(policy.canvasId).then(
+          (snapshot) => {
+            if (
+              !initialAdmission.current ||
+              leavingRef.current ||
+              canvasRef.current ||
+              canonicalJson(canvasDocumentPolicy(snapshot, location.origin)) !== canonicalJson(policy)
+            )
+              return;
+            setCanvas(snapshot);
+          },
+          () => undefined,
+        );
+        initialAdmission.current = api.canvas(policy.canvasId, true);
+      }
+      let detail = await (initialAdmission.current ?? api.canvas(policy.canvasId));
       if (seq !== refreshSequence.current || leavingRef.current) return;
+      verifiedSource.current = true;
+      initialAdmission.current = null;
       const next = canvasDocumentPolicy(detail, location.origin);
       if (canonicalJson(next) !== canonicalJson(policy)) {
         // A response CSP is immutable, including same-origin incarnation
@@ -227,6 +252,7 @@ export function CanvasDocument({ policy }: { policy: CanvasDocumentPolicy }) {
       setBlocked(false);
     } catch (error) {
       if (seq !== refreshSequence.current || leavingRef.current) return;
+      initialAdmission.current = null;
       stopAdmission();
       const absent = error instanceof ApiError && error.status === 404 && error.code === 'not_found';
       if (absent) {
@@ -253,6 +279,7 @@ export function CanvasDocument({ policy }: { policy: CanvasDocumentPolicy }) {
     refreshSources();
     const unsubscribe = subscribeEvents(
       (event) => {
+        if (event.type === 'canvas-renders' && event.id === policy.canvasId) renderEvents.current(event.keys);
         if (event.type === 'canvas-changed' || event.type === 'canvas-removed') {
           refreshSources();
           if (event.type === 'canvas-removed' ? event.id === policy.canvasId : event.ids.includes(policy.canvasId))
@@ -275,6 +302,7 @@ export function CanvasDocument({ policy }: { policy: CanvasDocumentPolicy }) {
         } else if (event.type === 'review-changed' || event.type === 'review_updated') refreshSources();
       },
       () => {
+        renderEvents.current();
         void refresh();
         refreshSources();
       },
@@ -719,27 +747,35 @@ export function CanvasDocument({ policy }: { policy: CanvasDocumentPolicy }) {
     return [...canvas.members]
       .sort(
         (a, b) =>
-          (a.id === view.selected ? -1 : b.id === view.selected ? 1 : 0) ||
           Number(order.get(b.id)?.visible ?? false) - Number(order.get(a.id)?.visible ?? false) ||
-          (order.get(a.id)?.distance ?? Infinity) - (order.get(b.id)?.distance ?? Infinity) ||
-          a.id.localeCompare(b.id),
+          Number(b.id === view.selected) - Number(a.id === view.selected) ||
+          // Keep visible siblings in reading order. Rank offscreen prefetch by distance.
+          (order.get(a.id)?.visible
+            ? 0
+            : (order.get(a.id)?.distance ?? Infinity) - (order.get(b.id)?.distance ?? Infinity)),
       )
       .map((member) => ({
-        eligible: !blocked && !leaving && canvas.status === 'live' && member.status === 'static-only',
-        story: member.story,
-        variant: member.variant,
+        eligible: !leaving && canvas.status === 'live' && member.status === 'static-only',
+        session: canvas.sessionId,
         request: {
           memberId: member.id,
-          sessionId: canvas.sessionId,
+          priority: order.get(member.id)?.visible ? ('visible' as const) : ('other' as const),
           sourceRevision: member.sourceRevision,
-          graphId: member.graphId,
-          graphRevision: member.graphRevision,
+          graphDigest: member.graphDigest,
           assignment: assignmentFor(member),
           boot: boot(member),
         },
       }));
-  }, [canvas, view.selected, visible, boot, blocked, leaving, assignmentFor]);
-  const previews = useCanvasPreviews(policy.canvasId, inputs, gesture.current || leaving || playback.active);
+  }, [canvas, view.selected, visible, boot, leaving, assignmentFor]);
+  const previews = useCanvasPreviews(
+    policy.canvasId,
+    inputs,
+    zoom,
+    gesture,
+    refresh,
+    renderEvents,
+    !!staged || visible.length > 0,
+  );
   const inputByMember = useMemo(() => new Map(inputs.map((input) => [input.request.memberId, input])), [inputs]);
   const previewKeys = useMemo(
     () => new Map(inputs.map((input) => [input.request.memberId, canonicalJson(input)])),
@@ -930,7 +966,7 @@ export function CanvasDocument({ policy }: { policy: CanvasDocumentPolicy }) {
       ) : (
         <Backdrop glow={null}>
           <Typography sx={{ m: 'auto', color: tokens.textMuted }}>
-            {blocked ? 'Canvas unavailable' : 'Loading Canvas…'}
+            {blocked && !initialAdmission.current ? 'Canvas unavailable' : 'Loading Canvas…'}
           </Typography>
         </Backdrop>
       )}
@@ -966,7 +1002,15 @@ export function CanvasDocument({ policy }: { policy: CanvasDocumentPolicy }) {
         </Pill>
         {canvas && (
           <Glass sx={{ px: 1.5, py: 0.75, fontSize: 12, color: tokens.textSecondary }}>
-            {leaving ? 'Reopening' : blocked ? 'Unavailable' : canvas.status === 'live' ? 'Live source' : canvas.status}
+            {leaving
+              ? 'Reopening'
+              : initialAdmission.current
+                ? 'Connecting'
+                : blocked
+                  ? 'Unavailable'
+                  : canvas.status === 'live'
+                    ? 'Live source'
+                    : canvas.status}
             {!writable && ' · Read-only'}
             {canvas.layout.state === 'invalid' && ' · Invalid layout'}
           </Glass>

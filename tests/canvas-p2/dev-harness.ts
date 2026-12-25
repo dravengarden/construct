@@ -13,8 +13,8 @@ import type {
   RouteReceipt,
   RouteRetire,
 } from '../../packages/construct-core/src/registry-contract';
-import { CanvasPreviewCache } from '../../service/canvas-previews';
 import { CanvasRegistry } from '../../service/canvas-registry';
+import { CanvasRenders } from '../../service/canvas-renders';
 import { ConditionalRouteFake } from '../../service/canvas-routes';
 import { CanvasVerifier, type JobRunner } from '../../service/canvas-verifier';
 import { createFetchHandler, EventHub } from '../../service/http';
@@ -118,6 +118,8 @@ export function realTree(parent: string, name: string, project = '') {
 export async function devHarness(options?: {
   browserHost?: boolean;
   runner?: JobRunner;
+  cdpUrl?: string;
+  prerender?: boolean;
   testFetch?: (request: Request) => Response | undefined | Promise<Response | undefined>;
 }) {
   const scratch = fs.mkdtempSync(path.join(tmpdir(), 'construct-p2-dev-'));
@@ -162,10 +164,13 @@ export async function devHarness(options?: {
   const registry = new CanvasRegistry(path.join(scratch, 'canvas.sqlite'), {
     routes: route,
     localTest: true,
-    emit: (e) => events.emit(e),
+    emit: (e) => {
+      events.emit(e);
+      if (options?.prerender && e.type === 'canvas-changed') for (const id of e.ids) renders.changed(id);
+    },
   });
-  const verifier = new CanvasVerifier(registry, effectiveHostOrigin, hostDir, options?.runner ?? null);
-  const previews = new CanvasPreviewCache(path.join(scratch, 'previews.sqlite'), registry, verifier);
+  const verifier = new CanvasVerifier(registry, effectiveHostOrigin, hostDir, options?.runner ?? null, options?.cdpUrl);
+  const renders = new CanvasRenders(path.join(scratch, 'previews.sqlite'), registry, verifier, (e) => events.emit(e));
   const legacyStore = new ReviewStore(path.join(scratch, 'legacy.sqlite')),
     legacy = new ReviewRegistry(legacyStore, () => undefined);
   const sockPath = path.join(scratch, 'agent.sock');
@@ -174,7 +179,7 @@ export async function devHarness(options?: {
     canvases: registry,
     hostOrigin: effectiveHostOrigin,
     canvasVerifier: verifier,
-    canvasPreviews: previews,
+    canvasRenders: renders,
     emit: (e) => events.emit(e),
     allowedUids: [uid],
   });
@@ -184,7 +189,7 @@ export async function devHarness(options?: {
     canvases: registry,
     hostDir,
     canvasJobs: verifier.jobs,
-    canvasPreviews: previews,
+    canvasRenders: renders,
     events,
     hostOrigin: effectiveHostOrigin,
     csrfToken: 'test-csrf',
@@ -282,7 +287,7 @@ export async function devHarness(options?: {
     hostFetch,
     hostOrigin: effectiveHostOrigin,
     verifier,
-    previews,
+    renders,
     tree(name = 'repo', project = '') {
       const t = realTree(scratch, name, project);
       trees.push(t);
@@ -317,7 +322,7 @@ export async function devHarness(options?: {
     async dispose() {
       for (const p of processes) await p.stop();
       await new Promise<void>((resolve) => socket.close(() => resolve()));
-      await previews.close();
+      await renders.close();
       await registry.close();
       legacyStore.close();
       routeServer.stop(true);

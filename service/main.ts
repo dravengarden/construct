@@ -5,7 +5,6 @@ import path from 'node:path';
 import { LIMITS } from '../shared/limits';
 import { BarJobs } from './bars';
 import type { DevFetcher } from './canvas-index';
-import { CanvasPreviewCache } from './canvas-previews';
 import { CanvasRegistry } from './canvas-registry';
 import { CanvasRenders } from './canvas-renders';
 import type { RouteReader } from './canvas-routes';
@@ -86,11 +85,6 @@ export function serve(opts: ServeOptions): { stop(): void } {
     opts.hostDir,
     opts.canvasRunner ?? null,
     opts.cdpUrl,
-  );
-  const canvasPreviews = new CanvasPreviewCache(
-    path.join(opts.stateDir, 'canvas-previews.sqlite'),
-    canvases,
-    canvasVerifier,
   );
   renders = new CanvasRenders(path.join(opts.stateDir, 'canvas-previews.sqlite'), canvases, canvasVerifier, (e) =>
     events.emit(e),
@@ -276,7 +270,6 @@ export function serve(opts: ServeOptions): { stop(): void } {
       registry,
       canvases,
       canvasJobs: canvasVerifier.jobs,
-      canvasPreviews,
       canvasRenders: renders,
       snapshots,
       hostDir: opts.hostDir,
@@ -291,12 +284,7 @@ export function serve(opts: ServeOptions): { stop(): void } {
   const sock = startAgentSocket(sockPath, {
     registry,
     canvases,
-    canvasPreviews: {
-      purge(id) {
-        renders.purge(id);
-        canvasPreviews.purge(id);
-      },
-    },
+    canvasRenders: renders,
     canvasVerifier,
     navigateCanvas: (target) => events.navigateCanvas(target),
     hostOrigin: opts.hostOrigin,
@@ -315,7 +303,7 @@ export function serve(opts: ServeOptions): { stop(): void } {
       clearInterval(poll);
       clearInterval(sbPoll);
       clearInterval(canvasPoll);
-      void Promise.all([renders.close(), canvasPreviews.close()]).finally(() => canvases.close());
+      void renders.close().finally(() => canvases.close());
       server.stop(true);
       sock.close();
       store.close();

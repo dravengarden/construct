@@ -4,6 +4,7 @@ import path from 'node:path';
 import { chromium, type Frame, type Page } from '../../packages/node_modules/playwright';
 import { chromiumArgs, chromiumPath } from '../../packages/scripts/chromium';
 import type { IssuedJob } from '../../service/canvas-verifier';
+import { formats, validateImage } from '../../service/render-images';
 import { devHarness } from './dev-harness';
 
 export async function browserHarness() {
@@ -27,7 +28,6 @@ export async function browserHarness() {
     const page = await context.newPage();
     try {
       await page.goto(job.url, { waitUntil: 'domcontentloaded' });
-      let image: { mime: 'image/png'; base64: string } | undefined;
       if (job.config.mode === 'preview') {
         await page.waitForFunction(
           () => !!Reflect.get(window, '__constructJobFrozen') || !!Reflect.get(window, '__constructJobResult'),
@@ -42,7 +42,10 @@ export async function browserHarness() {
             clip: { x: 0, y: 0, width: boot.viewport.width, height: boot.viewport.height },
             scale: 'css',
           });
-          image = { mime: 'image/png', base64: Buffer.from(bytes).toString('base64') };
+          job.output = {
+            images: [validateImage(Buffer.from(bytes), formats[0], boot.viewport.width, boot.viewport.height)],
+            message: '',
+          };
           await page.evaluate((id) => Reflect.set(window, '__constructJobContinue', id), job.config.jobId);
         }
       }
@@ -50,7 +53,7 @@ export async function browserHarness() {
         timeout: job.config.deadlineMs * 2 + 5000,
       });
       const result = await page.evaluate(() => Reflect.get(window, '__constructJobResult'));
-      return result.status === 'pass' && image ? { ...result, image } : result;
+      return result;
     } finally {
       await context.close();
     }

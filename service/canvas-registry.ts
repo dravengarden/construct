@@ -22,7 +22,7 @@ import type { CanvasRemoveRequest, CanvasSummary } from '../shared/canvasNavigat
 import { CanvasInputError, hashData, type WorktreeIdentity, worktreeId } from '../shared/canvasPaths';
 import type { ServerEvent } from '../shared/types';
 import { boundedDevFetch, type DevFetcher, verifyDevIndex } from './canvas-index';
-import type { CanvasPreviewCache } from './canvas-previews';
+import type { CanvasRenders } from './canvas-renders';
 import { disabledRoutes, type RouteReader, sameRoute } from './canvas-routes';
 import { HawkRouteError } from './hawk-routes';
 
@@ -549,14 +549,14 @@ export class CanvasRegistry {
     };
   }
   // A stable id can return after removal. The worktree epoch distinguishes even byte-identical successors.
-  previewFence(id: string) {
+  renderFence(id: string) {
     return this.db
       .query<{ write_fence: number }, [string]>(
         'SELECT write_fence FROM canvas_records c JOIN canvas_worktrees w ON w.id=c.worktree_id WHERE c.id=?',
       )
       .get(id)?.write_fence;
   }
-  remove(uid: number, request: CanvasRemoveRequest, previews: Pick<CanvasPreviewCache, 'purge'>) {
+  remove(uid: number, request: CanvasRemoveRequest, renders: Pick<CanvasRenders, 'purge'>) {
     return this.exclusive(() => {
       const { id } = request;
       const operation = this.db.transaction(() => {
@@ -594,8 +594,8 @@ export class CanvasRegistry {
           };
         if (blocker) return refusal(blocker, live ? 'Stop the owning dev session first' : 'Canvas must be offline');
         if (request.revision !== revision) return refusal('stale', 'Canvas changed. Preview removal again.');
-        // Separate WAL files. A registry rollback can only lose disposable preview data.
-        previews.purge(id);
+        // Separate WAL files. A registry rollback can only lose disposable render data.
+        renders.purge(id);
         if (this.db.prepare('DELETE FROM canvas_records WHERE id=?').run(id).changes !== 1)
           return refusal('unavailable', 'Canvas registration was not removed');
         return { id, outcome: 'removed' as const };

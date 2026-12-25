@@ -120,7 +120,7 @@ export class CanvasRenders {
   }
   batch(id: string, requests: RenderRequest[], background = false, retry = false): RenderResult[] | undefined {
     const canvas = this.registry.detail(id),
-      fence = this.registry.previewFence(id);
+      fence = this.registry.renderFence(id);
     if (!canvas || fence === undefined) return;
     const members = new Map(canvas.members.map((m) => [m.id, m]));
     return this.store.transaction(() =>
@@ -180,7 +180,7 @@ export class CanvasRenders {
     if (this.work.get(task.key) === task) this.work.delete(task.key);
   }
   private current(task: Work) {
-    if (this.closed || this.work.get(task.key) !== task || this.registry.previewFence(task.id) !== task.fence) return;
+    if (this.closed || this.work.get(task.key) !== task || this.registry.renderFence(task.id) !== task.fence) return;
     const canvas = this.registry.detail(task.id);
     const r = task.request,
       m = canvas?.members.find((m) => m.id === r.memberId);
@@ -208,18 +208,16 @@ export class CanvasRenders {
           const source = this.current(task);
           if (!source) {
             cancel();
-            if (!this.closed && this.registry.previewFence(id) === task.fence) this.notify(id, key);
+            if (!this.closed && this.registry.renderFence(id) === task.fence) this.notify(id, key);
             return;
           }
           const { canvas, m } = source;
-          const { check, output } = await this.verifier.execute(
-            slot,
-            id,
-            m.id,
-            r.boot,
-            { ...r, sessionId: canvas.sessionId, graphId: m.graphId, graphRevision: m.graphRevision },
-            true,
-          );
+          const { check, output } = await this.verifier.execute(slot, id, m.id, r.boot, {
+            ...r,
+            sessionId: canvas.sessionId,
+            graphId: m.graphId,
+            graphRevision: m.graphRevision,
+          });
           if (!this.current(task)) {
             if (!this.closed && this.work.get(key) === task) this.notify(id, key);
             cancel();

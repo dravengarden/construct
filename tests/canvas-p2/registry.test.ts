@@ -17,7 +17,6 @@ import {
   type RouteRetire,
 } from '../../packages/construct-core/src/registry-contract';
 import { boundedDevFetch, type DevReadEndpoint } from '../../service/canvas-index';
-import { CanvasPreviewCache } from '../../service/canvas-previews';
 import { CanvasRegistry } from '../../service/canvas-registry';
 import { CanvasRenders, renderKey } from '../../service/canvas-renders';
 import {
@@ -603,16 +602,17 @@ describe('owner-confirmed Canvas removal', () => {
     const store = new ReviewStore(path.join(f.tree.scratch, 'legacy.sqlite'));
     store.upsertReview('review', '/legacy/review.jsonc', 'test');
     const legacy = new ReviewRegistry(store, () => undefined);
-    const cache = new CanvasPreviewCache(
+    const cache = new CanvasRenders(
       path.join(f.tree.scratch, 'previews.sqlite'),
       f.registry,
       new CanvasVerifier(f.registry, host, null, null),
+      () => {},
     );
     const socketPath = path.join(f.tree.scratch, 'agent.sock');
     const sock = startAgentSocket(socketPath, {
       registry: legacy,
       canvases: f.registry,
-      canvasPreviews: cache,
+      canvasRenders: cache,
       hostOrigin: host,
       emit: (e) => f.events.emit(e),
       allowedUids: [uid],
@@ -799,12 +799,12 @@ describe('owner-confirmed Canvas removal', () => {
   test('purge failure keeps the record, interrupted second commit is retryable after restart and cascades only target mappings', async () => {
     const f = await registeredFixture();
     const file = path.join(f.tree.scratch, 'previews.sqlite');
-    const open = () => new CanvasPreviewCache(file, f.registry, new CanvasVerifier(f.registry, host, null, null));
+    const open = () => new CanvasRenders(file, f.registry, new CanvasVerifier(f.registry, host, null, null), () => {});
     let cache = open();
     const db = new Database(file);
     try {
       // synchronous is connection-local. Check the actual purge writer, not the fixture connection.
-      const writer: Database = Reflect.get(cache, 'db');
+      const writer: Database = Reflect.get(Reflect.get(cache, 'store'), 'db');
       expect(writer.query('PRAGMA synchronous').get()).toEqual({ synchronous: 2 }); // FULL
       const lease = await f.lease();
       await f.registry.request(uid, { op: 'dev-unregister', ...leaseReq(lease) });
@@ -817,21 +817,22 @@ describe('owner-confirmed Canvas removal', () => {
       } as const;
       const apply = () => f.registry.remove(uid, request, cache);
       for (const key of ['target', 'sibling']) {
-        db.prepare("INSERT INTO previews VALUES(?,?,'member','{}',X'00',1)").run(key, key === 'target' ? id : 'other');
-        db.prepare('INSERT INTO requests VALUES(?,?,1)').run(key, key);
+        const target = key === 'target' ? id : 'other';
+        db.prepare('INSERT INTO renders(key,canvas_id) VALUES(?,?)').run(key, target);
+        db.prepare('INSERT INTO render_requests(requested_key,canvas_id) VALUES(?,?)').run(key, target);
       }
-      db.exec("CREATE TRIGGER abort_purge BEFORE DELETE ON previews BEGIN SELECT RAISE(ABORT,'purge failed'); END");
+      db.exec("CREATE TRIGGER abort_purge BEFORE DELETE ON renders BEGIN SELECT RAISE(ABORT,'purge failed'); END");
       await expect(apply()).rejects.toThrow('purge failed');
       expect(f.registry.detail(id)).toBeDefined();
-      expect(db.query('SELECT key FROM requests').all()).toHaveLength(2);
+      expect(db.query('SELECT requested_key FROM render_requests').all()).toHaveLength(2);
       db.exec('DROP TRIGGER abort_purge');
       f.registry.db.exec(
         "CREATE TRIGGER interrupt BEFORE DELETE ON canvas_records BEGIN SELECT RAISE(ABORT,'interrupted'); END",
       );
       await expect(apply()).rejects.toThrow('interrupted');
       expect(f.seen.filter((e) => e.type === 'canvas-removed')).toHaveLength(0);
-      for (const table of ['previews', 'requests'])
-        expect(db.query(`SELECT key FROM ${table}`).all()).toEqual([{ key: 'sibling' }]);
+      expect(db.query('SELECT key FROM renders').all()).toEqual([{ key: 'sibling' }]);
+      expect(db.query('SELECT requested_key FROM render_requests').all()).toEqual([{ requested_key: 'sibling' }]);
       await cache.close();
       await f.restart();
       cache = open();
@@ -854,7 +855,7 @@ describe('owner-confirmed Canvas removal', () => {
     const f = await registeredFixture();
     const verifier = new CanvasVerifier(f.registry, host, null, null);
     const file = path.join(f.tree.scratch, 'previews.sqlite');
-    const cache = new CanvasPreviewCache(file, f.registry, verifier);
+    const cache = new CanvasRenders(file, f.registry, verifier, () => {});
     const started = Promise.withResolvers<void>(),
       release = Promise.withResolvers<void>();
     try {
@@ -863,7 +864,8 @@ describe('owner-confirmed Canvas removal', () => {
       const member = f.registry.detail(id)!.members[0]!;
       const request = {
         memberId: member.id,
-        sessionId: first.sessionId,
+        priority: 'visible' as const,
+        graphDigest: member.graphDigest,
         sourceRevision: member.sourceRevision,
         graphId: member.graphId,
         graphRevision: member.graphRevision,
@@ -877,7 +879,7 @@ describe('owner-confirmed Canvas removal', () => {
       );
       const pixel = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=';
       let primed = false;
-      verifier.capture = async () => {
+      verifier.execute = async () => {
         if (primed) {
           started.resolve();
           await release.promise;
@@ -898,14 +900,16 @@ describe('owner-confirmed Canvas removal', () => {
               completed: 'document-disposed',
             },
           },
-          image: { mime: 'image/png', base64: pixel },
+          output: { images: [validateImage(Buffer.from(pixel, 'base64'), formats[0], 1, 1)], message: '' },
         };
       };
       const firstRequest = { ...request, assignment: { ...request.assignment, globals: {} } };
-      expect(await cache.get(id, firstRequest)).toMatchObject({ status: 'current' });
+      expect(cache.batch(id, [firstRequest])![0]).toMatchObject({ status: 'pending' });
+      await Bun.sleep(20);
+      expect(cache.batch(id, [firstRequest])![0]).toMatchObject({ status: 'current' });
       const delayed = { ...request, assignment: { ...request.assignment, globals: { delay: true } } };
-      const pending = cache.get(id, delayed);
-      const joined = cache.get(id, delayed);
+      const pending = cache.batch(id, [delayed]);
+      expect(cache.batch(id, [delayed])).toEqual(pending);
       await started.promise;
       await f.registry.request(uid, { op: 'dev-unregister', ...leaseReq(first) });
       const apply = {
@@ -915,21 +919,17 @@ describe('owner-confirmed Canvas removal', () => {
         revision: hashData([f.registry.detail(id), first.writeFence]),
       } as const;
       const offline = { ...request, sessionId: null };
-      expect((await cache.get(id, offline)).status).toBe('stale');
-      // The offline read starts before removal but still has to validate its receipt asynchronously.
-      const stale = cache.get(id, offline);
+      expect(cache.batch(id, [offline])![0]!.status).toBe('stale');
       expect(await f.registry.remove(uid, apply, cache)).toEqual({ id, outcome: 'removed' });
-      expect(await stale).toEqual({ status: 'unavailable', message: 'Canvas retired' });
-      expect(await cache.get(id, request)).toMatchObject({ status: 'unavailable', message: 'Canvas not registered' });
+      expect(cache.batch(id, [request])).toBeUndefined();
       const next = await f.add(claim('again', 'https://next.example.test', 41112));
       await f.lease(next);
       await expect(f.registry.remove(uid, apply, cache)).rejects.toMatchObject({ code: 'live' });
       release.resolve();
-      for (const result of await Promise.all([pending, joined]))
-        expect(result).toEqual({ status: 'unavailable', message: 'Canvas retired' });
+      await Bun.sleep(20);
       const db = new Database(file);
       try {
-        expect(db.query('SELECT * FROM previews').all()).toHaveLength(0);
+        expect(db.query('SELECT * FROM renders').all()).toHaveLength(0);
       } finally {
         db.close();
       }
@@ -944,10 +944,14 @@ describe('owner-confirmed Canvas removal', () => {
 test('render state survives content-equivalent sessions, fences changed content and purges immutable bytes', async () => {
   const f = await registeredFixture();
   const file = path.join(f.tree.scratch, 'renders.sqlite');
+  const old = new Database(file, { create: true });
+  old.exec('CREATE TABLE previews(key TEXT); CREATE TABLE requests(key TEXT)');
   const legacy = new ReviewStore(':memory:');
   const verifier = new CanvasVerifier(f.registry, host, null, null);
   const renders = new CanvasRenders(file, f.registry, verifier, (e) => f.events.emit(e));
   try {
+    expect(old.query("SELECT name FROM sqlite_master WHERE name IN ('previews','requests')").all()).toEqual([]);
+    old.close();
     const rendererDigest = hashBytes('renderer');
     const start = async (dev: FakeDev) =>
       leaseSchema.parse(await f.registry.request(uid, { ...f.register(dev), rendererDigest }));
