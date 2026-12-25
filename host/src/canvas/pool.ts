@@ -106,6 +106,7 @@ export class CanvasPool {
   private desired = new Map<string, Desired>();
   private capacity = 0;
   private gesture = false;
+  private warm = false;
   private blocked = false;
   private touchOverview = false;
   private inert = false;
@@ -212,10 +213,14 @@ export class CanvasPool {
     } as PoolEvent);
   }
   reposition() {
-    const bounds = this.root.getBoundingClientRect();
+    if (this.gesture || !this.slots.length) return;
+
     // Only Host-owned nodes are used for layout; no adopter selectors/DOM.
     const targets = new Map(
-      [...document.querySelectorAll<HTMLElement>('[data-live-target]')].map((el) => [el.dataset.liveTarget, el]),
+      [...document.querySelectorAll<HTMLElement>('[data-live-target], [data-world-x]')].map((el) => [
+        el.dataset.canvasMember ?? el.dataset.liveTarget,
+        el,
+      ]),
     );
     for (const slot of this.slots) {
       const el = slot.iframe,
@@ -228,7 +233,8 @@ export class CanvasPool {
         this.eligible(slot.desired) &&
         !this.blocked &&
         !this.disposed;
-      const r = target?.getBoundingClientRect();
+      const world = target?.dataset.worldX !== undefined;
+      const r = world ? undefined : target?.getBoundingClientRect();
       const onScreen = !!(
         r &&
         r.width > 0 &&
@@ -238,7 +244,8 @@ export class CanvasPool {
         r.left < innerWidth &&
         r.top < innerHeight
       );
-      const show = !!(ready && onScreen);
+      const show = ready && !this.warm && (world || onScreen);
+      el.setAttribute('aria-hidden', String(!show));
       // Cross-origin `visibility: hidden` iframes have requestAnimationFrame
       // suspended by Blink's render throttling, which stalls Avalonia.Browser's
       // BrowserRenderTimer and LayoutManager during mount. Keep an on-screen
@@ -254,7 +261,18 @@ export class CanvasPool {
       el.style.opacity = mountingAvaloniaOnScreen ? '0.001' : '1';
       el.style.pointerEvents = show && !this.gesture && !this.inert && !this.touchOverview ? 'auto' : 'none';
       el.inert = !show || this.inert || this.gesture || this.touchOverview;
-      if (r) {
+      if (world) {
+        el.style.left = `${target!.dataset.worldX}px`;
+        el.style.top = `${target!.dataset.worldY}px`;
+        el.style.transform = '';
+        el.style.clipPath = '';
+        const b = slot.desired.boot;
+        el.style.width = `${b.viewport.width}px`;
+        el.style.height = `${b.viewport.height}px`;
+        const g = frameGeometry(b.device, b.orientation, b.shell);
+        el.style.borderRadius = g.geometry.offset.top === 0 ? `${g.device.cornerRadius}px` : '0';
+      } else if (r) {
+        const bounds = this.root.getBoundingClientRect();
         const base = slot.desired.boot.viewport;
         const { width, height } = connection?.viewport ?? base;
         el.style.left = `${r.left - bounds.left}px`;
@@ -272,7 +290,11 @@ export class CanvasPool {
       }
     }
   }
-  update(frames: DesiredCanvasFrame[], capacity: number, interaction: { touchOverview: boolean; inert: boolean }) {
+  update(
+    frames: DesiredCanvasFrame[],
+    capacity: number,
+    interaction: { warm?: boolean; touchOverview: boolean; inert: boolean },
+  ) {
     if (this.disposed) return;
     const oldSignature = canonicalJson([
       this.capacity,
@@ -281,6 +303,7 @@ export class CanvasPool {
       [...this.desired.values()].map((d) => d.key),
     ]);
     this.capacity = Math.max(0, Math.min(6, Math.floor(capacity)));
+    this.warm = !!interaction.warm;
     this.touchOverview = interaction.touchOverview;
     this.inert = interaction.inert;
     const next = new Map<string, Desired>();
@@ -318,7 +341,12 @@ export class CanvasPool {
       canonicalJson([this.capacity, this.touchOverview, this.inert, [...next.values()].map((d) => d.key)]);
     if (changed) this.publish();
     else this.reposition();
-    this.schedule();
+    // Selection has already waited for the 150 ms quiet interval.
+    if (changed && this.warm && this.timer) {
+      clearTimeout(this.timer);
+      this.timer = undefined;
+    }
+    this.schedule(this.warm ? 0 : undefined);
   }
   setGesture(active: boolean) {
     if (this.gesture === active) return;
@@ -327,8 +355,16 @@ export class CanvasPool {
       clearTimeout(this.timer);
       this.timer = undefined;
     }
+    if (active) {
+      this.root.dataset.gesture = 'true';
+      for (const { iframe } of this.slots) {
+        iframe.inert = true;
+        iframe.style.pointerEvents = 'none';
+      }
+      return;
+    }
     this.publish();
-    if (!active) this.schedule(this.options.settleMs ?? 120);
+    this.schedule(this.options.settleMs ?? 120);
   }
   block() {
     // React can recalculate desired assignments from the latest slot
@@ -484,6 +520,10 @@ export class CanvasPool {
         await this.retire(slot, false);
         return;
       }
+      // Automatic CSF play can move browser focus into an inert child.
+      // Restore Canvas keyboard navigation before publishing readiness.
+      if (document.activeElement === slot.iframe)
+        document.querySelector<HTMLElement>('[data-canvas-surface]')?.focus({ preventScroll: true });
       slot.phase = 'ready';
       this.recovery.reportSuccess(d.member.id);
       if (slot.notifyAssignment) {

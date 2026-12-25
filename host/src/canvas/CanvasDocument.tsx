@@ -80,8 +80,12 @@ export function CanvasDocument({ policy }: { policy: CanvasDocumentPolicy }) {
     leavingRef = useRef(false);
   const [saving, setSaving] = useState(false),
     mutation = useRef<AbortController | null>(null);
-  const [gesture, setGesture] = useState(false),
-    [zoom, setZoom] = useState(0.45);
+  const gesture = useRef(false);
+  const gestureEpoch = useRef(0);
+  const [settled, setSettled] = useState(0);
+  const [compare, setCompare] = useState<string | null>(null);
+  const [warm, setWarm] = useState<string | null>(null);
+  const [zoom, setZoom] = useState(0.45);
   const [visible, setVisible] = useState<VisibleMember[]>([]);
   const poolRoot = useRef<HTMLDivElement>(null),
     pool = useRef<CanvasPool | null>(null);
@@ -296,8 +300,9 @@ export function CanvasDocument({ policy }: { policy: CanvasDocumentPolicy }) {
         !target?.isContentEditable &&
         !['INPUT', 'TEXTAREA', 'SELECT'].includes(target?.tagName ?? '')
       ) {
+        setCompare(null);
         cancelPlayback.current();
-        setView((v) => ({ ...v, mode: 'canvas' }));
+        setView((v) => ({ ...v, selected: compare ? null : v.selected, mode: 'canvas' }));
       }
     };
     window.addEventListener('popstate', pop);
@@ -308,7 +313,7 @@ export function CanvasDocument({ policy }: { policy: CanvasDocumentPolicy }) {
       window.removeEventListener('popstate', pop);
       window.removeEventListener('keydown', key, true);
     };
-  }, [picker]);
+  }, [picker, compare]);
   useEffect(() => {
     if (canvas) document.title = `${canvas.title} · Construct`;
   }, [canvas]);
@@ -390,7 +395,7 @@ export function CanvasDocument({ policy }: { policy: CanvasDocumentPolicy }) {
     pool,
     restoreDeclared,
     blocked: blocked || leaving,
-    gesture,
+    gesture: gesture.current,
     compact: profile.compact,
     otherPicker: !!picker,
   });
@@ -603,6 +608,26 @@ export function CanvasDocument({ policy }: { policy: CanvasDocumentPolicy }) {
     },
     [overrides, boot, groupAssignmentFor, playbackAssignmentFor],
   );
+  const liveGroup = !staged && compare === selectedGroup ? compare : null;
+  const canWarm = selected && memberOverviewMode(selected) === 'live' && profile.canWarm;
+  useLayoutEffect(() => {
+    if (!liveGroup) setCompare(null);
+    if (!canWarm || liveGroup) {
+      setWarm(null);
+      return;
+    }
+    if (staged) {
+      setWarm(selected.id);
+      return;
+    }
+    if (warm === selected.id) return;
+    setWarm(null);
+    // Restart the quiet interval even if selection survived a gesture.
+    const timer = setTimeout(() => {
+      if (gestureEpoch.current === settled && !gesture.current) setWarm(selected.id);
+    }, 150);
+    return () => clearTimeout(timer);
+  }, [canWarm, liveGroup, staged, selected?.id, warm, settled]);
   const desired = useMemo<DesiredCanvasFrame[]>(() => {
     if (
       !canvas ||
@@ -617,22 +642,9 @@ export function CanvasDocument({ policy }: { policy: CanvasDocumentPolicy }) {
       return [];
     let members: IndexedMember[];
     if (view.mode !== 'canvas') members = selected ? [selected] : [];
-    else if (profile.touch) members = [];
-    else {
-      const near = new Map(visible.map((v) => [v.id, v]));
-      members = canvas.members
-        .filter(
-          (m) =>
-            memberOverviewMode(m) === 'live' &&
-            (m.id === view.selected || (near.get(m.id)?.visible && (near.get(m.id)?.screenWidth ?? 0) >= 240)),
-        )
-        .sort(
-          (a, b) =>
-            (a.id === view.selected ? -1 : b.id === view.selected ? 1 : 0) ||
-            (near.get(a.id)?.distance ?? Infinity) - (near.get(b.id)?.distance ?? Infinity) ||
-            a.id.localeCompare(b.id),
-        );
-    }
+    else if (liveGroup)
+      members = canvas.members.filter((m) => comparisonKey(m) === liveGroup && memberOverviewMode(m) === 'live');
+    else members = canWarm && warm === selected.id ? [selected] : [];
     return members
       .filter((m) => m.status === 'static-only')
       .slice(0, playback.active ? 1 : profile.maxLive)
@@ -649,9 +661,10 @@ export function CanvasDocument({ policy }: { policy: CanvasDocumentPolicy }) {
     policy,
     view,
     selected,
-    profile.touch,
+    canWarm,
+    warm,
+    liveGroup,
     profile.maxLive,
-    visible,
     scheme,
     assignmentFor,
     preferenceFor,
@@ -669,12 +682,15 @@ export function CanvasDocument({ policy }: { policy: CanvasDocumentPolicy }) {
     instance.unblock();
     if (canvas) instance.retainMembers(new Set(canvas.members.map((m) => m.id)));
     instance.update(desired, playback.active ? 1 : profile.maxLive, {
+      warm: !liveGroup && !staged,
       touchOverview: profile.touch && view.mode === 'canvas',
       inert: Boolean(picker) || controls.inert || device.inert || comparison.inert || playback.inert,
     });
     instance.reposition();
   }, [
     desired,
+    liveGroup,
+    staged,
     blocked,
     leaving,
     policy.origin,
@@ -692,7 +708,9 @@ export function CanvasDocument({ policy }: { policy: CanvasDocumentPolicy }) {
   ]);
   const gestureChanged = useCallback((active: boolean) => {
     pool.current?.setGesture(active);
-    setGesture(active);
+    gesture.current = active;
+    if (active) gestureEpoch.current++;
+    else setSettled(gestureEpoch.current);
   }, []);
   const reposition = useCallback(() => pool.current?.reposition(), []);
   const inputs: PreviewInput[] = useMemo(() => {
@@ -721,18 +739,22 @@ export function CanvasDocument({ policy }: { policy: CanvasDocumentPolicy }) {
         },
       }));
   }, [canvas, view.selected, visible, boot, blocked, leaving, assignmentFor]);
-  const previews = useCanvasPreviews(policy.canvasId, inputs, gesture || leaving || playback.active);
-  const inputByMember = new Map(inputs.map((input) => [input.request.memberId, input]));
+  const previews = useCanvasPreviews(policy.canvasId, inputs, gesture.current || leaving || playback.active);
+  const inputByMember = useMemo(() => new Map(inputs.map((input) => [input.request.memberId, input])), [inputs]);
+  const previewKeys = useMemo(
+    () => new Map(inputs.map((input) => [input.request.memberId, canonicalJson(input)])),
+    [inputs],
+  );
   const placeholder = (member: IndexedMember) =>
     !slots.some((slot) => slot.memberId === member.id && slot.admitted) && !hasImage(previews[member.id]);
   const render = (member: IndexedMember, scale: number) => (
-    <Box data-live-target={member.id} sx={{ position: 'absolute', inset: 0 }}>
+    <Box data-live-target={staged ? member.id : undefined} sx={{ position: 'absolute', inset: 0 }}>
       <Thumbnail
         entry={previews[member.id]}
         input={inputByMember.get(member.id)!}
         zoom={scale}
         offline={canvas?.status === 'offline'}
-        connecting={slots.some((s) => s.memberId === member.id && s.phase === 'mounting')}
+        connecting={!!(staged || liveGroup) && slots.some((s) => s.memberId === member.id && s.phase === 'mounting')}
       />
     </Box>
   );
@@ -762,9 +784,9 @@ export function CanvasDocument({ policy }: { policy: CanvasDocumentPolicy }) {
   const focus = useCallback(
     (id: string) => {
       cancelPlayback.current();
-      setView((v) => ({ ...v, ...choiceForMember(id, v), mode: 'focus', selected: id }));
+      setView((v) => ({ ...v, ...choiceForMember(id, v), mode: profile.compact ? 'page' : 'focus', selected: id }));
     },
-    [choiceForMember],
+    [choiceForMember, profile.compact],
   );
   const page = (id: string) => {
     cancelPlayback.current();
@@ -869,6 +891,24 @@ export function CanvasDocument({ policy }: { policy: CanvasDocumentPolicy }) {
         ) : (
           <CanvasSurface
             ref={surface}
+            gesture={gesture}
+            poolRoot={poolRoot}
+            previewKey={(member) => previewKeys.get(member.id)!}
+            previewEntry={(member) => previews[member.id]}
+            connecting={(member) =>
+              !!liveGroup && slots.some((s) => s.memberId === member.id && s.phase === 'mounting')
+            }
+            liveGroup={liveGroup}
+            liveIds={new Set(desired.map((d) => d.member.id))}
+            compare={(member) => {
+              if (!member || comparisonKey(member) === liveGroup) {
+                setCompare(null);
+                setView((v) => ({ ...v, selected: null }));
+              } else {
+                select(member.id);
+                setCompare(comparisonKey(member));
+              }
+            }}
             canvas={canvas}
             selected={view.selected}
             writable={writable}
@@ -897,7 +937,7 @@ export function CanvasDocument({ policy }: { policy: CanvasDocumentPolicy }) {
       <Box
         ref={poolRoot}
         data-testid="canvas-pool"
-        sx={{ position: 'absolute', inset: 0, overflow: 'hidden', pointerEvents: 'none', zIndex: 1 }}
+        sx={{ position: 'absolute', inset: 0, transformOrigin: '0 0', pointerEvents: 'none', zIndex: 1 }}
       />
       <Box
         data-chrome

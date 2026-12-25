@@ -28,6 +28,8 @@ export interface Profile {
   tier: Tier;
   /** Live app frames on the canvas at once. */
   maxLive: number;
+  /** Allow speculative web Frame admission after selection. */
+  canWarm: boolean;
   /** Backdrop blur on floating surfaces. */
   blur: boolean;
   reasons: string[];
@@ -59,6 +61,7 @@ function writePenalty(steps: number): void {
   }
 }
 
+let panDegraded = false;
 function compute(): Profile {
   const touch = mq('(pointer: coarse)');
   const short = Math.min(window.innerWidth, window.innerHeight);
@@ -85,6 +88,7 @@ function compute(): Profile {
     touch,
     compact,
     tier,
+    canWarm: !touch && !compact && !nav.connection?.saveData && !penalty && !panDegraded,
     maxLive: tier === 'full' ? 6 : tier === 'balanced' ? 3 : 2,
     blur: tier !== 'lite' && !transparencyOff,
     reasons,
@@ -107,7 +111,13 @@ function set(p: Profile): void {
   const prev = current;
   current = p;
   apply(p);
-  if (!prev || prev.tier !== p.tier || prev.compact !== p.compact || prev.touch !== p.touch) {
+  if (
+    !prev ||
+    prev.tier !== p.tier ||
+    prev.compact !== p.compact ||
+    prev.touch !== p.touch ||
+    prev.canWarm !== p.canWarm
+  ) {
     for (const l of listeners) l();
   }
 }
@@ -145,7 +155,9 @@ export function notePan(p95: number, longFrames: number): void {
   if (p95 > 34 || longFrames >= 4) slowPans++;
   if (slowPans >= 2) {
     slowPans = 0;
-    degrade(`pan p95 ${Math.round(p95)} ms`);
+    panDegraded = true;
+    if (profile().tier === 'lite') set(compute());
+    else degrade(`pan p95 ${Math.round(p95)} ms`);
   }
 }
 

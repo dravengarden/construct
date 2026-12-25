@@ -93,6 +93,7 @@ export const Open=meta.story({...fixtureAnnotation({fixtureName:'none',fixtures:
     const canvas = f.registry.detail(id)!;
     await page.goto(canvasUrl(f.hostOrigin, { canvas: canvas.id }));
     await page.bringToFront();
+    await page.getByRole('button', { name: 'Compare live' }).click();
     const frame = await readyFrame(page, canvas.members[0]!.id);
     assert.equal(await frame.locator('button').textContent(), 'Kit opened 780');
     assert.deepEqual(

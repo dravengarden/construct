@@ -3,7 +3,9 @@
 import { Box, Typography } from '@mui/material';
 import {
   forwardRef,
+  memo,
   type ReactNode,
+  type RefObject,
   useCallback,
   useEffect,
   useImperativeHandle,
@@ -22,7 +24,9 @@ import { DotLayers, useSpotlight } from '../Backdrop';
 import { DeviceIcon } from '../Canvas';
 import { FrameToolbar } from '../Chrome';
 import { notePan } from '../capability';
+import { DockButton } from '../Dock';
 import { tokens } from '../tokens';
+import { comparisonKey } from './comparison';
 
 type Point = { x: number; y: number };
 type Camera = Point & { z: number };
@@ -47,6 +51,14 @@ export interface LayoutDrag {
   layoutRevision: string;
 }
 interface Props {
+  gesture: RefObject<boolean>;
+  poolRoot: RefObject<HTMLDivElement | null>;
+  previewKey(member: IndexedMember): string;
+  previewEntry(member: IndexedMember): unknown;
+  connecting(member: IndexedMember): boolean;
+  liveGroup: string | null;
+  liveIds: Set<string>;
+  compare(member: IndexedMember | null): void;
   canvas: PublicCanvas;
   selected: string | null;
   writable: boolean;
@@ -66,8 +78,22 @@ interface Props {
 }
 const empty = { version: 1 as const, positions: [] };
 const clamp = (z: number) => Math.min(2, Math.max(0.02, z));
-export const CanvasSurface = forwardRef<SurfaceHandle, Props>(function CanvasSurface(
+const Member = memo(
+  function Member({ draw }: { signature: string; entry: unknown; draw(): ReactNode }) {
+    return draw();
+  },
+  (a, b) => a.signature === b.signature && a.entry === b.entry,
+);
+
+const Surface = forwardRef<SurfaceHandle, Props>(function CanvasSurface(
   {
+    poolRoot,
+    previewKey,
+    previewEntry,
+    connecting,
+    liveGroup,
+    liveIds,
+    compare,
     canvas,
     selected,
     writable,
@@ -97,9 +123,32 @@ export const CanvasSurface = forwardRef<SurfaceHandle, Props>(function CanvasSur
     return { x: 80, y: 140, z: 0.45 };
   });
   const cameraRef = useRef(camera);
-  cameraRef.current = camera;
-  const [size, setSize] = useState({ w: 1200, h: 800 }),
-    [moving, setMoving] = useState(false);
+  const world = useRef<HTMLDivElement>(null),
+    dots = useRef<HTMLDivElement>(null);
+  const [region, setRegion] = useState(camera);
+  const lastRegion = useRef(camera);
+  const viewport = useRef({ w: 1200, h: 800 });
+  const paint = useCallback(
+    (c: Camera) => {
+      const transform = `translate3d(${c.x}px,${c.y}px,0) scale(${c.z})`;
+      if (world.current) world.current.style.transform = transform;
+      if (poolRoot.current) poolRoot.current.style.transform = transform;
+      const step = Math.max(10, 24 * c.z);
+      if (dots.current) {
+        dots.current.style.transform = `translate3d(${c.x % step}px,${c.y % step}px,0)`;
+        dots.current.style.setProperty('--grid', `${step}px`);
+      }
+    },
+    [poolRoot],
+  );
+  useLayoutEffect(() => {
+    paint(cameraRef.current);
+    const root = poolRoot.current;
+    return () => {
+      if (root) root.style.transform = '';
+    };
+  }, [paint, poolRoot]);
+  const [size, setSize] = useState(viewport.current);
   const [dragPosition, setDragPosition] = useState<Position | null>(null);
   const positions = useMemo(
     () =>
@@ -147,23 +196,56 @@ export const CanvasSurface = forwardRef<SurfaceHandle, Props>(function CanvasSur
   useEffect(() => {
     const el = host.current;
     if (!el) return;
-    const measure = () => setSize({ w: el.clientWidth, h: el.clientHeight });
+    const measure = () => {
+      viewport.current = { w: el.clientWidth, h: el.clientHeight };
+      setSize(viewport.current);
+    };
     const ro = new ResizeObserver(measure);
     ro.observe(el);
     measure();
     return () => ro.disconnect();
   }, []);
+  const raf = useRef(0),
+    active = useRef(false);
+  const scheduleCamera = useCallback(
+    (c: Camera) => {
+      cameraRef.current = c;
+      if (raf.current) return;
+      raf.current = requestAnimationFrame(() => {
+        raf.current = 0;
+        const next = cameraRef.current;
+        paint(next);
+        const { w, h } = viewport.current;
+        const prior = lastRegion.current;
+        const k = next.z / prior.z;
+        const dx = next.x - prior.x * k,
+          dy = next.y - prior.y * k;
+        if (
+          !active.current ||
+          Math.max(Math.abs(dx), Math.abs(dx + w * (k - 1))) > w / 2 ||
+          Math.max(Math.abs(dy), Math.abs(dy + h * (k - 1))) > h / 2
+        ) {
+          lastRegion.current = next;
+          setRegion(next);
+        }
+        if (!active.current) setCamera(next);
+      });
+    },
+    [paint],
+  );
   const fitBox = (x: number, y: number, w: number, h: number) => {
     const z = clamp(Math.min(1, (size.w - 96) / Math.max(1, w), (size.h - 160) / Math.max(1, h)));
-    setCamera({ z, x: (size.w - w * z) / 2 - x * z, y: (size.h - h * z) / 2 - y * z + 20 });
+    scheduleCamera({ z, x: (size.w - w * z) / 2 - x * z, y: (size.h - h * z) / 2 - y * z + 20 });
   };
-  const zoomAt = useCallback((factor: number, x: number, y: number) => {
-    setCamera((c) => {
+  const zoomAt = useCallback(
+    (factor: number, x: number, y: number) => {
+      const c = cameraRef.current;
       const z = clamp(c.z * factor),
         k = z / c.z;
-      return { z, x: x - (x - c.x) * k, y: y - (y - c.y) * k };
-    });
-  }, []);
+      scheduleCamera({ z, x: x - (x - c.x) * k, y: y - (y - c.y) * k });
+    },
+    [scheduleCamera],
+  );
   useImperativeHandle(ref, () => ({
     fit: () => fitBox(bounds.x, bounds.y, bounds.right - bounds.x, bounds.bottom - bounds.y),
     zoomBy: (factor) => zoomAt(factor, size.w / 2, size.h / 2),
@@ -185,13 +267,9 @@ export const CanvasSurface = forwardRef<SurfaceHandle, Props>(function CanvasSur
     lastTap = useRef<{ id: string; at: number } | null>(null);
   const wheelTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const meter = useRef<{ raf: number; last: number; gaps: number[] } | null>(null);
-  const active = useRef(false),
-    pending = useRef<Camera | null>(null),
-    raf = useRef(0);
   const startGesture = useCallback(() => {
     if (active.current) return;
     active.current = true;
-    setMoving(true);
     onGesture(true);
     const m = { raf: 0, last: performance.now(), gaps: [] as number[] };
     const tick = (time: number) => {
@@ -205,7 +283,9 @@ export const CanvasSurface = forwardRef<SurfaceHandle, Props>(function CanvasSur
   const endGesture = useCallback(() => {
     if (!active.current) return;
     active.current = false;
-    setMoving(false);
+    setCamera(cameraRef.current);
+    setRegion(cameraRef.current);
+    lastRegion.current = cameraRef.current;
     onGesture(false);
     const m = meter.current;
     meter.current = null;
@@ -217,15 +297,6 @@ export const CanvasSurface = forwardRef<SurfaceHandle, Props>(function CanvasSur
       }
     }
   }, [onGesture]);
-  const scheduleCamera = (c: Camera) => {
-    pending.current = c;
-    if (!raf.current)
-      raf.current = requestAnimationFrame(() => {
-        raf.current = 0;
-        if (pending.current) setCamera(pending.current);
-        pending.current = null;
-      });
-  };
   useEffect(() => {
     const el = host.current;
     if (!el) return;
@@ -233,10 +304,11 @@ export const CanvasSurface = forwardRef<SurfaceHandle, Props>(function CanvasSur
       if ((event.target as HTMLElement).closest('[data-chrome]')) return;
       event.preventDefault();
       startGesture();
-      const r = el.getBoundingClientRect();
-      if (event.ctrlKey || event.metaKey)
-        zoomAt(Math.exp(-event.deltaY * 0.01), event.clientX - r.left, event.clientY - r.top);
-      else setCamera((c) => ({ ...c, x: c.x - event.deltaX, y: c.y - event.deltaY }));
+      if (event.ctrlKey || event.metaKey) zoomAt(Math.exp(-event.deltaY * 0.01), event.clientX, event.clientY);
+      else {
+        const c = cameraRef.current;
+        scheduleCamera({ ...c, x: c.x - event.deltaX, y: c.y - event.deltaY });
+      }
       if (wheelTimer.current) clearTimeout(wheelTimer.current);
       wheelTimer.current = setTimeout(() => {
         wheelTimer.current = undefined;
@@ -245,7 +317,7 @@ export const CanvasSurface = forwardRef<SurfaceHandle, Props>(function CanvasSur
     };
     el.addEventListener('wheel', wheel, { passive: false });
     return () => el.removeEventListener('wheel', wheel);
-  }, [startGesture, endGesture, zoomAt]);
+  }, [startGesture, endGesture, zoomAt, scheduleCamera]);
   useEffect(
     () => () => {
       if (wheelTimer.current) clearTimeout(wheelTimer.current);
@@ -256,12 +328,12 @@ export const CanvasSurface = forwardRef<SurfaceHandle, Props>(function CanvasSur
     [onGesture],
   );
   useEffect(() => {
-    if (moving) return;
+    if (active.current) return;
     onZoom(camera.z);
     try {
       localStorage.setItem(camKey, JSON.stringify(camera));
     } catch {}
-  }, [camera, moving, camKey, onZoom]);
+  }, [camera, camKey, onZoom]);
   // The pool only receives settled priorities; the gesture flag itself
   // changes synchronously at pointer/wheel admission.
   const visible = cells.map((c) => {
@@ -278,14 +350,15 @@ export const CanvasSurface = forwardRef<SurfaceHandle, Props>(function CanvasSur
   });
   const visibleJson = JSON.stringify(visible);
   useLayoutEffect(() => {
-    onGeometry?.();
+    if (!active.current) onGeometry?.();
   });
   useEffect(() => {
-    if (!moving) onVisible(JSON.parse(visibleJson));
-  }, [moving, visibleJson, onVisible]);
+    if (!active.current) onVisible(JSON.parse(visibleJson));
+  }, [visibleJson, onVisible]);
+  // The surface fills the fixed, inset-zero document. Pointer and wheel
+  // coordinates are already local, even while the world is transformed.
   const local = (e: React.PointerEvent) => {
-    const r = host.current!.getBoundingClientRect();
-    return { x: e.clientX - r.left, y: e.clientY - r.top };
+    return { x: e.clientX, y: e.clientY };
   };
   const pinch = () => {
     const [a, b] = [...points.current.values()];
@@ -335,7 +408,7 @@ export const CanvasSurface = forwardRef<SurfaceHandle, Props>(function CanvasSur
     if (!points.current.delete(e.pointerId)) return;
     if (points.current.size === 1)
       gesture.current = {
-        base: pending.current ?? cameraRef.current,
+        base: cameraRef.current,
         start: [...points.current.values()][0]!,
         moved: true,
       };
@@ -348,7 +421,7 @@ export const CanvasSurface = forwardRef<SurfaceHandle, Props>(function CanvasSur
         if (last?.id === g.tap && performance.now() - last.at < 350) focus(g.tap);
         else select(g.tap);
         lastTap.current = { id: g.tap, at: performance.now() };
-      }
+      } else if (!cancel && liveGroup) compare(null);
       if (!wheelTimer.current) endGesture();
     }
   };
@@ -405,15 +478,29 @@ export const CanvasSurface = forwardRef<SurfaceHandle, Props>(function CanvasSur
       () => setDragPosition(null),
     );
   };
+  const handlers = useRef({ select, focus, page, handleDown, handleEnd });
+  handlers.current = { select, focus, page, handleDown, handleEnd };
   const spotlight = useSpotlight(host);
   return (
     <Box
       ref={host}
+      data-canvas-surface
       data-testid="construct-canvas-surface"
       data-zoom={camera.z}
+      tabIndex={0}
+      onKeyDown={(e) => {
+        if (e.target !== e.currentTarget) return;
+        if (e.key === 'Enter' && selected) focus(selected);
+        if (['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown'].includes(e.key) && cells.length) {
+          e.preventDefault();
+          const index = cells.findIndex((c) => c.member.id === selected);
+          const delta = e.key === 'ArrowLeft' || e.key === 'ArrowUp' ? -1 : 1;
+          select(cells[index < 0 ? 0 : (index + delta + cells.length) % cells.length]!.member.id);
+        }
+      }}
       onPointerDown={down}
       onPointerMove={(e) => {
-        spotlight.move(e);
+        if (!active.current) spotlight.move(e);
         pan(e);
       }}
       onPointerUp={up}
@@ -428,16 +515,26 @@ export const CanvasSurface = forwardRef<SurfaceHandle, Props>(function CanvasSur
         userSelect: 'none',
       }}
     >
-      <DotLayers x={camera.x} y={camera.y} size={Math.max(10, 24 * camera.z)} spotRef={spotlight.spotRef} />
+      <Box
+        ref={dots}
+        sx={{
+          position: 'absolute',
+          inset: -48,
+          pointerEvents: 'none',
+          '& [style*="background-size"]': { backgroundSize: 'var(--grid) var(--grid) !important' },
+        }}
+      >
+        <DotLayers spotRef={spotlight.spotRef} />
+      </Box>
       <Box
         sx={{
           position: 'absolute',
           left: 0,
           top: 0,
           transformOrigin: '0 0',
-          willChange: moving ? 'transform' : 'auto',
+          willChange: 'transform',
         }}
-        style={{ transform: `translate3d(${camera.x}px,${camera.y}px,0) scale(${camera.z})` }}
+        ref={world}
       >
         {canvas.sections.map((section) => {
           const p = position(['section', section.title]);
@@ -450,8 +547,8 @@ export const CanvasSurface = forwardRef<SurfaceHandle, Props>(function CanvasSur
               aria-disabled={!writable}
               onPointerDown={(e) => handleDown(e, p)}
               onPointerMove={handleMove}
-              onPointerUp={handleEnd}
-              onPointerCancel={(e) => handleEnd(e, true)}
+              onPointerUp={(e) => handlers.current.handleEnd(e)}
+              onPointerCancel={(e) => handlers.current.handleEnd(e, true)}
               sx={{
                 position: 'absolute',
                 left: p.x,
@@ -484,93 +581,153 @@ export const CanvasSurface = forwardRef<SurfaceHandle, Props>(function CanvasSur
               }}
             >
               {c.member.story.exported} · Alternatives
+              <span data-chrome>
+                <DockButton
+                  label={liveGroup === comparisonKey(c.member) ? 'Stop comparing' : 'Compare live'}
+                  disabled={canvas.status !== 'live'}
+                  onClick={() => compare(c.member)}
+                >
+                  {liveGroup === comparisonKey(c.member) ? 'Stop comparing' : 'Compare live'}
+                </DockButton>
+              </span>
             </Typography>
           ))}
-        {cells.map((c) => (
-          <Box
-            key={c.member.id}
-            data-canvas-member={c.member.id}
-            data-fixture-sync-status={comparisonStatus?.(c.member)}
-            data-scroll-sync-status={c.member.key[0] === 'comparison' ? scrollStatus?.(c.member) : undefined}
-            data-comparison-group={
-              c.member.key[0] === 'comparison' ? canonicalJson(c.member.key.slice(0, -1)) : undefined
-            }
-            data-testid={`canvas-member-${c.member.id}`}
-            sx={{ position: 'absolute', left: c.world.x, top: c.world.y, width: c.w, height: c.h }}
-            onClick={() => {
-              if (performance.now() > noClickUntil.current) select(c.member.id);
-            }}
-            onDoubleClick={() => {
-              if (performance.now() > noClickUntil.current) focus(c.member.id);
-            }}
-          >
-            <Box
-              data-layout-handle
-              data-testid={`layout-handle-${c.member.id}`}
-              aria-disabled={!writable}
-              onPointerDown={(e) => handleDown(e, c.local, c.member.id)}
-              onPointerMove={handleMove}
-              onPointerUp={handleEnd}
-              onPointerCancel={(e) => handleEnd(e, true)}
-              sx={{
-                position: 'absolute',
-                bottom: '100%',
-                left: 0,
-                right: 0,
-                display: 'flex',
-                gap: 1,
-                alignItems: 'center',
-                fontSize: 22,
-                color: tokens.textSecondary,
-                cursor: writable ? 'grab' : 'pointer',
-                py: 1,
-                whiteSpace: 'nowrap',
-              }}
-            >
-              <DeviceIcon kind={c.geometry.device.kind} />
-              <span>{c.member.title}</span>
-              {c.member.key[0] === 'comparison' && comparisonStatus && (
-                <Typography sx={{ color: tokens.textMuted, fontSize: 15 }}>
-                  {comparisonStatus(c.member)} · scroll {scrollStatus?.(c.member)}
-                </Typography>
+        {cells.map((c) => {
+          const x = c.world.x * region.z + region.x,
+            y = c.world.y * region.z + region.y;
+          const included =
+            x + c.w * region.z >= -size.w && y + c.h * region.z >= -size.h && x <= 2 * size.w && y <= 2 * size.h;
+          const overflow = !!liveGroup && comparisonKey(c.member) === liveGroup && !liveIds.has(c.member.id);
+          return (
+            <Member
+              key={c.member.id}
+              entry={previewEntry(c.member)}
+              signature={JSON.stringify([
+                c.member,
+                c.world,
+                c.local,
+                c.boot,
+                included,
+                writable,
+                selected === c.member.id,
+                comparisonStatus?.(c.member) ?? null,
+                scrollStatus?.(c.member) ?? null,
+                overflow,
+                previewKey(c.member),
+                connecting(c.member),
+                placeholder(c.member),
+                camera.z,
+              ])}
+              draw={() => (
+                <Box
+                  data-world-x={c.world.x + c.geometry.geometry.offset.left}
+                  data-world-y={c.world.y + c.geometry.geometry.offset.top}
+                  data-canvas-member={c.member.id}
+                  data-fixture-sync-status={comparisonStatus?.(c.member)}
+                  data-scroll-sync-status={c.member.key[0] === 'comparison' ? scrollStatus?.(c.member) : undefined}
+                  data-comparison-group={
+                    c.member.key[0] === 'comparison' ? canonicalJson(c.member.key.slice(0, -1)) : undefined
+                  }
+                  data-testid={`canvas-member-${c.member.id}`}
+                  sx={{ position: 'absolute', left: c.world.x, top: c.world.y, width: c.w, height: c.h }}
+                  onClick={() => {
+                    if (performance.now() > noClickUntil.current) {
+                      host.current?.focus({ preventScroll: true });
+                      handlers.current.select(c.member.id);
+                    }
+                  }}
+                  onDoubleClick={() => {
+                    if (performance.now() > noClickUntil.current) handlers.current.focus(c.member.id);
+                  }}
+                >
+                  {included && (
+                    <>
+                      {' '}
+                      <Box
+                        data-layout-handle
+                        data-testid={`layout-handle-${c.member.id}`}
+                        aria-disabled={!writable}
+                        onPointerDown={(e) => handlers.current.handleDown(e, c.local, c.member.id)}
+                        onPointerMove={handleMove}
+                        onPointerUp={(e) => handlers.current.handleEnd(e)}
+                        onPointerCancel={(e) => handlers.current.handleEnd(e, true)}
+                        sx={{
+                          position: 'absolute',
+                          bottom: '100%',
+                          left: 0,
+                          right: 0,
+                          display: 'flex',
+                          gap: 1,
+                          alignItems: 'center',
+                          fontSize: 22,
+                          color: tokens.textSecondary,
+                          cursor: writable ? 'grab' : 'pointer',
+                          py: 1,
+                          whiteSpace: 'nowrap',
+                        }}
+                      >
+                        <DeviceIcon kind={c.geometry.device.kind} />
+                        <span>{c.member.title}</span>
+                        {overflow && <span>Not live</span>}
+                        {c.member.key[0] === 'comparison' && comparisonStatus && (
+                          <Typography sx={{ color: tokens.textMuted, fontSize: 15 }}>
+                            {comparisonStatus(c.member)} · scroll {scrollStatus?.(c.member)}
+                          </Typography>
+                        )}
+                        {c.member.status !== 'static-only' && (
+                          <Typography sx={{ color: tokens.textMuted, fontSize: 15 }}>{c.member.status}</Typography>
+                        )}
+                      </Box>
+                      <Box
+                        data-canvas-screen
+                        sx={{
+                          position: 'absolute',
+                          inset: 0,
+                          overflow: 'hidden',
+                          borderRadius: `${c.geometry.device.cornerRadius}px`,
+                          bgcolor: placeholder(c.member)
+                            ? tokens.frameBg
+                            : c.boot.theme === 'dark'
+                              ? '#1c1c1e'
+                              : '#f2f2f7',
+                          outline:
+                            selected === c.member.id ? `3px solid ${tokens.primary}` : `1px solid ${tokens.divider}`,
+                          boxShadow: '0 15px 45px rgba(0,0,0,0.32)',
+                        }}
+                      >
+                        <Box
+                          sx={{
+                            position: 'absolute',
+                            left: c.geometry.geometry.offset.left,
+                            top: c.geometry.geometry.offset.top,
+                            width: c.boot.viewport.width,
+                            height: c.boot.viewport.height,
+                            overflow: 'hidden',
+                          }}
+                        >
+                          {render(c.member, camera.z)}
+                        </Box>
+                      </Box>
+                      {selected === c.member.id && (
+                        <Box data-chrome sx={{ position: 'absolute', right: 0, top: -60 }}>
+                          <FrameToolbar
+                            onFullscreen={() => handlers.current.focus(c.member.id)}
+                            onNewTab={() => handlers.current.page(c.member.id)}
+                          />
+                        </Box>
+                      )}
+                    </>
+                  )}
+                </Box>
               )}
-              {c.member.status !== 'static-only' && (
-                <Typography sx={{ color: tokens.textMuted, fontSize: 15 }}>{c.member.status}</Typography>
-              )}
-            </Box>
-            <Box
-              data-canvas-screen
-              sx={{
-                position: 'absolute',
-                inset: 0,
-                overflow: 'hidden',
-                borderRadius: `${c.geometry.device.cornerRadius}px`,
-                bgcolor: placeholder(c.member) ? tokens.frameBg : c.boot.theme === 'dark' ? '#1c1c1e' : '#f2f2f7',
-                outline: selected === c.member.id ? `3px solid ${tokens.primary}` : `1px solid ${tokens.divider}`,
-                boxShadow: '0 15px 45px rgba(0,0,0,0.32)',
-              }}
-            >
-              <Box
-                sx={{
-                  position: 'absolute',
-                  left: c.geometry.geometry.offset.left,
-                  top: c.geometry.geometry.offset.top,
-                  width: c.boot.viewport.width,
-                  height: c.boot.viewport.height,
-                  overflow: 'hidden',
-                }}
-              >
-                {render(c.member, camera.z)}
-              </Box>
-            </Box>
-            {selected === c.member.id && (
-              <Box data-chrome sx={{ position: 'absolute', right: 0, top: -60 }}>
-                <FrameToolbar onFullscreen={() => focus(c.member.id)} onNewTab={() => page(c.member.id)} />
-              </Box>
-            )}
-          </Box>
-        ))}
+            />
+          );
+        })}
       </Box>
     </Box>
   );
 });
+
+// Hold incoming preview, HMR and pool reports until settle. Local region
+// updates can still reveal the next viewport using the settled data.
+export const CanvasSurface = memo(Surface, (_prior, next) => next.gesture.current);
