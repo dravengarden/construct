@@ -108,7 +108,8 @@ Core has no framework code. React 19 uses effect/reactivity Atom and @effect/ato
 once per document, independently of `mount(story, element, frame) -> { update(args), unmount() }`. One lifecycle hook and
 RegistryContext.Provider decorator own/bind each Frame. Actual composeStory uses factory .input/.meta.input without duplicating preview
 annotations. Compare native/portable preview/meta/story/extend, args/globals, loaders, beforeAll/beforeEach/afterEach, decorators,
-play and teardown, including native story switch.
+play and teardown, including native story switch. A Story renders with its native args, callbacks and elements included; the applied
+state lists the args that are bounded JSON data, and an update cannot replace the others.
 
 `unmount()` is awaited/idempotent for its generation's story/Frame teardown: stop admission, abort supported loader/Script/update work, interrupt
 tracked evaluations/acquisition, await settlement, React unmount, remaining upstream cleanups (supported API or pinned/tested

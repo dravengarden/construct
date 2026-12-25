@@ -9,6 +9,11 @@ export type GraphEdge = {
   start?: number;
   end?: number;
 };
+// An import of an installed package, by a worktree-relative module.
+export interface PackageEdge {
+  importer: string;
+  module: string;
+}
 export interface GraphNode {
   path: string;
   logicalPath: string;

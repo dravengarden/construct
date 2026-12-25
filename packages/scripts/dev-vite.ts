@@ -6,8 +6,8 @@ import type { AddressInfo } from 'node:net';
 import path from 'node:path';
 import { INDEX_BYTES, MUTATION_BYTES } from '@construct/core/layout-contract';
 import react from '@vitejs/plugin-react';
-import { createServer, type Plugin, type ViteDevServer } from 'vite';
-import type { GraphNode, ScopedGraph } from '../construct-core/src/scoped-graph-types';
+import { createIdResolver, createServer, type Plugin, type ViteDevServer } from 'vite';
+import type { GraphNode, PackageEdge, ScopedGraph } from '../construct-core/src/scoped-graph-types';
 import type { DevFrameConfig } from '../construct-react/src/dev-frame';
 
 export interface DevFrameModule {
@@ -28,6 +28,7 @@ export interface DevViteOptions {
   frame(url: URL): Promise<DevFrameModule | undefined>;
   layout(request: Request): Promise<Response>;
   graph(scope: string): ScopedGraph | undefined;
+  packages(): PackageEdge[];
   changed(): void;
   avaloniaAsset?(req: IncomingMessage, res: ServerResponse, url: URL): Promise<void>;
   avaloniaFrameHtml?(url: URL): Promise<string | undefined>;
@@ -155,9 +156,42 @@ async function layoutRequest(req: IncomingMessage, res: ServerResponse, options:
   res.writeHead(response.status, Object.fromEntries(response.headers));
   res.end(Buffer.from(await response.arrayBuffer()));
 }
-function constructPlugin(options: DevViteOptions): Plugin {
-  const entries = new Map<string, { code: string; created: number }>();
-  const globs = new Map<string, { code: string; canvasDir: string; patterns: string[] }>();
+// Renderer documents outlive the Vite server that first served them.
+function rendererState() {
+  return {
+    entries: new Map<string, { code: string; created: number }>(),
+    globs: new Map<string, { code: string; canvasDir: string; patterns: string[] }>(),
+  };
+}
+const isPinned = (specifier: string) => pinned.some((name) => specifier === name || specifier.startsWith(`${name}/`));
+const isConstruct = (specifier: string) => specifier.startsWith('@construct/');
+const packageKey = (edge: PackageEdge) => `${path.dirname(edge.importer)}\0${edge.module}`;
+// The files Vite can prebundle. Styles and assets of packages stay as they are.
+const bundleable = (file: string) => file.includes('/node_modules/') && /\.[cm]?js$/.test(file);
+// Vite resolves include entries from its root, the format workspace. Packages
+// of the worktree are therefore included by the file that their importer
+// resolves to, and matched by that file in resolveId.
+async function includePackages(vite: ViteDevServer, options: DevViteOptions, packages: PackageEdge[]) {
+  const client = vite.environments.client;
+  const include = new Set(client.config.optimizeDeps.include);
+  const resolve = createIdResolver(vite.config, { asSrc: false, scan: true });
+  for (const { importer, module } of packages) {
+    if (module.includes('?') || isConstruct(module)) continue;
+    if (isPinned(module)) {
+      include.add(module);
+      continue;
+    }
+    const file = (await resolve(client, module, path.join(options.root, importer)))?.split('?')[0];
+    if (file && path.isAbsolute(file) && bundleable(file)) include.add(file);
+  }
+  client.config.optimizeDeps.include = [...include];
+}
+function constructPlugin(
+  options: DevViteOptions,
+  { entries, globs }: ReturnType<typeof rendererState>,
+  packages: PackageEdge[],
+  current: () => Promise<void>,
+): Plugin {
   let server: ViteDevServer | undefined;
   function addEntry(frame: DevFrameModule) {
     const { config, previewPath, storyPath, scope, glob } = frame;
@@ -193,7 +227,7 @@ startDevFrame(${JSON.stringify({ ...config, variantKeys: glob.keys })},()=>impor
       if (globs.has(source)) return source;
       const request = splitScope(source),
         parent = importer ? splitScope(importer) : undefined;
-      if (pinned.some((name) => request.file === name || request.file.startsWith(`${name}/`)))
+      if (isPinned(request.file))
         return this.resolve(request.file, path.join(options.formatRoot, 'scripts/dev-vite.ts'), {
           ...settings,
           skipSelf: true,
@@ -218,6 +252,9 @@ startDevFrame(${JSON.stringify({ ...config, variantKeys: glob.keys })},()=>impor
           const local = splitScope(resolved.id).file;
           if (local.startsWith(`${options.root}/`) && !local.includes('/node_modules/'))
             throw new Error('Package edge unexpectedly resolves to unverified local source');
+          const optimizer = this.environment.mode === 'dev' ? this.environment.depsOptimizer : undefined;
+          const bundled = optimizer?.metadata.depInfoList.find((info) => info.src === local);
+          if (bundled && !source.includes('?')) return optimizer!.getOptimizedDepId(bundled);
         }
         return resolved;
       }
@@ -252,8 +289,9 @@ startDevFrame(${JSON.stringify({ ...config, variantKeys: glob.keys })},()=>impor
       if (code.split(CLIENT_CONNECT).length !== 2) throw new Error('Unexpected pinned Vite client');
       return { code: code.replace(CLIENT_CONNECT, ''), map: null };
     },
-    configureServer(vite) {
+    async configureServer(vite) {
       server = vite;
+      await includePackages(vite, options, packages);
       vite.watcher.add(options.root);
       vite.watcher.on('all', (event, file) => {
         if (file.startsWith(`${options.root}/`) && !file.includes('/node_modules/') && !file.includes('/.git/')) {
@@ -320,6 +358,7 @@ startDevFrame(${JSON.stringify({ ...config, variantKeys: glob.keys })},()=>impor
               json(res, { error: { code: 'stale_frame' } }, 409);
               return;
             }
+            await current();
             const entry = addEntry(frame);
             res.writeHead(200, {
               'content-type': 'text/html; charset=utf-8',
@@ -350,8 +389,15 @@ startDevFrame(${JSON.stringify({ ...config, variantKeys: glob.keys })},()=>impor
     },
   };
 }
-function createDevServer(options: DevViteOptions, hostname: string) {
-  return createServer({
+async function createDevServer(
+  options: DevViteOptions,
+  hostname: string,
+  cacheDir: string,
+  state: ReturnType<typeof rendererState>,
+  packages: PackageEdge[],
+  current: () => Promise<void>,
+) {
+  const vite = await createServer({
     // Shared packages (`pinned`) come from the installed format workspace. Vite
     // resolves dedupe and prebundle entries from its root, so rooting it in the
     // adopter worktree would demand a second installation there.
@@ -360,10 +406,10 @@ function createDevServer(options: DevViteOptions, hostname: string) {
     appType: 'custom',
     envDir: false,
     publicDir: false,
-    cacheDir: options.cacheDir,
+    cacheDir,
     // Vite's info channel writes to stdout, which the owner CLI reserves for responses.
     logLevel: 'warn',
-    plugins: [constructPlugin(options), react()],
+    plugins: [constructPlugin(options, state, packages, current), react()],
     server: {
       middlewareMode: true,
       host: '127.0.0.1',
@@ -391,7 +437,9 @@ function createDevServer(options: DevViteOptions, hostname: string) {
     },
     // One prebundle, before any admitted graph runs. Dynamic optimizer
     // generations can otherwise give ReactDOM and an atom hook different
-    // React module instances in the same iframe.
+    // React module instances in the same iframe. Packages of the worktree join
+    // it: unbundled, one import of a component library is about 1,000 requests
+    // per iframe, which exceeds the Host's ready deadline.
     resolve: {
       tsconfigPaths: true,
       dedupe: [
@@ -410,6 +458,9 @@ function createDevServer(options: DevViteOptions, hostname: string) {
     optimizeDeps: {
       noDiscovery: true,
       entries: [],
+      // Construct's own modules are served as source, so a bundled package
+      // must import that instance and not carry a second one.
+      exclude: pinned.filter(isConstruct),
       include: [
         'react',
         'react/jsx-runtime',
@@ -424,15 +475,20 @@ function createDevServer(options: DevViteOptions, hostname: string) {
         '@storybook/react-vite',
         'storybook/preview-api',
         'storybook/internal/core-events',
+        'zod',
       ],
     },
   });
+  // The ready deadline of a frame must not pay for the bundle.
+  await Promise.all(vite.environments.client.depsOptimizer?.metadata.depInfoList.map((info) => info.processing) ?? []);
+  return vite;
 }
 
 export async function startDevVite(options: DevViteOptions) {
   // Middleware mode keeps process signals and shutdown in the owning CLI,
   // rather than Vite's standalone SIGTERM handler exiting before unregister.
   let server: ViteDevServer | undefined;
+  let closing = false;
   const listener = httpServer((req, res) => {
     if (!server) {
       res.statusCode = 503;
@@ -464,14 +520,53 @@ export async function startDevVite(options: DevViteOptions) {
     if (url.origin !== origin || url.hostname.startsWith('.')) throw new Error('Expected an exact renderer origin');
     // Vite snapshots its allowed hosts when it installs middleware. Resolve
     // the single renderer origin before that, while still bound to loopback.
-    const vite = await createDevServer(options, url.hostname);
-    server = vite;
+    const state = rendererState();
+    const bundled = new Map<string, PackageEdge>();
+    const retired: Promise<void>[] = [];
+    let generation = 0;
+    let replacing: Promise<void> = Promise.resolve();
+    // An edit can import a package that is not in the bundle. Served beside it,
+    // that package would bring second instances of what they share, such as a
+    // theme context. Replace the whole server before the next document loads.
+    const current = () => {
+      const next = replacing.then(async () => {
+        const added = options.packages().filter((edge) => !bundled.has(packageKey(edge)));
+        if (closing || !added.length) return;
+        const packages = [...bundled.values(), ...added];
+        const started = await createDevServer(
+          options,
+          url.hostname,
+          path.join(options.cacheDir, `vite-${generation++}`),
+          state,
+          packages,
+          current,
+        );
+        // Requests in flight still answer from the replaced server.
+        if (server) retired.push(server.close().catch(() => undefined));
+        server = started;
+        for (const edge of added) bundled.set(packageKey(edge), edge);
+      });
+      replacing = next.catch(() => undefined);
+      return next;
+    };
+    await current();
+    server ??= await createDevServer(
+      options,
+      url.hostname,
+      path.join(options.cacheDir, `vite-${generation++}`),
+      state,
+      [],
+      current,
+    );
     return {
       endpoint,
       origin,
       async close() {
+        closing = true;
+        await replacing;
+        await Promise.all(retired);
         try {
-          await vite.close();
+          await server?.close();
         } finally {
           await closeListener();
         }

@@ -32,6 +32,7 @@ test('owner Vite accepts its exact forwarded route host from the first request',
       frame: async () => undefined,
       layout: async () => new Response(null, { status: 403 }),
       graph: () => undefined,
+      packages: () => [],
       changed: () => undefined,
     });
     expect(vite.origin).toBe(origin);

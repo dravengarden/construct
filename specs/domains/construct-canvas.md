@@ -60,7 +60,11 @@ denied `bin/`, `obj/`, `_framework/`, and `*.canvas.cs` via `server.fs.deny` and
 Use the actual P1 CSF/React adapter for TS Canvases and the pinned `.NET` WebAssembly toolchain (req-av0005) for Avalonia
 Canvases; never download JS packages or `.NET` workloads automatically. TS renderer and type checks take shared packages from
 the installed format workspace; type checks use a project's own Construct packages (req-cp2001) only when all of them
-resolve from one of its `node_modules`, never a mix. Avalonia projects consume `Construct.Avalonia` from the installed local NuGet directory,
+resolve from one of its `node_modules`, never a mix. The renderer bundles the packages that the worktree's own graphs import,
+each from the installation its importer resolves, together with the shared packages before a frame loads, so that they have
+one instance and a frame does not load a component library file by file. A package first imported by a later edit joins a
+replaced bundle before the next frame loads. An index scan reuses the effective graph of unchanged inputs, including files
+it looked for and did not find. Avalonia projects consume `Construct.Avalonia` from the installed local NuGet directory,
 keep `NUGET_PACKAGES` in a stable owner-private cache, and coordinate builds with `construct check` under a dedicated
 worktree-wide `avalonia-build.lock` separate from `WorktreeMutationLock`. Host and hardened service never spawn `construct dev`
 or `dotnet`, evaluate adopter modules, relax home write protection, memory/task bounds, or become a proxy for commands.

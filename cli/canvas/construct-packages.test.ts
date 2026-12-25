@@ -109,6 +109,7 @@ test('the renderer serves the runtime package from the format workspace, not the
       frame: async () => undefined,
       layout: async () => new Response(null, { status: 403 }),
       graph: (scope): ScopedGraph | undefined => (scope === graph.scope ? graph : undefined),
+      packages: () => [],
       changed: () => undefined,
     });
     for (const [file, source] of [

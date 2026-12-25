@@ -23,6 +23,7 @@ bun tests/canvas-p2/run-verifier.ts
 bun tests/canvas-p2/run-variants.ts
 bun tests/canvas-p2/run-promotion.ts
 bun tests/canvas-p2/run-nested-project.ts
+bun tests/canvas-p2/run-packages.ts
 bun tests/canvas-p2/run-canvas.ts
 bun tests/canvas-p2/run-pool.ts
 bun tests/canvas-p2/run-controls.ts

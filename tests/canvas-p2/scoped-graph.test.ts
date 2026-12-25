@@ -210,4 +210,44 @@ export const Open=meta.story({...scene({fixtureName:'none',fixtures:emptyFixture
       f.close();
     }
   }, 90000);
+  test('a scan reuses a graph until a file it read or looked for changes', () => {
+    const f = fixture();
+    try {
+      const store = new DevIndexStore(f.tree, 'reuse-inc');
+      const base = () => {
+        const member = store
+          .scan()
+          .canvases.find((c) => c.path === realCanvas)!
+          .members.find((m) => m.title === 'Base')!;
+        return { member, graph: store.graph(`${member.graphId}@${member.graphRevision}`) };
+      };
+      const first = base();
+      const again = base();
+      expect(again.graph!.nodes).toBe(first.graph!.nodes);
+      const members = store.snapshot()!.canvases.find((c) => c.path === realCanvas)!.members;
+      const graphs = members.flatMap((m) => store.graph(`${m.graphId}@${m.graphRevision}`) ?? []);
+      const modules = new Set(graphs.map((g) => JSON.stringify([g.storyPath, g.previewPath, g.mappings])));
+      expect(new Set(graphs.map((g) => g.nodes)).size).toBeLessThanOrEqual(modules.size + 1);
+      // A new file can win resolution over the one a graph already uses.
+      const importer = first.graph!.nodes.get('example/leaf-barrel.ts')!.edges[0]!;
+      expect(importer.target).toBe('example/leaf.view.tsx');
+      f.files.put('example/leaf.view.ts', 'export const Leaf=()=>null;export const lazyMarker=0;');
+      const shadowed = base();
+      expect(shadowed.graph!.nodes.get('example/leaf-barrel.ts')!.edges[0]!.target).toBe('example/leaf.view.ts');
+      fs.unlinkSync(path.join(f.real.root, 'example/leaf.view.ts'));
+      expect(base().graph!.digest).toBe(first.graph!.digest);
+      // A mistake is reported and its correction is seen.
+      const view = f.files.read('example/task.view.tsx');
+      f.files.put('example/task.view.tsx', `import './absent';\n${view}`);
+      const broken = base();
+      expect(broken.member.status).toBe('invalid');
+      expect(base().member.status).toBe('invalid');
+      f.files.put('example/absent.ts', 'export {};');
+      expect(base().member.diagnostics?.some((d) => d.message.includes('Unverified local import'))).not.toBe(true);
+      f.files.put('example/task.view.tsx', view);
+      expect(base().member.status).toBe('static-only');
+    } finally {
+      f.close();
+    }
+  }, 60000);
 });

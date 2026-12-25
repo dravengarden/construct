@@ -98,6 +98,9 @@ function validateArgs(story: Composed, current: JsonRecord, patch: JsonRecord) {
   for (const [key, value] of Object.entries(patch)) {
     if (!Object.hasOwn(current, key) && !Object.hasOwn(story.argTypes, key))
       fail('InvalidTarget', `Unknown arg: ${key}`);
+    // A callback or an element is the Story's own; JSON cannot replace it.
+    if (!Object.hasOwn(current, key) && story.args[key] !== undefined)
+      fail('InvalidTarget', `Arg is not JSON data: ${key}`);
     const arg = story.argTypes[key];
     const name = arg?.type && typeof arg.type === 'object' ? Reflect.get(arg.type, 'name') : undefined;
     const old = current[key];
@@ -149,6 +152,9 @@ function validateArgs(story: Composed, current: JsonRecord, patch: JsonRecord) {
 // backgrounds.value). Keep the actual lifecycle context intact; on the JSON
 // wire absence is represented by omitting undefined object properties.
 function wireRecord(value: unknown): JsonRecord {
+  return record(omitUndefined(value));
+}
+function omitUndefined(value: unknown): unknown {
   const stack = new Set<object>();
   function omit(v: unknown, depth: number): unknown {
     if (depth > 16) fail('InvalidInput', 'Storybook metadata nesting exceeds protocol limit');
@@ -168,7 +174,24 @@ function wireRecord(value: unknown): JsonRecord {
       stack.delete(v);
     }
   }
-  return record(omit(value, 0));
+  return omit(value, 0);
+}
+// Native args may hold callbacks and elements. The Story renders with them;
+// the wire state lists the args that are bounded JSON data.
+function wireArgs(args: Args): JsonRecord {
+  return record(
+    Object.fromEntries(
+      Object.entries(args).flatMap(([key, value]) => {
+        if (value === undefined) return [];
+        try {
+          const data = omitUndefined(value);
+          return boundedJson(data) ? [[key, data]] : [];
+        } catch {
+          return [];
+        }
+      }),
+    ),
+  );
 }
 
 // Storybook 11.0.4's public portable run() owns a document/module-scoped
@@ -280,7 +303,7 @@ export function createDocumentSession(options: DocumentOptions) {
     if (assignment.selectionOverrides && !options.canvasAssignment)
       fail('UnsupportedFeature', 'Group assignment unavailable');
     const composed = compose(assignment);
-    const args = validateArgs(composed, wireRecord(composed.args), assignment.args ?? {});
+    const args = validateArgs(composed, wireArgs(composed.args), assignment.args ?? {});
     const actualGlobals = { ...composed.globals, ...assignment.globals };
     const globals = wireRecord(actualGlobals);
     const g: Generation = {

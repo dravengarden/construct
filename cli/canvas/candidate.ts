@@ -17,7 +17,7 @@ import { admissionFor, InternalCanvasJobs, runCdpVerification } from '../../serv
 import { CanvasInputError, hashBytes, hashData, safePath } from '../../shared/canvasPaths';
 import { formatDirectory, hostDirectory } from './format-root';
 import { ancestors, projectRoot } from './project-root';
-import { graphScope, type ScopedGraph, ScopedGraphCompiler } from './scoped-graph';
+import { graphScope, packageEdges, type ScopedGraph, ScopedGraphCompiler } from './scoped-graph';
 import { resolveCanvas } from './static';
 import { Worktree } from './worktree';
 
@@ -163,6 +163,7 @@ export async function verifyCandidate(
       identity: () => ({ protocol: 2, incarnation }),
       index: () => ({ status: 'candidate-private' }),
       graph: (id) => (id === scope ? { ...graph, scope, revision: 1 } : undefined),
+      packages: () => packageEdges([graph]),
       changed: () => undefined,
       layout: async () => new Response('Read-only candidate', { status: 403 }),
       async frame(url) {

@@ -618,6 +618,7 @@ export async function startOwnerDev(cwd: string, adapters: OwnerDevAdapters): Pr
         frame,
         layout,
         graph: (scope) => indexes.graph(scope),
+        packages: () => indexes.packages(),
         changed,
         ...(avalonia
           ? {

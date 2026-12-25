@@ -14,8 +14,15 @@ import {
   type CanvasSource,
   type IndexedMember,
   isAvaloniaMember,
+  type WebIndexedMember,
 } from '../../packages/construct-core/src/registry-contract';
-import type { GraphEdge, GraphNode, Kind, ScopedGraph } from '../../packages/construct-core/src/scoped-graph-types';
+import type {
+  GraphEdge,
+  GraphNode,
+  Kind,
+  PackageEdge,
+  ScopedGraph,
+} from '../../packages/construct-core/src/scoped-graph-types';
 import { CanvasInputError, excludedComponent, hashData, relativeRef, safePath } from '../../shared/canvasPaths';
 import { variantMaps } from '../../shared/canvasSource';
 import { ancestors, projectRoot } from './project-root';
@@ -81,8 +88,53 @@ export type { ScopedGraph } from '../../packages/construct-core/src/scoped-graph
 export function graphScope(id: string, revision: number) {
   return `${id}@${revision}`;
 }
+type BuiltGraph = Omit<ScopedGraph, 'graphId' | 'scope' | 'revision'>;
+interface Probes {
+  files: Map<string, string | undefined>;
+  directories: Map<string, boolean>;
+  // A refused read has no revision to compare with the next scan's.
+  failed: boolean;
+}
+// The effective graph depends only on its declared modules, the project's
+// configuration and what it read. Stories that share a module therefore share
+// one build, and a later scan reuses it while every probe, including those of
+// absent files, still gives the same answer.
+export class GraphCache {
+  private entries = new Map<string, { graph: BuiltGraph; probes: Probes }>();
+  private used = new Set<string>();
+  begin() {
+    this.used.clear();
+  }
+  end() {
+    for (const key of this.entries.keys()) if (!this.used.has(key)) this.entries.delete(key);
+  }
+  get(key: string, current: (probes: Probes) => boolean) {
+    const entry = this.entries.get(key);
+    // One scan reads each file once, so an entry checked in it stays valid.
+    if (!entry || !(this.used.has(key) || current(entry.probes))) return;
+    this.used.add(key);
+    return entry.graph;
+  }
+  set(key: string, graph: BuiltGraph, probes: Probes) {
+    this.entries.set(key, { graph, probes });
+    this.used.add(key);
+  }
+}
+// Every package that the graphs import, once per importing directory: the
+// importer decides which installation a package resolves from.
+export function packageEdges(graphs: Iterable<ScopedGraph>): PackageEdge[] {
+  const result = new Map<string, PackageEdge>();
+  for (const graph of graphs)
+    for (const node of graph.nodes.values())
+      for (const edge of node.edges)
+        if (edge.kind === 'import' && edge.target === null)
+          result.set(`${path.dirname(node.path)}\0${edge.module}`, { importer: node.path, module: edge.module });
+  return [...result.values()];
+}
 export class ScopedGraphCompiler {
   private cache = new Map<string, FileSnapshot | undefined>();
+  private probes: Probes | undefined;
+  private configKey: string | undefined;
   readonly options: ts.CompilerOptions;
   readonly configDiagnostics: AuthoringDiagnostic[] = [];
   readonly configDigest: string;
@@ -99,6 +151,7 @@ export class ScopedGraphCompiler {
     // Worktree-relative directory of the owning project, from projectRoot().
     readonly project: string,
     typeCache = new Map<string, AuthoringDiagnostic[]>(),
+    private graphs = new GraphCache(),
   ) {
     this.typeCache = typeCache;
     this.projectDirectory = path.join(tree.root, project);
@@ -219,14 +272,19 @@ export class ScopedGraphCompiler {
   }
   file(relative: string): FileSnapshot | undefined {
     safePath(relative);
-    if (this.cache.has(relative)) return this.cache.get(relative);
-    let data: FileSnapshot | undefined;
-    try {
-      data = this.tree.read(relative, true);
-    } catch (error) {
-      if (!(error instanceof CanvasInputError && error.code === 'NotRegular')) throw error;
+    let data = this.cache.get(relative);
+    if (!this.cache.has(relative)) {
+      try {
+        data = this.tree.read(relative, true);
+      } catch (error) {
+        if (!(error instanceof CanvasInputError && error.code === 'NotRegular')) {
+          if (this.probes) this.probes.failed = true;
+          throw error;
+        }
+      }
+      this.cache.set(relative, data);
     }
-    this.cache.set(relative, data);
+    this.probes?.files.set(relative, data?.revision);
     return data;
   }
   snapshots() {
@@ -273,6 +331,11 @@ export class ScopedGraphCompiler {
   private directoryExists(absolute: string) {
     const relative = path.resolve(absolute) === this.tree.root ? '' : this.relative(absolute);
     if (relative === undefined) return false;
+    const exists = this.isDirectory(relative);
+    this.probes?.directories.set(relative, exists);
+    return exists;
+  }
+  private isDirectory(relative: string) {
     try {
       const dir = this.tree.directory(relative, true);
       if (!dir) return false;
@@ -367,9 +430,34 @@ export class ScopedGraphCompiler {
       return graphError(from, `Unverified local import: ${specifier}`);
     return { target: null, query };
   }
+  private unchanged(probes: Probes) {
+    try {
+      for (const [relative, revision] of probes.files) if (this.file(relative)?.revision !== revision) return false;
+      for (const [relative, exists] of probes.directories) if (this.isDirectory(relative) !== exists) return false;
+      return true;
+    } catch {
+      return false;
+    }
+  }
   build(canvas: CanvasSource, member: IndexedMember): ScopedGraph {
     if (isAvaloniaMember(member))
       throw new CanvasInputError('InvalidCanvas', member.story.module, 'Avalonia members do not use TS scoped graphs');
+    this.configKey ??= hashData([this.project, this.configDigest, this.configDiagnostics]);
+    const key = hashData([this.configKey, canvas.path, member.story.module, member.preview, member.variant ?? null]);
+    let graph = this.graphs.get(key, (probes) => this.unchanged(probes));
+    if (!graph) {
+      const probes: Probes = { files: new Map(), directories: new Map(), failed: false };
+      this.probes = probes;
+      try {
+        graph = this.compile(canvas, member);
+      } finally {
+        this.probes = undefined;
+      }
+      if (!probes.failed) this.graphs.set(key, graph, probes);
+    }
+    return { ...graph, graphId: member.graphId, scope: graphScope(member.graphId, 1), revision: 1 };
+  }
+  private compile(canvas: CanvasSource, member: WebIndexedMember): BuiltGraph {
     const nodes = new Map<string, GraphNode>();
     const diagnostics = [...this.configDiagnostics];
     const descriptor = member.variant;
@@ -591,9 +679,6 @@ export class ScopedGraphCompiler {
         .sort((a, b) => String(a[0]).localeCompare(String(b[0]))),
     ]);
     return {
-      graphId: member.graphId,
-      scope: graphScope(member.graphId, 1),
-      revision: 1,
       digest,
       storyPath,
       previewPath,

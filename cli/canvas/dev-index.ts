@@ -12,7 +12,7 @@ import { CanvasInputError, canvasId, hashData, isAvaloniaCanvasPath } from '../.
 import { diagnostic } from '../../shared/canvasSource';
 import type { AvaloniaDevManager } from './avalonia';
 import { projectRoot } from './project-root';
-import { graphScope, type ScopedGraph, ScopedGraphCompiler } from './scoped-graph';
+import { GraphCache, graphScope, packageEdges, type ScopedGraph, ScopedGraphCompiler } from './scoped-graph';
 import { readLayout, resolveCanvas } from './static';
 import type { Worktree } from './worktree';
 
@@ -22,6 +22,7 @@ export class DevIndexStore {
   private history = new Map<string, { digest: string; revision: number }>();
   private current = new Map<string, ScopedGraph>();
   private typeCache = new Map<string, AuthoringDiagnostic[]>();
+  private graphs = new GraphCache();
   private last?: DevIndex;
   constructor(
     readonly tree: Worktree,
@@ -32,6 +33,9 @@ export class DevIndexStore {
     // Only a complete locked publication replaces this map. A transform
     // served while promotion holds the mutation lock uses the old snapshot.
     return this.current.get(scope);
+  }
+  packages() {
+    return packageEdges(this.current.values());
   }
   snapshot() {
     return this.last;
@@ -85,6 +89,7 @@ export class DevIndexStore {
         };
       }
     });
+    this.graphs.begin();
     const compilers = new Map<string, ScopedGraphCompiler>();
     const built = new Map<string, { graph: ScopedGraph; project: string }>();
     const next = new Map<string, ScopedGraph>();
@@ -93,7 +98,7 @@ export class DevIndexStore {
       const project = projectRoot(this.tree, canvas.path);
       let compiler = compilers.get(project);
       if (!compiler) {
-        compiler = new ScopedGraphCompiler(this.tree, project, this.typeCache);
+        compiler = new ScopedGraphCompiler(this.tree, project, this.typeCache, this.graphs);
         compilers.set(project, compiler);
       }
       for (const member of canvas.members) {
@@ -137,6 +142,7 @@ export class DevIndexStore {
         member.graphDigest = graph.digest;
       }
     }
+    this.graphs.end();
     const fingerprint = hashData(canvases);
     const revision = this.revision + (fingerprint === this.fingerprint ? 0 : 1);
     const result = { incarnation: this.incarnation, indexRevision: revision, canvases };
