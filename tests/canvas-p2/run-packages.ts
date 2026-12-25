@@ -16,18 +16,25 @@ try {
     fs.mkdirSync(path.dirname(file), { recursive: true });
     fs.writeFileSync(file, text);
   };
+  // Keep declarations inside the type checker's dependency roots. Link the real
+  // runtime entry so its relative imports use the locked installation.
+  const icons = 'node_modules/@mui/icons-material';
+  const source = path.resolve(import.meta.dir, '../..', icons);
+  for (const file of ['package.json', 'esm/index.d.ts'])
+    put(path.join(icons, file), fs.readFileSync(path.join(source, file), 'utf8'));
+  fs.symlinkSync(path.join(source, 'esm/index.js'), path.join(tree.root, icons, 'esm/index.js'));
   const parts = Array.from({ length: 40 }, (_, i) => i);
   put('node_modules/kit/package.json', JSON.stringify({ name: 'kit', version: '1.0.0', type: 'module' }));
   put('node_modules/kit/theme.js', "import {createContext} from 'react';export const Theme=createContext('unset');");
   for (const i of parts) put(`node_modules/kit/part-${i}.js`, `export const part${i}=${i};`);
   put(
     'node_modules/kit/index.js',
-    `import units from 'units';export {Theme} from './theme.js';${parts.map((i) => `import {part${i}} from './part-${i}.js';`).join('')}
+    `import units from 'units';export {Home as Shared} from '@mui/icons-material';export {Theme} from './theme.js';${parts.map((i) => `import {part${i}} from './part-${i}.js';`).join('')}
 export const total=units.sum([${parts.map((i) => `part${i}`).join(',')}]);`,
   );
   put(
     'node_modules/kit/index.d.ts',
-    'export declare const Theme:import("react").Context<string>;export const total:number;',
+    'export {Home as Shared} from "@mui/icons-material";export declare const Theme:import("react").Context<string>;export const total:number;',
   );
   for (const name of ['label', 'badge']) {
     put(
@@ -41,11 +48,16 @@ export function Themed(){const theme=useContext(Theme);if(theme!=='set')throw ne
   put('node_modules/units/package.json', JSON.stringify({ name: 'units', version: '1.0.0', main: 'index.js' }));
   put('node_modules/units/index.js', 'exports.sum=function(list){return list.reduce((a,b)=>a+b,0);};');
 
-  const view = (names: ('label' | 'badge')[]) =>
+  const imports = {
+    pair: "import {Home,Add} from '@mui/icons-material';",
+    more: "import {Home,Add,Delete} from '@mui/icons-material';if(!Delete)throw new Error('missing icon');",
+    all: "import * as Icons from '@mui/icons-material';const {Home,Add}=Icons;if(Object.keys(Icons).length<1000)throw new Error('partial namespace');",
+  };
+  const view = (names: ('label' | 'badge')[], mode: keyof typeof imports = 'pair') =>
     put(
       'example/kit.view.tsx',
-      `import {Theme,total} from 'kit';${names.map((name) => `import {Themed as Kit_${name}} from 'kit/${name}.js';`).join('')}
-export function KitView({title,onOpen}:{title:string;onOpen:()=>string}){return <Theme.Provider value="set"><button type="button">{title} {onOpen()} {total}</button>${names.map((name) => `<Kit_${name}/>`).join('')}</Theme.Provider>;}`,
+      `${imports[mode]}import {Shared,Theme,total} from 'kit';${names.map((name) => `import {Themed as Kit_${name}} from 'kit/${name}.js';`).join('')}
+export function KitView({title,onOpen}:{title:string;onOpen:()=>string}){if(Home!==Shared||!Add)throw new Error('duplicate icons');return <Theme.Provider value="set"><button type="button">{title} {onOpen()} {total}</button>${names.map((name) => `<Kit_${name}/>`).join('')}</Theme.Provider>;}`,
     );
   view(['label']);
   put(
@@ -89,19 +101,54 @@ export const Open=meta.story({...fixtureAnnotation({fixtureName:'none',fixtures:
     );
     const unbundled = requests.filter((url) => /\/node_modules\/(?:kit|units|zod)\//.test(url));
     assert.deepEqual(unbundled, []);
+    const scripts = await frame.evaluate(() =>
+      (performance.getEntriesByType('resource') as PerformanceResourceTiming[])
+        .filter((r) => r.initiatorType === 'script')
+        .map((r) => ({ url: r.name, decoded: r.decodedBodySize, transfer: r.transferSize })),
+    );
+    console.log(
+      'Frame scripts',
+      scripts.length,
+      scripts.filter((s) => s.transfer).length,
+      scripts.reduce((n, s) => n + s.decoded, 0),
+      scripts.reduce((n, s) => n + s.transfer, 0),
+    );
+    return scripts;
   };
-  await show(['label']);
+  const barrel = (scripts: Awaited<ReturnType<typeof show>>) => scripts.find((s) => s.url.includes('barrel-'))?.url;
+  const first = barrel(await show(['label']));
+  assert(first);
+  assert.equal(barrel(await show(['label'])), first);
+  const encoded = await fetch(first, { headers: { 'Accept-Encoding': 'br' } });
+  const plain = await fetch(first, { headers: { 'Accept-Encoding': 'identity' } });
+  assert.equal(encoded.headers.get('content-encoding'), 'br');
+  assert.match(encoded.headers.get('cache-control') ?? '', /immutable/);
+  assert.equal(plain.headers.get('content-encoding'), null);
+  const refused = await fetch(first, { headers: { 'Accept-Encoding': 'br;q=0, *' } });
+  assert.equal(refused.headers.get('content-encoding'), null);
+  const code = await plain.text();
+  assert.equal(await encoded.text(), code);
+  assert.doesNotMatch(code, /sourceMappingURL/);
+
   const check = await ownerCli(tree.root, f.sockPath, ['check', canvasPath, '--json']);
   assert.equal(JSON.parse(check.stdout).runtime, 'pass', check.stdout);
 
-  const revision = f.registry.detail(id)!.members[0]!.graphRevision;
-  view(['label', 'badge']);
-  const deadline = performance.now() + 20000;
-  while (f.registry.detail(id)!.members[0]!.graphRevision === revision) {
-    assert(performance.now() < deadline, 'The edit was not registered');
-    await Bun.sleep(50);
-  }
-  await show(['label', 'badge']);
+  const edit = async (mode: keyof typeof imports, badge = false) => {
+    const names: ('label' | 'badge')[] = badge ? ['label', 'badge'] : ['label'];
+    const revision = f.registry.detail(id)!.members[0]!.graphRevision;
+    view(names, mode);
+    const deadline = performance.now() + 20000;
+    while (f.registry.detail(id)!.members[0]!.graphRevision === revision) {
+      assert(performance.now() < deadline, 'The edit was not registered');
+      await Bun.sleep(50);
+    }
+    return barrel(await show(names));
+  };
+  const more = await edit('more');
+  assert(more && more !== first);
+  assert.equal(await edit('pair'), more);
+  assert.equal(await edit('all'), undefined);
+  await edit('all', true);
   await worker.stop();
   console.log('Worktree packages: one bundle, one shared instance, added package and native args passed.');
 } finally {

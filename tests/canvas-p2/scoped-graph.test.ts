@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { DevIndexStore } from '../../cli/canvas/dev-index';
-import { ScopedGraphCompiler } from '../../cli/canvas/scoped-graph';
+import { packageEdges, ScopedGraphCompiler } from '../../cli/canvas/scoped-graph';
 import { resolveCanvas } from '../../cli/canvas/static';
 import { Worktree } from '../../cli/canvas/worktree';
 import { realCanvas, realTree } from './dev-harness';
@@ -250,4 +250,33 @@ export const Open=meta.story({...scene({fixtureName:'none',fixtures:emptyFixture
       f.close();
     }
   }, 60000);
+});
+
+test('package edge metadata preserves named aliases and conservative full imports', () => {
+  const f = fixture();
+  try {
+    fs.appendFileSync(
+      path.join(f.real.root, 'example/leaf.view.tsx'),
+      `
+ import {One as Local,type T,Two} from 'icons';
+ export {Three as Public} from 'icons';
+ import * as All from 'icons';
+ import Default from 'icons';
+ import 'icons';
+ export * from 'icons';
+ export const load=()=>import('icons');
+ `,
+    );
+    const canvas = resolveCanvas(f.tree, realCanvas, 'inc');
+    const base = canvas.members.find((m) => m.key[0] === 'comparison' && m.variant === null)!;
+    const graph = new ScopedGraphCompiler(f.tree, '').build(canvas, base);
+    expect(graph.diagnostics).toEqual([]);
+    expect(
+      packageEdges([graph])
+        .filter((edge) => edge.module === 'icons')
+        .map((edge) => edge.names),
+    ).toEqual([['One', 'Two'], ['Three'], 'full', 'full', 'full', 'full', 'full']);
+  } finally {
+    f.close();
+  }
 });

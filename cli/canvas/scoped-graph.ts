@@ -120,16 +120,24 @@ export class GraphCache {
     this.used.add(key);
   }
 }
-// Every package that the graphs import, once per importing directory: the
-// importer decides which installation a package resolves from.
+function importedNames(node: ts.ImportDeclaration | ts.ExportDeclaration): PackageEdge['names'] {
+  const clause = ts.isImportDeclaration(node) ? node.importClause : undefined;
+  if (clause?.name || clause?.isTypeOnly || (ts.isExportDeclaration(node) && node.isTypeOnly)) return 'full';
+  const bindings = ts.isExportDeclaration(node) ? node.exportClause : clause?.namedBindings;
+  if (!bindings || ts.isNamespaceImport(bindings) || ts.isNamespaceExport(bindings)) return 'full';
+  const names = bindings.elements.filter((e) => !e.isTypeOnly).map((e) => (e.propertyName ?? e.name).text);
+  return !names.length || names.includes('default') ? 'full' : names;
+}
+
+// Keep importer information until Vite resolves each installation.
 export function packageEdges(graphs: Iterable<ScopedGraph>): PackageEdge[] {
-  const result = new Map<string, PackageEdge>();
+  const result: PackageEdge[] = [];
   for (const graph of graphs)
     for (const node of graph.nodes.values())
       for (const edge of node.edges)
         if (edge.kind === 'import' && edge.target === null)
-          result.set(`${path.dirname(node.path)}\0${edge.module}`, { importer: node.path, module: edge.module });
-  return [...result.values()];
+          result.push({ importer: node.path, module: edge.module, names: edge.names ?? 'full' });
+  return result;
 }
 export class ScopedGraphCompiler {
   private cache = new Map<string, FileSnapshot | undefined>();
@@ -529,6 +537,7 @@ export class ScopedGraphCompiler {
           start?: number,
           end?: number,
           at?: { line: number; column: number },
+          names: PackageEdge['names'] = 'full',
         ) => {
           try {
             const resolved = this.resolve(
@@ -540,6 +549,7 @@ export class ScopedGraphCompiler {
               resolved.target === null ? null : visit(resolved.target, physical.split('/').includes('drafts'));
             node.edges.push({
               module: specifier,
+              ...(target === null ? { names } : {}),
               original: resolved.target,
               target,
               query: resolved.query,
@@ -561,7 +571,7 @@ export class ScopedGraphCompiler {
               n.moduleSpecifier &&
               ts.isStringLiteral(n.moduleSpecifier)
             )
-              add(n.moduleSpecifier.text, 'import', undefined, undefined, location(source, n));
+              add(n.moduleSpecifier.text, 'import', undefined, undefined, location(source, n), importedNames(n));
             else if (
               ts.isImportTypeNode(n) &&
               ts.isLiteralTypeNode(n.argument) &&

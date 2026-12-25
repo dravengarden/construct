@@ -1,14 +1,17 @@
 // Pinned serve-only renderer plugin, loaded by the owning Construct CLI.
 // The service never imports this module or starts Vite.
+
 import { createHash } from 'node:crypto';
 import { createServer as httpServer, type IncomingMessage, type ServerResponse } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import path from 'node:path';
+import { brotliCompressSync, constants } from 'node:zlib';
 import { INDEX_BYTES, MUTATION_BYTES } from '@construct/core/layout-contract';
 import react from '@vitejs/plugin-react';
 import { createIdResolver, createServer, type Plugin, type ViteDevServer } from 'vite';
 import type { GraphNode, PackageEdge, ScopedGraph } from '../construct-core/src/scoped-graph-types';
 import type { DevFrameConfig } from '../construct-react/src/dev-frame';
+import { barrelEntry, extend, type Roots, sideEffectFree } from './barrel-entry';
 
 export interface DevFrameModule {
   config: DevFrameConfig;
@@ -165,31 +168,82 @@ function rendererState() {
 }
 const isPinned = (specifier: string) => pinned.some((name) => specifier === name || specifier.startsWith(`${name}/`));
 const isConstruct = (specifier: string) => specifier.startsWith('@construct/');
-const packageKey = (edge: PackageEdge) => `${path.dirname(edge.importer)}\0${edge.module}`;
-// The files Vite can prebundle. Styles and assets of packages stay as they are.
-const bundleable = (file: string) => file.includes('/node_modules/') && /\.[cm]?js$/.test(file);
-// Vite resolves include entries from its root, the format workspace. Packages
-// of the worktree are therefore included by the file that their importer
-// resolves to, and matched by that file in resolveId.
-async function includePackages(vite: ViteDevServer, options: DevViteOptions, packages: PackageEdge[]) {
-  const client = vite.environments.client;
-  const include = new Set(client.config.optimizeDeps.include);
+async function extendRoots(vite: ViteDevServer, options: DevViteOptions, roots: Roots) {
   const resolve = createIdResolver(vite.config, { asSrc: false, scan: true });
-  for (const { importer, module } of packages) {
+  const client = vite.environments.client;
+  let changed = false;
+  const seen = new Map<string, string | undefined>();
+  for (const { importer, module, names } of options.packages()) {
     if (module.includes('?') || isConstruct(module)) continue;
     if (isPinned(module)) {
-      include.add(module);
+      changed = extend(roots, module, 'full') || changed;
       continue;
     }
-    const file = (await resolve(client, module, path.join(options.root, importer)))?.split('?')[0];
-    if (file && path.isAbsolute(file) && bundleable(file)) include.add(file);
+    const key = `${path.dirname(importer)}\0${module}`;
+    if (!seen.has(key))
+      seen.set(key, (await resolve(client, module, path.join(options.root, importer)))?.split('?')[0]);
+    const file = seen.get(key);
+    if (!file || !path.isAbsolute(file) || !file.includes('/node_modules/') || !/\.[cm]?js$/.test(file)) continue;
+    const root = module.split('/').length === (module.startsWith('@') ? 2 : 1);
+    changed = extend(roots, file, root ? names : 'full') || changed;
   }
-  client.config.optimizeDeps.include = [...include];
+  return changed;
 }
+
+function acceptsBrotli(header = '') {
+  let wildcard = false;
+  for (const value of header.toLowerCase().split(',')) {
+    const [coding, quality] = value.trim().split(/\s*;\s*q\s*=\s*/);
+    const accepted = quality === undefined || Number(quality) > 0;
+    if (coding === 'br') return accepted;
+    if (coding === '*') wildcard = accepted;
+  }
+  return wildcard;
+}
+
+// Keep Vite's import rewriting but bypass send(), which appends a fallback
+// inline map even when the optimizer produced none. Only canonical versioned
+// URLs may populate this generation's compression cache.
+function serveBundle(vite: ViteDevServer) {
+  const client = vite.environments.client;
+  const compressed = new Map<string, Buffer>();
+  vite.middlewares.use((req, res, next) => {
+    const optimizer = client.depsOptimizer;
+    const url = req.url ?? '';
+    if (!optimizer?.isOptimizedDepUrl(url) || req.method !== 'GET') return next();
+    const info = optimizer.metadata.depInfoList.find((dep) => {
+      const file = dep.file.startsWith(`${vite.config.root}/`)
+        ? dep.file.slice(vite.config.root.length)
+        : `/@fs${dep.file}`;
+      return url === `${file}?v=${dep.browserHash}`;
+    });
+    if (!info) return next();
+    void client
+      .transformRequest(url)
+      .then((result) => {
+        if (!result) return next();
+        res.setHeader('Vary', 'Accept-Encoding');
+        res.setHeader('Cache-Control', 'public, max-age=31536000, immutable');
+        res.setHeader('Content-Type', 'text/javascript; charset=utf-8');
+        if (!acceptsBrotli(req.headers['accept-encoding'])) return res.end(result.code);
+        let bytes = compressed.get(info.file);
+        if (!bytes) {
+          bytes = brotliCompressSync(result.code, { params: { [constants.BROTLI_PARAM_QUALITY]: 4 } });
+          compressed.set(info.file, bytes);
+        }
+        res.setHeader('Content-Encoding', 'br');
+        res.end(bytes);
+      })
+      .catch(next);
+  });
+}
+
 function constructPlugin(
   options: DevViteOptions,
   { entries, globs }: ReturnType<typeof rendererState>,
-  packages: PackageEdge[],
+  roots: Roots,
+  large: Set<string>,
+  entriesByFile: Map<string, string>,
   current: () => Promise<void>,
 ): Plugin {
   let server: ViteDevServer | undefined;
@@ -253,7 +307,8 @@ startDevFrame(${JSON.stringify({ ...config, variantKeys: glob.keys })},()=>impor
           if (local.startsWith(`${options.root}/`) && !local.includes('/node_modules/'))
             throw new Error('Package edge unexpectedly resolves to unverified local source');
           const optimizer = this.environment.mode === 'dev' ? this.environment.depsOptimizer : undefined;
-          const bundled = optimizer?.metadata.depInfoList.find((info) => info.src === local);
+          const entry = entriesByFile.get(local);
+          const bundled = entry ? optimizer?.metadata.optimized[entry] : undefined;
           if (bundled && !source.includes('?')) return optimizer!.getOptimizedDepId(bundled);
         }
         return resolved;
@@ -291,7 +346,16 @@ startDevFrame(${JSON.stringify({ ...config, variantKeys: glob.keys })},()=>impor
     },
     async configureServer(vite) {
       server = vite;
-      await includePackages(vite, options, packages);
+      await extendRoots(vite, options, roots);
+      const config = vite.environments.client.config.optimizeDeps;
+      const include = new Set(config.include);
+      for (const [file, names] of roots) {
+        const entry = names !== 'full' && large.has(file) ? barrelEntry(vite.config.cacheDir, file, names) : file;
+        entriesByFile.set(file, entry);
+        include.add(entry);
+      }
+      config.include = [...include];
+      serveBundle(vite);
       vite.watcher.add(options.root);
       vite.watcher.on('all', (event, file) => {
         if (file.startsWith(`${options.root}/`) && !file.includes('/node_modules/') && !file.includes('/.git/')) {
@@ -394,9 +458,12 @@ async function createDevServer(
   hostname: string,
   cacheDir: string,
   state: ReturnType<typeof rendererState>,
-  packages: PackageEdge[],
+  roots: Roots,
+  large: Set<string>,
   current: () => Promise<void>,
 ) {
+  const entriesByFile = new Map<string, string>();
+  const measured = new Set<string>();
   const vite = await createServer({
     // Shared packages (`pinned`) come from the installed format workspace. Vite
     // resolves dedupe and prebundle entries from its root, so rooting it in the
@@ -409,7 +476,7 @@ async function createDevServer(
     cacheDir,
     // Vite's info channel writes to stdout, which the owner CLI reserves for responses.
     logLevel: 'warn',
-    plugins: [constructPlugin(options, state, packages, current), react()],
+    plugins: [constructPlugin(options, state, roots, large, entriesByFile, current), react()],
     server: {
       middlewareMode: true,
       host: '127.0.0.1',
@@ -457,6 +524,29 @@ async function createDevServer(
     },
     optimizeDeps: {
       noDiscovery: true,
+      rolldownOptions: {
+        output: { minify: true },
+        plugins: [
+          {
+            name: 'construct-bundle-size',
+            // Vite overrides output.sourcemap with hidden maps before this hook.
+            outputOptions(output) {
+              return { ...output, sourcemap: false };
+            },
+            // A second entry can move the root into a shared chunk. Measure
+            // its actual output there, even if the entry facade is tiny.
+            generateBundle(_, bundle) {
+              for (const chunk of Object.values(bundle)) {
+                if (chunk.type !== 'chunk' || Buffer.byteLength(chunk.code) <= 1024 * 1024) continue;
+                for (const file of chunk.moduleIds) {
+                  if (roots.has(file) && roots.get(file) !== 'full' && !large.has(file) && sideEffectFree(file))
+                    measured.add(file);
+                }
+              }
+            },
+          },
+        ],
+      },
       entries: [],
       // Construct's own modules are served as source, so a bundled package
       // must import that instance and not carry a second one.
@@ -481,7 +571,7 @@ async function createDevServer(
   });
   // The ready deadline of a frame must not pay for the bundle.
   await Promise.all(vite.environments.client.depsOptimizer?.metadata.depInfoList.map((info) => info.processing) ?? []);
-  return vite;
+  return { vite, measured };
 }
 
 export async function startDevVite(options: DevViteOptions) {
@@ -521,7 +611,8 @@ export async function startDevVite(options: DevViteOptions) {
     // Vite snapshots its allowed hosts when it installs middleware. Resolve
     // the single renderer origin before that, while still bound to loopback.
     const state = rendererState();
-    const bundled = new Map<string, PackageEdge>();
+    let bundled: Roots = new Map();
+    const large = new Set<string>();
     const retired: Promise<void>[] = [];
     let generation = 0;
     let replacing: Promise<void> = Promise.resolve();
@@ -530,34 +621,33 @@ export async function startDevVite(options: DevViteOptions) {
     // theme context. Replace the whole server before the next document loads.
     const current = () => {
       const next = replacing.then(async () => {
-        const added = options.packages().filter((edge) => !bundled.has(packageKey(edge)));
-        if (closing || !added.length) return;
-        const packages = [...bundled.values(), ...added];
-        const started = await createDevServer(
-          options,
-          url.hostname,
-          path.join(options.cacheDir, `vite-${generation++}`),
-          state,
-          packages,
-          current,
-        );
+        const roots = new Map(bundled);
+        if (closing || (server && !(await extendRoots(server, options, roots)))) return;
+        const create = () =>
+          createDevServer(
+            options,
+            url.hostname,
+            path.join(options.cacheDir, `vite-${generation++}`),
+            state,
+            roots,
+            large,
+            current,
+          );
+        let started = await create();
+        while (started.measured.size) {
+          for (const file of started.measured) large.add(file);
+          await started.vite.close();
+          started = await create();
+        }
         // Requests in flight still answer from the replaced server.
         if (server) retired.push(server.close().catch(() => undefined));
-        server = started;
-        for (const edge of added) bundled.set(packageKey(edge), edge);
+        server = started.vite;
+        bundled = roots;
       });
       replacing = next.catch(() => undefined);
       return next;
     };
     await current();
-    server ??= await createDevServer(
-      options,
-      url.hostname,
-      path.join(options.cacheDir, `vite-${generation++}`),
-      state,
-      [],
-      current,
-    );
     return {
       endpoint,
       origin,

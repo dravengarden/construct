@@ -1,0 +1,31 @@
+import { createHash } from 'node:crypto';
+import fs from 'node:fs';
+import path from 'node:path';
+
+// Only relative names enter the digest so equivalent installations can share renders.
+export function rendererDigest(formatRoot: string, projectRoot: string) {
+  const hash = createHash('sha256');
+  function add(root: string, file: string) {
+    const bytes = fs.readFileSync(path.join(root, file));
+    hash.update(JSON.stringify([file, bytes.length])).update(bytes);
+  }
+  for (const pkg of ['construct-core', 'construct-runtime', 'construct-react', 'device-catalogue']) {
+    const dir = path.join(pkg, 'src');
+    for (const name of fs.readdirSync(path.join(formatRoot, dir), { recursive: true, encoding: 'utf8' }).sort()) {
+      const file = path.join(dir, name);
+      if (fs.statSync(path.join(formatRoot, file)).isFile()) add(formatRoot, file);
+    }
+  }
+  for (const file of ['scripts/dev-vite.ts', 'scripts/barrel-entry.ts', 'bun.lock']) add(formatRoot, file);
+  for (const file of [
+    'bun.lock',
+    'bun.lockb',
+    'package-lock.json',
+    'npm-shrinkwrap.json',
+    'pnpm-lock.yaml',
+    'yarn.lock',
+  ]) {
+    if (fs.existsSync(path.join(projectRoot, file))) add(projectRoot, file);
+  }
+  return `sha256:${hash.digest('hex')}`;
+}

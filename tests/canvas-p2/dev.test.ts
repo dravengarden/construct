@@ -3,6 +3,7 @@ import fs from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { submitControl } from '../../cli/canvas/control';
+import { rendererDigest } from '../../cli/canvas/renderer-digest';
 import { frameUrl } from '../../packages/construct-core/src/frame-request';
 import { canonicalLayout } from '../../packages/construct-core/src/layout-contract';
 import type { PublicCanvas, RouteClaim } from '../../packages/construct-core/src/registry-contract';
@@ -443,4 +444,36 @@ describe('T3a conditional route lifecycle and cross-incarnation handoff', () => 
         await f.dispose();
       }
     }, 45000);
+});
+
+test('renderer digest covers renderer and server bytes and both lockfiles', () => {
+  const root = fs.mkdtempSync(path.join(tmpdir(), 'renderer-digest-'));
+  try {
+    const project = path.join(root, 'project');
+    const files = [
+      'construct-core/src/a.ts',
+      'construct-react/src/frame.tsx',
+      'construct-runtime/src/a.ts',
+      'device-catalogue/src/a.ts',
+      'scripts/dev-vite.ts',
+      'scripts/barrel-entry.ts',
+      'bun.lock',
+      'project/pnpm-lock.yaml',
+    ];
+    for (const file of files) {
+      fs.mkdirSync(path.dirname(path.join(root, file)), { recursive: true });
+      fs.writeFileSync(path.join(root, file), 'a');
+    }
+    const digest = () => rendererDigest(root, project);
+    const first = digest();
+    expect(first).toMatch(/^sha256:[a-f0-9]{64}$/);
+    for (const file of files) {
+      fs.writeFileSync(path.join(root, file), 'b');
+      expect(digest()).not.toBe(first);
+      fs.writeFileSync(path.join(root, file), 'a');
+      expect(digest()).toBe(first);
+    }
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
 });

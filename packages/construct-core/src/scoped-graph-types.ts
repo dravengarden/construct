@@ -6,11 +6,13 @@ export type GraphEdge = {
   original: string | null;
   query: string;
   kind: 'import' | 'url' | 'css-import' | 'css-url';
+  names?: PackageEdge['names'];
   start?: number;
   end?: number;
 };
 // An import of an installed package, by a worktree-relative module.
 export interface PackageEdge {
+  names: string[] | 'full';
   importer: string;
   module: string;
 }
