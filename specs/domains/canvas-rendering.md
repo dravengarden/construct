@@ -16,7 +16,7 @@ the receipt's applied story, Variant, play mode, boot and assignment match the r
 
 - `rendererDigest` is computed by the owner's dev process over what the scoped graph digest omits: the bytes of the Construct renderer
   sources and dev server module it serves (or the immutable Nix store path that contains them), the format workspace lockfile
-  and the adopter project's lockfile.
+  and every lockfile from the adopter project directory up to the worktree root.
 - `environmentDigest` is computed by the service over the browser product version, architecture and the pixel hash of one internal
   probe image drawing fixed Latin, CJK and emoji text in the generic font families. Compute it when a browser connection is
   established and persist the last value for use while the browser is unavailable. Each render row stores it.
@@ -75,7 +75,8 @@ one coalesced SSE event `canvas-renders { id, keys }` at most every 100 ms; the 
 fetch-metadata checks (destination `image` or `empty`). No CORS. Unknown or purged digests answer 404. The service validates each receipt before storing (req-rs0001).
 
 The Host picks the smallest tier at least as large as the Frame's on-screen size in device pixels, decodes it before showing it,
-swaps only outside a gesture and keeps the previous image until then. It holds `s` for all members and at most 24 `m` or `l` images.
+swaps only outside a gesture and keeps the previous image until then. It holds `s` for all members and at most
+24 `m` or `l` images, visible members first. A visible member beyond that bound without an `s` tier shows a reduced copy.
 
 - Verified-by: `check:verify`
 
