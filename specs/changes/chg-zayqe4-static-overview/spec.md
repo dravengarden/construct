@@ -65,9 +65,9 @@ Owned paths are disjoint. `just verify` exit 0 is required per task. Executors d
 | Task | Outcome | Owns | Depends on |
 | --- | --- | --- | --- |
 | A1 render service | req-rs0001, req-rs0002 and the service side of req-rs0003 | `service/**`, `packages/construct-core/src/{preview-contract,registry-contract,verification-job,avalonia}.ts`, `tests/service.test.ts`, `tests/canvas-p2/{registry,contracts,avalonia}.test.ts`, `tests/canvas-p2/{run-verifier,run-avalonia}.ts`, new `tests/canvas-p2/renders.test.ts` | none |
-| A2 fluent surface | req-ov0001, req-ov0002, req-ov0003 | `host/src/canvas/**` except `previews.tsx`, `host/src/capability.ts`, `tests/host-logic.test.ts`, `tests/canvas-p2/{run-canvas,run-pool,run-comparison,run-controls,run-keyboard,run-flow}.ts`, `tests/canvas-p2/{comparison,controls,flow}.test.ts`, `tests/canvas-p2/pool-browser-entry.ts`, new `tests/canvas-p2/run-overview.ts` and its line in `packages/verify-canvas.sh` | none |
+| A2 fluent surface | req-vw0001, req-vw0002, req-vw0003 | `host/src/canvas/**` except `previews.tsx`, `host/src/capability.ts`, `tests/host-logic.test.ts`, `tests/canvas-p2/{run-canvas,run-pool,run-comparison,run-controls,run-keyboard,run-flow}.ts`, `tests/canvas-p2/{comparison,controls,flow}.test.ts`, `tests/canvas-p2/pool-browser-entry.ts`, new `tests/canvas-p2/run-overview.ts` and its line in `packages/verify-canvas.sh` | none |
 | A3 light renderer | req-rs0004 and computing `rendererDigest` | `packages/scripts/dev-vite.ts`, `cli/canvas/{dev,dev-index,scoped-graph}.ts`, `packages/construct-core/src/scoped-graph-types.ts`, `tests/canvas-p2/{dev,scoped-graph}.test.ts`, `tests/canvas-p2/{dev-harness,dev-worker,run-packages,run-variants}.ts`, new `packages/scripts/barrel-entry.ts` | none |
-| A4 render client and acceptance | Host side of req-rs0003, req-ov0004 harness and receipt | `host/src/canvas/previews.tsx`, `host/src/api.ts`, the render inputs in `CanvasDocument.tsx`, `tools/canvas-measure/**`, `tests/canvas-p2/run-overview.ts`, `docs/**` | A1, A2, A3 |
+| A4 render client and acceptance | Host side of req-rs0003, req-vw0004 harness and receipt | `host/src/canvas/previews.tsx`, `host/src/api.ts`, the render inputs in `CanvasDocument.tsx`, `tools/canvas-measure/**`, `tests/canvas-p2/run-overview.ts`, `docs/**` | A1, A2, A3 |
 
 To keep A1 independent, it leaves the old `/preview` endpoint as a thin adapter over the new store returning the `s` tier; A4
 removes it with the old client. A3 computes `rendererDigest` and passes it to registration through the optional field; the
@@ -156,7 +156,7 @@ origin transfers under 200 kB of script.
 - Verified-by: `check:verify`
 - Verified-by: manual:recorded adopter transfer measurement on Hawk
 
-### ADDED req-ov0001: Static overview
+### ADDED req-vw0001: Static overview
 
 Overview mounts no iframe because a Frame is visible, near or large. Each member shows its render, or its last-good image marked
 stale, or a skeleton while pending, or a message. The overview is complete and usable while the owner's dev server is offline.
@@ -168,7 +168,7 @@ inclusion changed.
 
 - Verified-by: `check:verify`
 
-### ADDED req-ov0002: Select warms, open interacts
+### ADDED req-vw0002: Select warms, open interacts
 
 - **Select.** A click, or arrow keys with focus on the Canvas, selects one Frame. After 150 ms without a gesture or another
   selection the pool admits it in one warm slot: canvas mode, invisible, inert, outside the accessibility tree, at its stage
@@ -185,17 +185,17 @@ inclusion changed.
 
 - Verified-by: `check:verify`
 
-### ADDED req-ov0003: Gesture path outside React
+### ADDED req-vw0003: Gesture path outside React
 
 Wheel, pinch and drag update a camera reference and write one transform per animation frame to the world layer, the dot backdrop
 and the pool layer. The React camera state changes once, when the gesture settles. A pan or zoom gesture causes no React commit
-in the Canvas surface except the bounded recomputation of req-ov0001, no layout read, no image swap and no storage write. Live
+in the Canvas surface except the bounded recomputation of req-vw0001, no layout read, no image swap and no storage write. Live
 slots move with the pool layer transform, not by measuring each slot. Zoom controls, fit and selection use the same path. Existing
 gesture admission, layout drag, persistence of the camera and pan metering keep their behavior.
 
 - Verified-by: `check:verify`
 
-### ADDED req-ov0004: Fluency acceptance
+### ADDED req-vw0004: Fluency acceptance
 
 Record on Hawk Chromium desktop at 1920 × 1080 with a synthetic 80-Frame Canvas and the 78-Frame adopter Canvas, three runs each, with host load:
 
@@ -221,8 +221,8 @@ Use real Host Canvas/DeviceStage/focus/page with bounded iframe-element pool. Ea
 and current registration/session + source/graph revision + document id + Frame generation + request identity; states include
 reserved, mounting, ready, retiring and failed. No adopter code in Host, no shared-document Frames. Cap counts live, mounting,
 reserved and retiring slots (no hidden overflow); prioritize focus/selected frames and visible candidates deterministically.
-No member is admitted to the live pool because it is visible. Overview shows renders (req-ov0001, req-rs0001); the pool holds
-only the slots of req-ov0002. For `avalonia-wasm` Frames leaving focus immediately retires and awaits document disposal for
+No member is admitted to the live pool because it is visible. Overview shows renders (req-vw0001, req-rs0001); the pool holds
+only the slots of req-vw0002. For `avalonia-wasm` Frames leaving focus immediately retires and awaits document disposal for
 that slot (req-av0004). The Host obtains render states for all members in one bounded batch, not one request per member.
 Prewarm only bounded slots/assets; retain last-good thumbs/placeholders until matching ready. During active pan/pinch/scroll
 gesture coalesce desired changes and defer expensive mount/navigation/swap/HMR/layout work until settle; urgent revoked source
@@ -266,7 +266,7 @@ All physical-device and Safari/WKWebView measurements are deferred to a separate
 Safari, iPad Safari, iPhone Safari, iOS WKWebView and measurement of the macOS fixed-Host shell. P2 acceptance is limited to
 Hawk Chromium desktop.
 
-6/3/2 are provisional maxima (desktop/tablet/phone) for explicit Compare live only (req-ov0002), never guaranteed. For each tested capacity retain raw cold navigation/
+6/3/2 are provisional maxima (desktop/tablet/phone) for explicit Compare live only (req-vw0002), never guaranteed. For each tested capacity retain raw cold navigation/
 ready and warm settle durations (distinguish cold vs warmed Vite graph and post-gesture admission), p50/p95/max and deadline/
 failure counts. In at least three independent Hawk Chromium desktop runs exercise sustained pans/pinches with queued HMR/
 Fixture/device swaps. Record rAF intervals, p95 and count >50 ms. Current Host bad pan is p95 >34 ms or >=4 intervals >50 ms.
@@ -324,13 +324,13 @@ sidecar receipts passed: layout writes and the CLI restore succeeded and every r
 (`sha256:4334fb11e1f29ab1520a4055ebd31728296ebdd6993cd41014e97f6eed4318f4`). The pool keeps its six-slot desktop maximum.
 The three-slot candidate `4eeda3f` is not adopted; the future change decides between them from a retest on a quiet host.
 - Verified-by: `check:verify`
-The envelope above describes the superseded visible-live overview. Fluency of the static overview is accepted by req-ov0004.
+The envelope above describes the superseded visible-live overview. Fluency of the static overview is accepted by req-vw0004.
 - Verified-by: manual:recorded T13 trial with passing route, socket and sidecar receipts and an unmet performance envelope (owner decision 2026-12-21)
 
 ### MODIFIED req-5bc00f @ sha256:1515fb637d43: Canvas and staged views
 
 Canvas provides a pannable/zoomable overview of crisp static renders for every Frame and renderer. Select highlights a Frame and
-warms it; double-click or Enter opens it live; Compare live is an explicit action on a Variant group (req-ov0001, req-ov0002). Focus stages the chosen device below the controls and mounts the live Frame on demand (including WebAssembly);
+warms it; double-click or Enter opens it live; Compare live is an explicit action on a Variant group (req-vw0001, req-vw0002). Focus stages the chosen device below the controls and mounts the live Frame on demand (including WebAssembly);
 leaving Focus immediately disposes `overviewMode: "thumbnail"` live Frames. Page mode fills desktop tabs in review mode and
 emulates mobile device geometry for web Frames. Raw-story links open without review mode. Keep navigation and appearance
 stable through republish; live and snapshot schemes match the Host unless overridden by the app.
@@ -390,7 +390,7 @@ for web Canvases), enforced across CLI, service, and Host.
 
 - **Zero live WASM in overview and unbounded progressive preview scheduling.** Every `avalonia-wasm` Canvas and member
   declares `overviewMode: "thumbnail"`. In `view.mode === "canvas"` (overview), `CanvasDocument` never admits `overviewMode: "thumbnail"` members to `CanvasPool`,
-  including the warm slot of req-ov0002. Render states cover every member and distinguish unscheduled, loading, stale, and
+  including the warm slot of req-vw0002. Render states cover every member and distinguish unscheduled, loading, stale, and
   unavailable (req-rs0003).
 - **On-demand live WASM in Focus and Page.** Double-clicking a Frame, selecting Focus, or opening Page admits at most one
   live WebAssembly iframe for the selected member. Returning from Focus to Canvas immediately retires and awaits
@@ -408,4 +408,4 @@ for web Canvases), enforced across CLI, service, and Host.
 ## Verification
 
 - Verified-by: `check:verify`
-- Verified-by: manual:recorded fluency receipt on Hawk (req-ov0004)
+- Verified-by: manual:recorded fluency receipt on Hawk (req-vw0004)
