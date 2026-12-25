@@ -30,7 +30,7 @@ import { summarize } from './telemetry';
 export interface SocketDeps {
   registry: ReviewRegistry;
   canvases?: CanvasRegistry;
-  canvasPreviews?: CanvasPreviewCache;
+  canvasPreviews?: Pick<CanvasPreviewCache, 'purge'>;
   canvasVerifier?: CanvasVerifier;
   navigateCanvas?: (target: CanvasNavigateTarget) => void;
   hostOrigin: string;

@@ -7,13 +7,15 @@
 import { timingSafeEqual } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
-import { previewRequestSchema } from '../packages/construct-core/src/preview-contract';
+import { previewRequestSchema, renderBatchSchema } from '../packages/construct-core/src/preview-contract';
+import { boundedJson } from '../packages/construct-core/src/wire';
 import { type CanvasNavigateTarget, canvasDocumentPolicy, canvasIdSchema } from '../shared/canvasNavigation';
 import { LIMITS } from '../shared/limits';
 import type { ServerEvent } from '../shared/types';
 import { storyBarResult } from './bars';
 import type { CanvasPreviewCache } from './canvas-previews';
 import { type CanvasRegistry, CanvasRegistryError } from './canvas-registry';
+import type { CanvasRenders } from './canvas-renders';
 import type { InternalCanvasJobs } from './canvas-verifier';
 import type { ReviewRegistry } from './reviews';
 import type { SnapshotService } from './snapshots';
@@ -23,6 +25,7 @@ export interface AppDeps {
   registry: ReviewRegistry;
   canvases?: CanvasRegistry;
   canvasJobs?: InternalCanvasJobs;
+  canvasRenders?: CanvasRenders;
   canvasPreviews?: CanvasPreviewCache;
   snapshots?: SnapshotService;
   hostDir: string | null;
@@ -113,11 +116,12 @@ function err(status: number, code: string, message: string): Response {
   return json({ error: { code, message } }, status);
 }
 
-async function readJsonBody(req: Request): Promise<unknown | Response> {
+export const RENDER_BODY_BYTES = 5 * 1024 * 1024;
+async function readJsonBody(req: Request, limit: number = LIMITS.requestBodyBytes): Promise<unknown | Response> {
   const len = Number(req.headers.get('content-length') ?? '0');
-  if (len > LIMITS.requestBodyBytes) return err(413, 'too_large', 'request body exceeds 64 KiB');
+  if (len > limit) return err(413, 'too_large', 'request body exceeds limit');
   const buf = await req.arrayBuffer();
-  if (buf.byteLength > LIMITS.requestBodyBytes) return err(413, 'too_large', 'request body exceeds 64 KiB');
+  if (buf.byteLength > limit) return err(413, 'too_large', 'request body exceeds limit');
   try {
     return JSON.parse(new TextDecoder().decode(buf)) as unknown;
   } catch {
@@ -260,6 +264,25 @@ export function createFetchHandler(deps: AppDeps): (req: Request) => Promise<Res
 
   const api = async (req: Request, url: URL): Promise<Response> => {
     if (req.method === 'GET' && url.pathname.startsWith('/api/snapshots/')) return snapshot(req, url.pathname);
+    if (req.method === 'GET' && url.pathname.startsWith('/api/canvas-renders/')) {
+      const origin = req.headers.get('origin');
+      if (
+        (origin !== null && origin !== deps.hostOrigin) ||
+        req.headers.get('sec-fetch-site') !== 'same-origin' ||
+        !['image', 'empty'].includes(req.headers.get('sec-fetch-dest') ?? '')
+      )
+        return err(403, 'origin', 'Same-origin image required');
+      const sha = /^\/api\/canvas-renders\/(?:sha256(?::|%3A))?([0-9a-f]{64})$/.exec(url.pathname)?.[1];
+      const image = sha && deps.canvasRenders?.image(`sha256:${sha}`);
+      if (!image) return err(404, 'not_found', 'Unknown render');
+      return new Response(Buffer.from(image.data), {
+        headers: {
+          'content-type': image.mime,
+          'cache-control': 'private, max-age=31536000, immutable',
+          'x-content-type-options': 'nosniff',
+        },
+      });
+    }
     const denied = checkApiRequest(req, deps.hostOrigin, deps.csrfToken);
     if (denied) return denied;
     const p = url.pathname;
@@ -311,6 +334,24 @@ export function createFetchHandler(deps: AppDeps): (req: Request) => Promise<Res
       return deps.canvases
         ? json({ canvases: deps.canvases.list() })
         : err(404, 'not_found', 'Canvas registry unavailable');
+    }
+    const batch = /^\/api\/canvases\/([^/]+)\/renders$/.exec(p);
+    if (req.method === 'POST' && batch) {
+      let id: string;
+      try {
+        id = decodeURIComponent(batch[1]!);
+      } catch {
+        return err(400, 'invalid', 'Invalid Canvas id');
+      }
+      if (!canvasIdSchema.safeParse(id).success) return err(400, 'invalid', 'Invalid Canvas id');
+      const body = await readJsonBody(req, RENDER_BODY_BYTES);
+      if (body instanceof Response) return body;
+      if (!Array.isArray(body) || body.length > 512 || !body.every(boundedJson))
+        return err(400, 'invalid', 'Invalid render batch');
+      const parsed = renderBatchSchema.safeParse(body);
+      if (!parsed.success) return err(400, 'invalid', 'Invalid render requests');
+      const results = deps.canvasRenders?.batch(id, parsed.data, false, url.searchParams.get('retry') === '1');
+      return results ? json(results) : err(404, 'not_found', 'Unknown Canvas');
     }
     const previewMatch = /^\/api\/canvases\/([^/]+)\/preview$/.exec(p);
     if (req.method === 'POST' && previewMatch) {

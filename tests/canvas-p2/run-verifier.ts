@@ -202,6 +202,18 @@ try {
     assert.equal(result.runtime, 'pass');
     if (result.runtime !== 'pass') throw new Error(JSON.stringify(result));
     assert(await verifiedReceiptIdentity(result.receipt));
+    const frozen = f.verifier.jobs.issue(await admissionFor(single, single.members[0]!), 15000, 'preview');
+    try {
+      frozen.render = true;
+      const captured = verificationResultSchema.parse(await alternateRunner(frozen));
+      assert.equal(captured.status, 'pass');
+      assert.deepEqual(
+        frozen.output?.images.map((i) => i.info.tier),
+        ['s', 'l'],
+      );
+    } finally {
+      f.verifier.jobs.release(frozen.config.jobId);
+    }
   } finally {
     alternateRunner = undefined;
     chrome.kill();
