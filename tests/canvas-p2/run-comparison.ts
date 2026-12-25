@@ -110,6 +110,8 @@ try {
   );
   await host.goto(canvasUrl(f.hostOrigin, { canvas: c.id }));
   await host.bringToFront();
+  const startComparison = () => host.getByRole('button', { name: 'Compare live' }).click();
+  await startComparison();
   const ready = async () => Promise.all(members.map((m) => readyFrame(host, m.id)));
   async function provider(id: string, name: string) {
     const deadline = performance.now() + 45000;
@@ -245,6 +247,7 @@ try {
   assert(afterBusy.trace.indexOf('group-action-end') < afterBusy.trace.lastIndexOf('release-start:base'));
   assert.equal(afterBusy.selectionValue, 4, 'Group reset does not retain transient action state');
   await host.getByRole('button', { name: 'Back to Canvas' }).click();
+  await startComparison();
   await waitGroup('applied');
   await audits(['huge', 'huge', 'huge']);
   await clearAndSettle();
@@ -266,23 +269,24 @@ try {
   await clearAndSettle();
   await audits(['base', 'huge', 'empty']);
 
-  // Use the real camera's labelled zoom actions for deterministic
-  // offscreen admission. Sustained-pan degradation itself is T7/T13;
-  // do not force a budget increase on a loaded CI host.
+  // Focus retires siblings. Zoom alone no longer changes admission.
   const zoom = async (label: string) => {
     await host.getByRole('button', { name: /^[0-9]+%$/ }).click();
     await host.getByRole('menuitem', { name: label, exact: true }).click();
   };
   await zoom('Zoom to selection');
+  await host.getByRole('button', { name: 'Focus selected frame' }).click();
   await host.locator(`iframe[data-pool-member="${b.id}"]`).waitFor({ state: 'detached', timeout: 30000 });
   await choose('slot-2 · huge');
   await provider(base.id, 'huge');
+  await host.getByRole('button', { name: 'Back to Canvas' }).click();
   assert.equal(await status(b.id), 'pending');
   await host.getByRole('button', { name: 'Fixture sync' }).click();
   assert.equal(await picker.getByTestId('group-fixture-status').textContent(), 'Mixed / pending');
   await host.keyboard.press('Escape');
   await picker.waitFor({ state: 'hidden' });
   await zoom('Zoom to fit');
+  await startComparison();
   await waitGroup('applied');
   const admitted = await audits(['huge', 'huge', 'huge']);
   console.log('T10 offscreen readmitted', JSON.stringify(admitted.map((v) => v.acquired)));
@@ -364,8 +368,11 @@ try {
   // A retired member restores the desired scroll on its own fresh ready
   // generation, and still acquires only the active selected provider.
   await zoom('Zoom to selection');
+  await host.getByRole('button', { name: 'Focus selected frame' }).click();
   await host.locator(`iframe[data-pool-member="${b.id}"]`).waitFor({ state: 'detached', timeout: 30000 });
+  await host.getByRole('button', { name: 'Back to Canvas' }).click();
   await zoom('Zoom to fit');
+  await startComparison();
   const rejoined = await readyFrame(host, b.id);
   await waitFraction(rejoined, 'root', root);
   await waitFraction(rejoined, 'tasks', named);
@@ -407,6 +414,7 @@ try {
   await choose('slot-2 · huge');
   await waitGroup('applied');
   await host.reload();
+  await startComparison();
   const newSession = await audits(['base', 'huge', 'empty']);
   assert.deepEqual(
     newSession.map((v) => v.acquired),

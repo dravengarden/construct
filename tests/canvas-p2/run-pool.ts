@@ -132,6 +132,7 @@ try {
   assert(fresh.headers()['content-security-policy']?.includes(`frame-src ${dev.origin};`));
   assert(fresh.headers()['content-security-policy']?.includes(`connect-src 'self' ${dev.origin};`));
   const all = [base.id, a.id, b.id];
+  await host.getByRole('button', { name: 'Compare live' }).click();
   const initial = await readyMembers(host, all);
   assert.equal(navigations, 3);
   assert(initial.length <= Number(await host.getByTestId('canvas-pool').getAttribute('data-capacity')));
@@ -433,6 +434,7 @@ try {
     next.origin,
     { timeout: 30000 },
   );
+  await host.getByRole('button', { name: 'Compare live' }).click();
   const successorRows = await readyMembers(host, all);
   assert(successorRows.every((row) => !afterHmr.some((prior) => prior.document === row.document)));
   assert(!errors.length, errors.join('\n'));
