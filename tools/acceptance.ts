@@ -447,8 +447,7 @@ try {
   };
   check('0 register a review file', reg.state === 'ok', `${reg.state} ${JSON.stringify(reg.errors).slice(0, 160)}`);
 
-  // C. Canvas: every variant on the canvas, live frames near the middle,
-  // snapshots elsewhere; Enter opens the selected frame; Esc returns.
+  // C. Canvas: every variant on the canvas as a static snapshot, no iframe; Enter opens the selected frame; Esc returns.
   await cdp.send('Page.navigate', { url: `${HOST_ORIGIN}/?review=${PUB}` }, S);
   const canvas = await waitFor(
     'canvas',
@@ -458,30 +457,30 @@ try {
         live: document.querySelectorAll('[data-frame] iframe').length,
         shots: [...document.querySelectorAll('[data-frame] img')].filter((i) => i.complete && i.naturalWidth > 0).length,
       })`);
-      return c.frames > 0 && c.live > 0 ? c : null;
+      return c.frames > 0 ? c : null;
     },
     30_000,
   ).catch(() => null);
   check(
-    'C1 canvas shows every variant with live frames',
-    Boolean(canvas && canvas.frames >= 4 && canvas.live > 0),
+    'C1 canvas shows every variant without live frames',
+    Boolean(canvas && canvas.frames >= 4 && canvas.live === 0),
     JSON.stringify(canvas),
   );
   const shots = await waitFor(
     'snapshots',
     () =>
       evalIn<number>(
-        `[...document.querySelectorAll('[data-frame] img')].filter((i) => i.complete && i.naturalWidth > 0 && i.style.visibility !== 'hidden').length`,
+        `[...document.querySelectorAll('[data-frame] img')].filter((i) => i.complete && i.naturalWidth > 0).length`,
       ),
     90_000,
   ).catch(() => 0);
-  check('C2 off-screen frames show snapshots', shots > 0, `${shots} snapshot(s) loaded`);
+  check('C2 frames show snapshots', shots > 0, `${shots} snapshot(s) loaded`);
   // Dragging the canvas must not mount/unmount (reload) frames mid-drag.
   await evalIn(
     `(() => { window.__sbrFrameChurn = 0; new MutationObserver((ms) => { for (const m of ms) for (const n of [...m.addedNodes, ...m.removedNodes]) if (n.nodeName === 'IFRAME') window.__sbrFrameChurn++; }).observe(document.body, { childList: true, subtree: true }); })()`,
   );
   const stage = await evalIn<{ x: number; y: number }>(
-    `(() => { const r = document.querySelector('[data-frame]').parentElement.parentElement.getBoundingClientRect(); return { x: r.left + 30, y: r.top + 30 }; })()`,
+    `(() => { const r = document.querySelector('[data-review-canvas]').getBoundingClientRect(); return { x: r.left + 30, y: r.top + 30 }; })()`,
   );
   await cdp.send(
     'Input.dispatchMouseEvent',

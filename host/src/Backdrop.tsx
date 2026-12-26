@@ -36,6 +36,35 @@ export function useSpotlight(hostRef: RefObject<HTMLElement | null>) {
   return { spotRef, move, hide };
 }
 
+/**
+ * Dot grid moved outside React: put `dotsRef` and `dotsSx` on a box around
+ * `DotLayers` and call `paint` for every camera frame.
+ */
+export function useDotGrid() {
+  const dotsRef = useRef<HTMLDivElement>(null);
+  const raster = useRef(0);
+  const paint = useCallback((x: number, y: number, step: number, settled: boolean) => {
+    const el = dotsRef.current;
+    if (!el) return;
+    // Keep the rasterized tile through small zoom increments. Scale up
+    // from a smaller grid so the layer always covers the viewport.
+    if (settled || step < raster.current || step > raster.current * 1.25) {
+      raster.current = settled ? step : Math.max(10, step / 1.12);
+      el.style.setProperty('--grid', `${raster.current}px`);
+    }
+    el.style.transform = `translate3d(${x % step}px,${y % step}px,0) scale(${step / raster.current})`;
+  }, []);
+  return { dotsRef, paint };
+}
+export const dotsSx = {
+  position: 'absolute',
+  inset: -48,
+  transformOrigin: '0 0',
+  willChange: 'transform',
+  pointerEvents: 'none',
+  '& [style*="background-size"]': { backgroundSize: 'var(--grid) var(--grid) !important' },
+} as const;
+
 export function DotLayers({
   size = 24,
   x = 0,

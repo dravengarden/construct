@@ -26,8 +26,8 @@ import { isAvaloniaPublicCanvas } from '../../packages/construct-core/src/regist
 import { chromium } from '../../packages/node_modules/playwright';
 import { chromiumArgs, chromiumPath } from '../../packages/scripts/chromium';
 import { admissionFor, type IssuedJob } from '../../service/canvas-verifier';
+import type { Cdp } from '../../service/cdp';
 import { captureImages } from '../../service/render-images';
-import type { Cdp } from '../../service/snapshots';
 import { canvasUrl } from '../../shared/canvasNavigation';
 import { devHarness, formatRoot, ownerCli, realTree, untilValue } from './dev-harness';
 import { storedRender } from './render-fixture';

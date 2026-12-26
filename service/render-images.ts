@@ -1,7 +1,7 @@
 import type { BootEnvironment } from '../packages/construct-core/src/identity';
 import type { RenderTier } from '../packages/construct-core/src/preview-contract';
 import { hashBytes } from '../shared/canvasPaths';
-import type { Cdp } from './snapshots';
+import type { Cdp } from './cdp';
 
 export const formats = [
   { tier: 'l', edge: 4096, format: 'png', bytes: 4194304 },

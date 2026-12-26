@@ -2,8 +2,8 @@ import { expect, test } from 'bun:test';
 import type { IssuedJob } from '../../service/canvas-verifier';
 import { CaptureLane } from '../../service/capture-lane';
 import { CaptureQueue } from '../../service/capture-queue';
+import type { Cdp } from '../../service/cdp';
 import { captureImages, formats, validateImage } from '../../service/render-images';
-import type { Cdp } from '../../service/snapshots';
 
 test('warm lanes clear both origins and cookies, keep HTTP cache, recycle at 50, failure and session change', async () => {
   const calls: string[] = [];

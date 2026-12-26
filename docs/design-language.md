@@ -41,7 +41,7 @@ From back to front:
 |---|---|---|
 | Canvas | `--sbr-canvas` fill, dot grid (`--sbr-dot`), pointer spotlight (`--sbr-dot-hot`) | Dots are 24 px apart (scaled with zoom on the canvas). The spotlight is a 110 px radial mask that fades 450 ms after the pointer rests. |
 | Ambient glow | Radial light behind a staged frame | Tinted by the story's snapshot accent (saturation-weighted, lifted to a mid-tone); theme fallback `--sbr-glow`. Also a `0 0 140px 36px` halo on the frame so large frames do not hide it. |
-| Frames | The app, in the Host's appearance (emulated `prefers-color-scheme`; snapshots captured per scheme): desktop windows (radius 8) and devices (radius 18 on the canvas; real bezel and corner radius when staged) | Selected frame: 2 px `--sbr-primary` outline. Unselected canvas frames are inert so drag and wheel pan. |
+| Frames | The app, in the Host's appearance (emulated `prefers-color-scheme`; snapshots captured per scheme): desktop windows (radius 8) and devices (radius 18 on the canvas; real bezel and corner radius when staged) | Selected frame: 2 px `--sbr-primary` outline. Canvas frames are static snapshots, so drag and wheel pan. |
 | Labels and captions | Device icon + variant name above canvas frames and below staged frames | 12.5 px, secondary text. Board titles drop the `Drafts/` prefix. |
 | Glass chrome | Pills, panels, menus, the dock, the frame toolbar | `glassSx`: `--sbr-glass` fill, 22 px blur + 150 % saturation, 1 px `--sbr-glass-border`, `--sbr-shadow`. The dock instead derives fill, blur, and shadow from its opacity/shadow settings. |
 | Overlays | Menus, popovers, dialogs, toasts | Menus and popovers are glass with radius 16. |
@@ -112,7 +112,6 @@ from the stories; we never rewrite them except dropping `Drafts/`.
 |---|---|
 | Spotlight | opacity 500 ms ease; hides 450 ms after the pointer rests |
 | Dock expand/collapse/move | width, height, left, top 260 ms `cubic-bezier(0.2, 0.8, 0.2, 1)`; content fades out 120 ms, in 220 ms after 60 ms; no position easing while dragging |
-| Live frame replacing its snapshot | fade in after load |
 | Glow colour, frame halo | 600 ms ease |
 | Surface style changes | 160 ms |
 
@@ -167,7 +166,7 @@ mid-drag. Respect stability over flourish: if an effect flickers, remove it.
 
 | Mode | Layout |
 |---|---|
-| Canvas | Top-left: boards toggle + review title. Top-right: appearance. Left: boards panel. Bottom-right: zoom. Frames on the dotted canvas; the selected frame is live and interactive. |
+| Canvas | Top-left: boards toggle + review title. Top-right: appearance. Left: boards panel. Bottom-right: zoom. Static snapshots on the dotted canvas; double-click or Full screen runs the app. Bottom centre: preview progress while snapshots are missing. |
 | Full screen (`mode=focus`) | Top-left: back, review title, variant pill. Top-right: device, (rotate, shell, keyboard), new tab, appearance. Story Bar in the centre. Stage below the 64 px band on the backdrop with glow and caption. |
 | Standalone page (`mode=page`) | Desktop: the app fills the tab in review mode. Phone/tablet: emulated device on the backdrop. One floating dock carries both Host controls and (as an attached second row on desktop/tablet) the Story Bar, dragging, collapsing, and sharing opacity/shadow together; stories without inline controls show a `Story` button in the dock row. Compact phones keep the `Story` button in the auto-collapsing phone dock to open the full-width panel. |
 

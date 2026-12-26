@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { BAR_BYTES, type BarResult, BUILD_BAR_BYTES, validateBar } from '../shared/storyBar';
-import { Cdp } from './snapshots';
+import { Cdp } from './cdp';
 
 type Entry = [string, 'json' | 'invalid', unknown];
 type Results = { truncated: boolean; stories: Record<string, BarResult> };

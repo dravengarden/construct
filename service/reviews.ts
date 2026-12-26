@@ -4,6 +4,7 @@
  * the Storybook it points at, and keeps the last good resolution so a review
  * keeps rendering while its file is temporarily invalid or gone.
  */
+import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import {
@@ -14,13 +15,15 @@ import {
   readReviewConfig,
   resolveBoards,
 } from '../shared/reviewConfig';
-import { FetchError, fetchStorybookJson } from '../shared/storybookFetch';
+import { FetchError, fetchPreviewDocument, fetchStorybookJson } from '../shared/storybookFetch';
 import type { ManifestDevice, ReviewDetail, ReviewState, ReviewSummary, ServerEvent } from '../shared/types';
 import { type BarJobs, storyBarResult } from './bars';
 import type { ReviewRow, ReviewStore } from './store';
 
 export interface BuildInfo {
   buildId: string | null;
+  /** See `ReviewSummary.captureKey`. */
+  captureKey: string | null;
   bridgeProtocol: number | null;
   addonVersion: string | null;
   devices: ManifestDevice[];
@@ -50,12 +53,25 @@ export class RegistryError extends Error {
 }
 
 export type Fetcher = (origin: string, pathname: string) => Promise<unknown | null>;
+export type PreviewFetcher = (origin: string) => Promise<string | null>;
 
 function fileKey(st: fs.Stats): string {
   return `${st.ino}:${st.size}:${st.mtimeMs}`;
 }
 
-function parseBuild(raw: unknown): BuildInfo {
+/**
+ * Content identity of a published Storybook without a build manifest. Its
+ * preview document names hashed chunks, so it changes with any story's code.
+ * A dev server's document does not; it gets no key rather than a wrong one.
+ */
+export function contentKey(preview: string | null, index: unknown): string | null {
+  if (!preview || preview.includes('/@vite/client') || !/-[\w-]{6,}\.js|\.[0-9a-f]{8,}\.[\w.]*js/.test(preview))
+    return null;
+  const digest = createHash('sha256').update(preview).update('\0').update(JSON.stringify(index)).digest('hex');
+  return `c-${digest.slice(0, 32)}`;
+}
+
+function parseBuild(raw: unknown): Omit<BuildInfo, 'captureKey'> {
   const r = (typeof raw === 'object' && raw !== null ? raw : {}) as Record<string, unknown>;
   const devices = Array.isArray(r.devices)
     ? (r.devices as unknown[]).filter(
@@ -77,8 +93,8 @@ function parseBuild(raw: unknown): BuildInfo {
 
 const iso = (ms: number | null) => (ms === null ? null : new Date(ms).toISOString());
 
-function declaredKey(storybook: string, buildId: string | null): string {
-  return `${storybook}|${buildId ?? ''}`;
+function declaredKey(storybook: string, captureKey: string | null | undefined): string {
+  return `${storybook}|${captureKey ?? ''}`;
 }
 
 export class ReviewRegistry {
@@ -92,7 +108,20 @@ export class ReviewRegistry {
     private readonly store: ReviewStore,
     private readonly emit: (e: ServerEvent) => void,
     private readonly fetcher: Fetcher = fetchStorybookJson,
+    private readonly previewFetcher: PreviewFetcher = fetcher === fetchStorybookJson
+      ? fetchPreviewDocument
+      : async () => null,
   ) {}
+
+  private async fetchBuild(origin: string): Promise<{ build: BuildInfo; index: unknown | null }> {
+    const [manifest, index] = await Promise.all([
+      this.fetcher(origin, '/sbr-build.json'),
+      this.fetcher(origin, '/index.json'),
+    ]);
+    const build = parseBuild(manifest);
+    const captureKey = build.buildId ?? contentKey(await this.previewFetcher(origin), index);
+    return { build: { ...build, captureKey }, index };
+  }
 
   // ---- Commands ----------------------------------------------------------
 
@@ -150,7 +179,7 @@ export class ReviewRegistry {
     const row = this.store.reviewRow(id);
     if (!row || row.unregistered_at !== null) return null;
     const good = this.lastGood(row);
-    const declared = good ? this.declared.get(declaredKey(good.config.storybook, good.build.buildId)) : undefined;
+    const declared = good ? this.declared.get(declaredKey(good.config.storybook, good.build.captureKey)) : undefined;
     const bars = good?.build.buildId && this.bars ? this.bars.read(good.config.storybook, good.build.buildId) : null;
     const boards: ReviewDetail['boards'] = (good?.boards ?? []).map((b) => ({
       ...b,
@@ -179,13 +208,13 @@ export class ReviewRegistry {
   }
 
   /** Whether the devices stories declare are known for this Storybook build. */
-  hasDeclared(storybook: string, buildId: string | null): boolean {
-    return this.declared.has(declaredKey(storybook, buildId));
+  hasDeclared(storybook: string, captureKey: string | null): boolean {
+    return this.declared.has(declaredKey(storybook, captureKey));
   }
 
   /** Record the devices stories declare for a build; true when they changed. */
-  setDeclared(storybook: string, buildId: string | null, devices: Record<string, string[]>): boolean {
-    const key = declaredKey(storybook, buildId);
+  setDeclared(storybook: string, captureKey: string | null, devices: Record<string, string[]>): boolean {
+    const key = declaredKey(storybook, captureKey);
     const before = this.declared.get(key);
     this.declared.set(key, devices);
     // Keep only recent builds.
@@ -216,6 +245,7 @@ export class ReviewRegistry {
       errors: rt.errors,
       storybook: good?.config.storybook ?? null,
       buildId: good?.build.buildId ?? null,
+      captureKey: good?.build.captureKey ?? null,
       bridge: Boolean(good && good.build.bridgeProtocol !== null),
       bridgeProtocol: good?.build.bridgeProtocol ?? null,
       addonVersion: good?.build.addonVersion ?? null,
@@ -324,13 +354,11 @@ export class ReviewRegistry {
     let index: unknown;
     let build: BuildInfo;
     try {
-      const [manifest, idx] = await Promise.all([
-        this.fetcher(config.storybook, '/sbr-build.json'),
-        this.fetcher(config.storybook, '/index.json'),
-      ]);
+      const fetched = await this.fetchBuild(config.storybook);
+      const idx = fetched.index;
       if (idx === null) throw new FetchError(`${config.storybook}/index.json not found — is this a Storybook origin?`);
       index = idx;
-      build = parseBuild(manifest);
+      build = fetched.build;
     } catch (e) {
       this.store.markRead(id);
       this.set(id, {
@@ -373,12 +401,9 @@ export class ReviewRegistry {
         const good = this.lastGood(row);
         if (!good) return this.reload(row.id, true);
         try {
-          const [manifest, idx] = await Promise.all([
-            this.fetcher(good.config.storybook, '/sbr-build.json'),
-            this.fetcher(good.config.storybook, '/index.json'),
-          ]);
-          const build = parseBuild(manifest);
+          const { build, index: idx } = await this.fetchBuild(good.config.storybook);
           const buildChanged =
+            build.captureKey !== good.build.captureKey ||
             build.buildId !== good.build.buildId ||
             build.bridgeProtocol !== good.build.bridgeProtocol ||
             build.addonVersion !== good.build.addonVersion;

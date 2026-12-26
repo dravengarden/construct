@@ -7,7 +7,7 @@ import {
 } from '../../packages/construct-core/src/registry-contract';
 import { wireGeneration, wireKey } from '../../packages/construct-core/src/wire';
 import { canvasIdSchema, canvasSummarySchema } from '../../shared/canvasNavigation';
-import type { ReviewDetail, ReviewSummary, ServerEvent } from '../../shared/types';
+import type { ReviewDetail, ReviewSummary, ServerEvent, SnapshotState } from '../../shared/types';
 import { record } from './telemetry';
 
 function csrf(): string {
@@ -96,6 +96,11 @@ export const api = {
     call<{ reviews: ReviewSummary[] }>(`/api/reviews${all ? '?all=1' : ''}`).then((r) => r.reviews),
   review: (id: string) =>
     call<{ review: ReviewDetail }>(`/api/reviews/${encodeURIComponent(id)}`).then((r) => r.review),
+  snapshots: (id: string, scheme: 'light' | 'dark', visible: string[]) =>
+    call<SnapshotState>(`/api/reviews/${encodeURIComponent(id)}/snapshots`, {
+      method: 'POST',
+      body: JSON.stringify({ scheme, visible }),
+    }),
   setHidden: (id: string, hidden: boolean) =>
     call<{ ok: true }>(`/api/reviews/${encodeURIComponent(id)}/hidden`, {
       method: 'PUT',

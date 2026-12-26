@@ -3,8 +3,8 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { agentRequest, DEFAULT_SOCKET, parseArgs, parseServeOptions, runCli } from '../cli/main';
 import { createFetchHandler, EventHub } from '../service/http';
-import { ReviewRegistry } from '../service/reviews';
-import { SnapshotService } from '../service/snapshots';
+import { contentKey, ReviewRegistry } from '../service/reviews';
+import { prioritize, type SnapshotJob, SnapshotService } from '../service/snapshots';
 import { startAgentSocket } from '../service/socket';
 import { ReviewStore } from '../service/store';
 import { BRIDGE_PROTOCOL } from '../shared/protocol';
@@ -192,6 +192,95 @@ describe('canvas snapshots', () => {
       }),
     );
     expect(missing.status).toBe(404);
+  });
+});
+
+describe('snapshots of a plain Storybook', () => {
+  const page = (hash: string) => `<script type="module" src="./assets/iframe-${hash}.js"></script>`;
+
+  test('content key follows the preview document and index, and is absent for a dev server', () => {
+    const key = contentKey(page('Du-bybOc'), { v: 5 });
+    expect(key).toMatch(/^c-[0-9a-f]{32}$/);
+    expect(contentKey(page('Du-bybOc'), { v: 5 })).toBe(key);
+    expect(contentKey(page('C8KKd4SC'), { v: 5 })).not.toBe(key);
+    expect(contentKey(page('Du-bybOc'), { v: 6 })).not.toBe(key);
+    expect(contentKey('<script src="/@vite/client"></script>', { v: 5 })).toBeNull();
+    expect(contentKey(null, { v: 5 })).toBeNull();
+  });
+
+  test('captures by content, reports what is ready, and says when nothing will capture', async () => {
+    const dir = tmpdir('sbr-plain-');
+    const sb = fakeStorybook();
+    sb.state.bridge = false;
+    let hash = 'Du-bybOc';
+    const registry = new ReviewRegistry(
+      new ReviewStore(path.join(dir, 'f.sqlite')),
+      () => undefined,
+      sb.fetcher,
+      async () => page(hash),
+    );
+    await registry.register(writeReview(dir), 'agent:1000');
+    const detail = registry.detail(REVIEW)!;
+    expect(detail.buildId).toBeNull();
+    const snapshots = new SnapshotService(path.join(dir, 'snapshots'), null, () => undefined);
+    const before = snapshots.request(detail, 'dark', []);
+    expect(before.captureKey).toBe(detail.captureKey);
+    expect(before.ready).toEqual([]);
+    // The fallback device table applies, so phones are captured too.
+    expect(before.failed.some((n) => n.includes('@desktop-1512@dark'))).toBe(true);
+    expect(before.failed.some((n) => n.includes('@iphone18Pro@dark'))).toBe(true);
+    expect(before.failed.some((n) => n.includes('@light'))).toBe(false);
+
+    const name = before.failed[0]!;
+    const file = snapshots.file(REVIEW, detail.captureKey!, name)!;
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    fs.writeFileSync(file, 'png');
+    expect(snapshots.request(detail, 'dark', []).ready).toEqual([]);
+    fs.writeFileSync(file.replace(/\.png$/, '.s.webp'), 'webp');
+
+    const api = createFetchHandler({
+      registry,
+      snapshots,
+      hostDir: null,
+      hostOrigin: ORIGIN,
+      csrfToken: CSRF,
+      events: new EventHub(),
+    });
+    const post = (body: unknown) =>
+      api(apiReq(`/api/reviews/${REVIEW}/snapshots`, { method: 'POST', body: JSON.stringify(body) }));
+    const ok = await post({ scheme: 'dark', visible: [name] });
+    expect(((await ok.json()) as { ready: string[] }).ready).toEqual([name]);
+    expect((await post({ scheme: 'sepia', visible: [] })).status).toBe(400);
+    expect((await post({ scheme: 'dark', visible: Array(257).fill('x') })).status).toBe(400);
+    const small = await api(
+      new Request(
+        `${ORIGIN}/api/snapshots/${REVIEW}/${detail.captureKey}/${encodeURIComponent(name.replace('.png', '.s.webp'))}`,
+        { headers: { 'Sec-Fetch-Site': 'same-origin' } },
+      ),
+    );
+    expect(small.headers.get('content-type')).toBe('image/webp');
+
+    hash = 'C8KKd4SC';
+    await registry.pollStorybooks();
+    expect(registry.detail(REVIEW)!.captureKey).not.toBe(detail.captureKey);
+  });
+
+  test('visible frames are captured first, then the scheme on screen', () => {
+    const job = (review: string, name: string, scheme: 'light' | 'dark') => ({ review, name, scheme }) as SnapshotJob;
+    const queue = [
+      job('other', 'x', 'dark'),
+      job('r', 'a-dark', 'dark'),
+      job('r', 'a-light', 'light'),
+      job('r', 'b-light', 'light'),
+      job('r', 'c-light', 'light'),
+    ];
+    expect(prioritize(queue, 'r', 'light', ['c-light', 'b-light']).map((j) => j.name)).toEqual([
+      'c-light',
+      'b-light',
+      'a-light',
+      'a-dark',
+      'x',
+    ]);
   });
 });
 

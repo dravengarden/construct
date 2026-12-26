@@ -20,7 +20,7 @@ import type { LayoutKey } from '../../../packages/construct-core/src/layout-cont
 import { layoutPositions } from '../../../packages/construct-core/src/layout-view';
 import type { IndexedMember, PublicCanvas } from '../../../packages/construct-core/src/registry-contract';
 import { frameGeometry } from '../../../packages/device-catalogue/src';
-import { DotLayers, useSpotlight } from '../Backdrop';
+import { DotLayers, dotsSx, useDotGrid, useSpotlight } from '../Backdrop';
 import { DeviceIcon } from '../Canvas';
 import { FrameToolbar } from '../Chrome';
 import { notePan } from '../capability';
@@ -123,29 +123,19 @@ const Surface = forwardRef<SurfaceHandle, Props>(function CanvasSurface(
     return { x: 80, y: 140, z: 0.45 };
   });
   const cameraRef = useRef(camera);
-  const world = useRef<HTMLDivElement>(null),
-    dots = useRef<HTMLDivElement>(null);
+  const world = useRef<HTMLDivElement>(null);
+  const { dotsRef, paint: paintDots } = useDotGrid();
   const [region, setRegion] = useState(camera);
   const lastRegion = useRef(camera);
   const viewport = useRef({ w: 1200, h: 800 });
-  const gridStep = useRef(0);
   const paint = useCallback(
     (c: Camera, settled = false) => {
       const transform = `translate3d(${c.x}px,${c.y}px,0) scale(${c.z})`;
       if (world.current) world.current.style.transform = transform;
       if (poolRoot.current) poolRoot.current.style.transform = transform;
-      const step = Math.max(10, 24 * c.z);
-      if (dots.current) {
-        // Keep the rasterized tile through small zoom increments. Scale up
-        // from a smaller grid so the layer always covers the viewport.
-        if (settled || step < gridStep.current || step > gridStep.current * 1.25) {
-          gridStep.current = settled ? step : Math.max(10, step / 1.12);
-          dots.current.style.setProperty('--grid', `${gridStep.current}px`);
-        }
-        dots.current.style.transform = `translate3d(${c.x % step}px,${c.y % step}px,0) scale(${step / gridStep.current})`;
-      }
+      paintDots(c.x, c.y, Math.max(10, 24 * c.z), settled);
     },
-    [poolRoot],
+    [poolRoot, paintDots],
   );
   useLayoutEffect(() => {
     paint(cameraRef.current, true);
@@ -525,17 +515,7 @@ const Surface = forwardRef<SurfaceHandle, Props>(function CanvasSurface(
         userSelect: 'none',
       }}
     >
-      <Box
-        ref={dots}
-        sx={{
-          position: 'absolute',
-          inset: -48,
-          transformOrigin: '0 0',
-          willChange: 'transform',
-          pointerEvents: 'none',
-          '& [style*="background-size"]': { backgroundSize: 'var(--grid) var(--grid) !important' },
-        }}
-      >
+      <Box ref={dotsRef} sx={dotsSx}>
         <DotLayers spotRef={spotlight.spotRef} />
       </Box>
       <Box

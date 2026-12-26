@@ -1,6 +1,6 @@
 import { hashData } from '../shared/canvasPaths';
 
-import { Cdp } from './snapshots';
+import { Cdp } from './cdp';
 
 const pixels = `(async()=>{
  const canvas=document.createElement('canvas');canvas.width=600;canvas.height=180;

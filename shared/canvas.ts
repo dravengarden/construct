@@ -96,3 +96,12 @@ export function snapshotName(storyId: string, device: string, scheme: Scheme): s
   if (!SAFE.test(storyId) || !SAFE.test(device)) return null;
   return `${storyId}@${device.replaceAll(':', '_')}@${scheme}.png`;
 }
+
+/** Image sizes kept per snapshot: `l` is the full capture (`.png`), the others are reduced WebP copies. */
+export type SnapshotTier = 's' | 'm' | 'l';
+/** Longest edge of the reduced copies, in device pixels. */
+export const SNAPSHOT_EDGE = { s: 512, m: 1280 } as const;
+
+export function snapshotFile(name: string, tier: SnapshotTier): string {
+  return tier === 'l' ? name : name.replace(/\.png$/, `.${tier}.webp`);
+}

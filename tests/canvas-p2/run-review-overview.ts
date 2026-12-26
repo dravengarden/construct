@@ -1,0 +1,145 @@
+// The `?review=` overview: static images only, and a gesture path outside React.
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+import { chromium } from '../../packages/node_modules/playwright';
+import { chromiumArgs, chromiumPath } from '../../packages/scripts/chromium';
+import { createFetchHandler, EventHub } from '../../service/http';
+import { ReviewRegistry } from '../../service/reviews';
+import { SnapshotService } from '../../service/snapshots';
+import { ReviewStore } from '../../service/store';
+import { snapshotFile } from '../../shared/canvas';
+import { tmpdir } from '../fixtures';
+
+const STORIES = 150;
+const REVIEW = 'plain-storybook';
+const dir = tmpdir('review-overview-');
+const browser = await chromium.launch({ executablePath: chromiumPath(), args: chromiumArgs, headless: true });
+const events = new EventHub();
+const store = new ReviewStore(path.join(dir, 'reviews.sqlite'));
+const entries = Object.fromEntries(
+  Array.from({ length: STORIES }, (_, i) => {
+    const id = `board-${Math.floor(i / 30)}--story-${i}`;
+    const title = `Board ${Math.floor(i / 30)}`;
+    return [
+      id,
+      { id, title, name: `Story ${i}`, importPath: `./src/b${Math.floor(i / 30)}.stories.tsx`, type: 'story' },
+    ];
+  }),
+);
+const registry = new ReviewRegistry(
+  store,
+  (e) => events.emit(e),
+  async (_origin, pathname) => (pathname === '/index.json' ? { v: 5, entries } : null),
+  async () => '<script type="module" src="./assets/iframe-Du-bybOc.js"></script>',
+);
+const snapshots = new SnapshotService(path.join(dir, 'snapshots'), null, () => undefined);
+let handler: (request: Request) => Promise<Response>;
+const server = Bun.serve({ port: 0, hostname: '127.0.0.1', idleTimeout: 0, fetch: (request) => handler(request) });
+const origin = `http://127.0.0.1:${server.port}`;
+handler = createFetchHandler({
+  registry,
+  snapshots,
+  hostDir: path.resolve(import.meta.dir, '../../host/dist'),
+  hostOrigin: origin,
+  csrfToken: 'review-overview-token',
+  events,
+});
+try {
+  const file = path.join(dir, 'construct.jsonc');
+  fs.writeFileSync(
+    file,
+    JSON.stringify({ id: REVIEW, title: 'Plain Storybook', storybook: 'https://plain.example.test' }),
+  );
+  await registry.register(file, 'agent:1000');
+  const detail = registry.detail(REVIEW)!;
+  assert.equal(detail.state, 'ok');
+  // Every other snapshot exists; the rest are reported as unavailable.
+  const blank = await browser.newPage({ viewport: { width: 64, height: 48 } });
+  await blank.setContent('<body style="background:#48f">');
+  const image = await blank.screenshot({ type: 'png' });
+  await blank.close();
+  const names = snapshots.request(detail, 'light', []).failed;
+  assert.equal(names.length, STORIES * 2);
+  names.forEach((name, i) => {
+    if (i % 2) return;
+    const target = snapshots.file(REVIEW, detail.captureKey!, name)!;
+    fs.mkdirSync(path.dirname(target), { recursive: true });
+    // Chromium sniffs image bytes, so one PNG serves every tier here.
+    for (const tier of ['l', 'm', 's'] as const) fs.writeFileSync(snapshotFile(target, tier), image);
+  });
+
+  const page = await browser.newPage({ viewport: { width: 1440, height: 1000 }, colorScheme: 'light' });
+  page.on('pageerror', (e) => {
+    throw e;
+  });
+  await page.addInitScript(() => {
+    const stats = { commits: 0 };
+    Reflect.set(window, 'stats', stats);
+    Reflect.set(window, '__REACT_DEVTOOLS_GLOBAL_HOOK__', {
+      supportsFiber: true,
+      inject: () => 1,
+      onCommitFiberUnmount() {},
+      onCommitFiberRoot() {
+        stats.commits++;
+      },
+    });
+  });
+  await page.goto(`${origin}/?review=${REVIEW}`);
+  await page.locator('[data-shot="ready"] img').first().waitFor({ timeout: 20000 });
+  await page.locator('[data-shot="none"]').first().waitFor();
+  const structure = () =>
+    page.evaluate(() => ({
+      iframes: document.querySelectorAll('iframe').length,
+      endless: document
+        .getAnimations()
+        .filter((a) => !Number.isFinite(Number(a.effect?.getComputedTiming().endTime ?? 0))).length,
+      frames: document.querySelectorAll('[data-frame]').length,
+    }));
+  const first = await structure();
+  assert.equal(first.iframes, 0);
+  assert.equal(first.endless, 0);
+  assert(first.frames > 0 && first.frames < STORIES, `mounted ${first.frames} frames`);
+
+  // A pan within the mounted margin commits nothing.
+  await page.waitForTimeout(500);
+  const transform = () => page.locator('[data-world]').evaluate((el) => (el as HTMLElement).style.transform);
+  const before = await transform();
+  await page.mouse.move(700, 960);
+  await page.waitForTimeout(700);
+  await page.evaluate(() => {
+    Reflect.get(window, 'stats').commits = 0;
+  });
+  for (let i = 0; i < 12; i++) await page.mouse.wheel(20, 0);
+  const during = await page.evaluate(
+    () =>
+      new Promise<{ commits: number }>((resolve) =>
+        requestAnimationFrame(() => requestAnimationFrame(() => resolve({ ...Reflect.get(window, 'stats') }))),
+      ),
+  );
+  assert.notEqual(await transform(), before);
+  assert.equal(during.commits, 0, 'panning rendered React');
+  await page.waitForTimeout(600);
+  assert.equal((await structure()).iframes, 0);
+
+  // Far away frames are mounted when the camera gets there.
+  await page.mouse.wheel(4000, 0);
+  await page.waitForTimeout(600);
+  await page.locator('[data-frame]').first().waitFor();
+  await page.mouse.wheel(-4240, 0);
+  await page.waitForTimeout(600);
+
+  // Opening a frame runs the app.
+  await page
+    .locator('[data-shot="ready"]')
+    .first()
+    .dblclick({ position: { x: 20, y: 20 } });
+  await page.locator('iframe').waitFor({ state: 'attached' });
+  assert.equal(await page.locator('iframe').count(), 1);
+  console.log(JSON.stringify({ reviewOverview: 'pass', ...first }));
+} finally {
+  await browser.close();
+  server.stop(true);
+  store.close();
+  fs.rmSync(dir, { recursive: true, force: true });
+}

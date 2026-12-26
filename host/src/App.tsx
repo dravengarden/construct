@@ -26,7 +26,7 @@ import {
   Typography,
 } from '@mui/material';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { canvasShell, snapshotName, storyDevices } from '../../shared/canvas';
+import { canvasShell, snapshotFile, snapshotName, storyDevices } from '../../shared/canvas';
 import { canvasNavigateSchema, canvasUrl } from '../../shared/canvasNavigation';
 import type { Json, RuntimeSchema, StoryToHost } from '../../shared/protocol';
 import { type Bar, validateBar } from '../../shared/storyBar';
@@ -49,6 +49,7 @@ import { canvasPickerItem, dropdownPaperSx, dropdownPlacement, ListPicker } from
 import { BoardsPanel } from './Panels';
 import { agentPrompt, ReviewStateBanner, ReviewStatePanel } from './ReviewState';
 import { StoryBar } from './StoryBar';
+import { publishSnapshot } from './snapshots';
 import { type BarIdentity, defaultBar, StoryBarModel } from './storyBarModel';
 import { buzz, TouchControl, useTouchSettings } from './Touch';
 import * as telemetry from './telemetry';
@@ -137,7 +138,6 @@ export function App() {
 
   const iframeRef = useRef<HTMLIFrameElement | null>(null);
   const canvasRef = useRef<CanvasHandle>(null);
-  const [snapshotVersion, setSnapshotVersion] = useState<Record<string, number>>({});
   const rootRef = useRef<HTMLDivElement>(null);
   const missingTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const bridgeWait = useRef<ReturnType<typeof telemetry.begin> | null>(null);
@@ -188,9 +188,12 @@ export function App() {
         )
       : null;
   const frameKey = `${frameUrl ?? ''}#${frameNonce}`;
-  const snap = rv?.buildId && storyId && view.mode !== 'canvas' ? snapshotName(storyId, device.id, hostScheme) : null;
+  const snap =
+    rv?.captureKey && storyId && view.mode !== 'canvas' ? snapshotName(storyId, device.id, hostScheme) : null;
   const ambient = useAmbientColor(
-    snap && rv?.buildId ? `/api/snapshots/${rv.id}/${rv.buildId}/${encodeURIComponent(snap)}` : null,
+    snap && rv?.captureKey
+      ? `/api/snapshots/${rv.id}/${rv.captureKey}/${encodeURIComponent(snapshotFile(snap, 's'))}`
+      : null,
   );
 
   const layout = kbLayout ?? defaultLayout(device);
@@ -341,11 +344,8 @@ export function App() {
           // The legacy CSP cannot be widened by an event. A Canvas gets
           // its own response policy, never an in-place v2 admission.
           location.assign(canvasUrl(location.origin, target.data));
-        } else if (e.type === 'snapshot-ready') {
-          if (viewRef.current.review === e.review) {
-            const k = `${e.storyId}|${e.device}|${e.scheme}`;
-            setSnapshotVersion((v) => ({ ...v, [k]: (v[k] ?? 0) + 1 }));
-          }
+        } else if (e.type === 'snapshot-ready' || e.type === 'snapshot-failed') {
+          publishSnapshot(e);
         } else if (e.type === 'navigate') {
           // An agent ran `construct open`: switch this Host to it
           // (once per navigate, even when replayed after a reconnect).
@@ -374,6 +374,7 @@ export function App() {
         refreshReviews();
         refreshCanvasSources();
         if (!id || rvRef.current?.id !== id) return;
+        publishSnapshot(null);
         refreshCurrent(id);
       },
     );
@@ -870,10 +871,7 @@ export function App() {
             review={rv}
             devices={devices}
             selected={canvasSel}
-            snapshotVersion={snapshotVersion}
             insetLeft={panelInset}
-            maxLive={prof.maxLive}
-            touch={prof.touch}
             onSelect={(c) => (c ? selectCell(c) : setSelectedOn(false))}
             onFullscreen={openCell}
             onNewTab={openNewTab}

@@ -61,6 +61,12 @@ export interface ReviewSummary {
   errors: ConfigError[];
   storybook: string | null;
   buildId: string | null;
+  /**
+   * Identity of the published content that snapshots belong to: the build id,
+   * or a digest of the preview document and index for a plain Storybook.
+   * Null when content changes cannot be detected (a dev server).
+   */
+  captureKey: string | null;
   /** True when the Storybook serves the review bridge (`/sbr-build.json`). */
   bridge: boolean;
   bridgeProtocol: number | null;
@@ -98,13 +104,20 @@ export type ServerEvent =
   | { type: 'canvas-renders'; id: string; keys: string[] }
   | { type: 'canvas-changed'; ids: string[]; sessionId: string; incarnation: string; indexRevision: number }
   | {
-      type: 'snapshot-ready';
+      type: 'snapshot-ready' | 'snapshot-failed';
       review: string;
-      buildId: string;
+      captureKey: string;
       storyId: string;
       device: string;
       scheme: 'light' | 'dark';
     };
+
+/** Which snapshots of one scheme the Host can show now; the rest are queued. */
+export interface SnapshotState {
+  captureKey: string | null;
+  ready: string[];
+  failed: string[];
+}
 
 export const HOST_PARAMS = {
   review: 'review',

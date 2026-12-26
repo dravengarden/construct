@@ -100,9 +100,20 @@ The service is neither writer nor relay for layout, interactive commands or prom
 
 Use per-variant explicit device choices, then story declarations, then
 board defaults. Snapshot capture and canvas layout use the same device
-selection. Cache snapshots by build, story, device and appearance, and report
-source changes (including index changes without a new build id) so the Host
-can refresh in place.
+selection and the same fallback device table. Cache snapshots by capture key,
+story, device and appearance, and report source changes (including index
+changes without a new build id) so the Host can refresh in place.
+
+The capture key is the build id, or for a published Storybook without a build
+manifest a digest of its preview document and index. A dev server, whose
+document does not change with its stories, has no key and no snapshots.
+Capture in the background in at most two lanes: visible frames first, then
+the rest of the appearance on screen, then everything else. Capture at twice
+the CSS resolution once fonts, images and finite animations are done, with
+reduced copies of at most 512 and 1280 device pixels. Retry a failed capture
+once, then report it as failed rather than pending. `POST
+/api/reviews/:id/snapshots` takes the appearance and at most 256 visible names
+and answers with the ready and failed names without waiting for a capture.
 
 New-format named Frames use their declared catalogue device unless explicitly changed by the reviewer (restricted to desktop
 devices, portrait orientation, and browser shell for `avalonia-wasm` across URL/storage/picker/admission/dev/verifier in v1);
@@ -119,6 +130,9 @@ as current for a different identity; a prior image may remain explicitly stale. 
 change without losing navigation or unrelated last-good views. A render is evidence of appearance, not a verification verdict.
 
 - Verified-by: `test:tests/canvas.test.ts::canvas cells follow each variant`
+- Verified-by: `test:tests/service.test.ts::content key follows the preview document and index, and is absent for a dev server`
+- Verified-by: `test:tests/service.test.ts::captures by content, reports what is ready, and says when nothing will capture`
+- Verified-by: `test:tests/service.test.ts::visible frames are captured first, then the scheme on screen`
 - Verified-by: `test:tests/service.test.ts::pollStorybooks detects /index.json changes even when buildId stays constant`
 - Verified-by: `check:verify`
 

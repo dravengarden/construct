@@ -26,6 +26,11 @@ leaving Focus immediately disposes `overviewMode: "thumbnail"` live Frames. Page
 emulates mobile device geometry for web Frames. Raw-story links open without review mode. Keep navigation and appearance
 stable through republish; live and snapshot schemes match the Host unless overridden by the app.
 
+The overview of a published Storybook review follows the same rules: static snapshots only, no iframe and no endless animation,
+frames mounted within one viewport of the screen, and pan and zoom outside React (req-vw0003). A frame without a snapshot shows a
+static placeholder that says whether it is waiting or has no preview; one status line reports the overall progress. Double-click,
+Enter or Full screen runs the app. There is no warm slot or Compare live for these reviews.
+
 Phones and tablets support touch navigation, static overview without warming and a compact phone dock for web Frames. Use real
 input on touch hosts, rather than emulating a keyboard or finger. Keep the reviewed app responsive during pan and zoom. Legacy
 device emulation uses addon geometry and applied keyboard overlap, not competing layout rules. Support orientation, safe areas
@@ -76,7 +81,7 @@ priority, danger confirmation, inert frame during anchored picker, compact touch
 Show last good views with clear missing/invalid/unreachable notices and
 loading placeholders, not blank screens. Scale device corners with the
 screen, match placeholder surfaces across shell insets, and keep status
-labels legible within safe bounds. Reserve spinners for pending work.
+labels legible within safe bounds. Reserve spinners for pending work, one per view, never one per overview frame.
 Show offline sources in pickers and explain how to restart `construct dev`
 while keeping last-good previews visibly stale and read-only.
 

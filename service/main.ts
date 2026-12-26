@@ -180,15 +180,15 @@ export function serve(opts: ServeOptions): { stop(): void } {
   const prepare = (id: string) => {
     const d = registry.detail(id);
     if (!d) return;
-    const { storybook, buildId } = d;
-    if (!storybook || d.state !== 'ok' || !snapshots.enabled || registry.hasDeclared(storybook, buildId)) {
+    const { storybook, captureKey } = d;
+    if (!storybook || d.state !== 'ok' || !snapshots.enabled || registry.hasDeclared(storybook, captureKey)) {
       snapshots.enqueue(d);
       return;
     }
-    const key = `${storybook}|${buildId}`;
+    const key = `${storybook}|${captureKey}`;
     const cached = loadDeclared(key);
     if (cached) {
-      registry.setDeclared(storybook, buildId, cached);
+      registry.setDeclared(storybook, captureKey, cached);
       const fresh = registry.detail(id);
       if (fresh) snapshots.enqueue(fresh);
       return;
@@ -196,7 +196,7 @@ export function serve(opts: ServeOptions): { stop(): void } {
     // A new build: show the Storybook's last known declarations meanwhile, so
     // the canvas only moves if they actually changed.
     const previous = loadDeclared(storybook);
-    if (previous) registry.setDeclared(storybook, buildId, previous);
+    if (previous) registry.setDeclared(storybook, captureKey, previous);
     if (declaring.has(key)) return;
     declaring.add(key);
     const t0 = performance.now();
@@ -230,7 +230,7 @@ export function serve(opts: ServeOptions): { stop(): void } {
         } catch (err) {
           console.error('declared devices cache write failed', err);
         }
-        if (registry.setDeclared(storybook, buildId, devices)) events.emit({ type: 'review-changed', ids: [id] });
+        if (registry.setDeclared(storybook, captureKey, devices)) events.emit({ type: 'review-changed', ids: [id] });
         const fresh = registry.detail(id);
         if (fresh) snapshots.enqueue(fresh);
       });
@@ -299,6 +299,7 @@ export function serve(opts: ServeOptions): { stop(): void } {
   return {
     stop() {
       telemetry.stop();
+      snapshots.close();
       clearInterval(barPoll);
       clearInterval(poll);
       clearInterval(sbPoll);

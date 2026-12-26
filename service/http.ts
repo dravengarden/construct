@@ -254,7 +254,7 @@ export function createFetchHandler(deps: AppDeps): (req: Request) => Promise<Res
       return new Response('not found', { status: 404, headers: { 'Cache-Control': 'no-store' } });
     return new Response(Bun.file(file), {
       headers: {
-        'Content-Type': 'image/png',
+        'Content-Type': file.endsWith('.webp') ? 'image/webp' : 'image/png',
         'Cache-Control': 'private, max-age=31536000, immutable',
         'X-Content-Type-Options': 'nosniff',
       },
@@ -285,6 +285,22 @@ export function createFetchHandler(deps: AppDeps): (req: Request) => Promise<Res
     const denied = checkApiRequest(req, deps.hostOrigin, deps.csrfToken);
     if (denied) return denied;
     const p = url.pathname;
+    const snapshotMatch = /^\/api\/reviews\/([a-z0-9-]{1,63})\/snapshots$/.exec(p);
+    if (req.method === 'POST' && snapshotMatch) {
+      const detail = registry.detail(snapshotMatch[1]!);
+      if (!detail || !deps.snapshots) return err(404, 'not_found', 'unknown review');
+      const body = await readJsonBody(req);
+      if (body instanceof Response) return body;
+      const { scheme, visible } = (typeof body === 'object' && body !== null ? body : {}) as Record<string, unknown>;
+      if (
+        (scheme !== 'light' && scheme !== 'dark') ||
+        !Array.isArray(visible) ||
+        visible.length > 256 ||
+        !visible.every((n): n is string => typeof n === 'string' && n.length <= 600)
+      )
+        return err(400, 'invalid', 'invalid snapshot request');
+      return json(deps.snapshots.request(detail, scheme, visible));
+    }
     const barMatch = /^\/api\/bars\/([a-z0-9-]{1,63})\/([a-z0-9-]{1,64})\/([^/]+)$/.exec(p);
     if (req.method === 'GET' && barMatch) {
       const [, review, build, encoded] = barMatch;

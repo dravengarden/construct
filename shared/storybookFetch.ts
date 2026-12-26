@@ -20,16 +20,17 @@ export const DEFAULT_ROUTE: FetchRoute = {
 
 export class FetchError extends Error {}
 
-export async function fetchStorybookJson(
+async function fetchStorybook(
   origin: string,
   pathname: string,
-  route: FetchRoute = DEFAULT_ROUTE,
-  timeoutMs = 5000,
-): Promise<unknown | null> {
+  accept: string,
+  route: FetchRoute,
+  timeoutMs: number,
+): Promise<{ text: string; url: string } | null> {
   const u = new URL(pathname, origin);
   const routed = route.routerUrl && route.suffixes.some((s) => u.hostname.endsWith(s));
   const target = routed ? `${route.routerUrl}${u.pathname}${u.search}` : u.toString();
-  const headers: Record<string, string> = { Accept: 'application/json' };
+  const headers: Record<string, string> = { Accept: accept };
   if (routed) headers.Host = u.host;
   let res: Response;
   try {
@@ -44,9 +45,25 @@ export async function fetchStorybookJson(
   const buf = await res.arrayBuffer();
   if (buf.byteLength > LIMITS.manifestBytes)
     throw new FetchError(`${u.toString()} exceeds ${LIMITS.manifestBytes} bytes`);
+  return { text: new TextDecoder().decode(buf), url: u.toString() };
+}
+
+export async function fetchStorybookJson(
+  origin: string,
+  pathname: string,
+  route: FetchRoute = DEFAULT_ROUTE,
+  timeoutMs = 5000,
+): Promise<unknown | null> {
+  const res = await fetchStorybook(origin, pathname, 'application/json', route, timeoutMs);
+  if (!res) return null;
   try {
-    return JSON.parse(new TextDecoder().decode(buf));
+    return JSON.parse(res.text);
   } catch {
-    throw new FetchError(`${u.toString()} is not JSON (is this a Storybook origin?)`);
+    throw new FetchError(`${res.url} is not JSON (is this a Storybook origin?)`);
   }
+}
+
+/** The preview document (`/iframe.html`); it names the content-hashed entry chunks of a static build. */
+export async function fetchPreviewDocument(origin: string): Promise<string | null> {
+  return (await fetchStorybook(origin, '/iframe.html', 'text/html', DEFAULT_ROUTE, 5000))?.text ?? null;
 }
