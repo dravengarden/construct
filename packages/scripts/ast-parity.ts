@@ -2,21 +2,22 @@ import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { chromium } from 'playwright';
-import type {} from '../conformance/.storybook/preview';
+import type {} from '../conformance/.construct/preview';
 import type {} from '../conformance/frame-session-entry';
 import type { BridgeEvent } from '../construct-core/src/bridge';
 import type { EffectiveAnnotation, indexCanvas } from '../construct-core/src/indexer';
 import { browserContext, chromiumArgs, chromiumPath } from './chromium.ts';
-import { startRenderer, startStorybook } from './local-servers.ts';
+import { startRenderer, startSite } from './local-servers.ts';
 
 declare global {
   interface Window {
     __astEvents?: BridgeEvent[];
     __astPort?: MessagePort;
+    __constructStoryStatus?: { finished: boolean; problems: unknown[] };
   }
 }
 const binary = 'dist/index-canvas';
-const previewPath = 'conformance/.storybook/preview.tsx';
+const previewPath = 'conformance/.construct/preview.tsx';
 const taskPath = 'conformance/example/task.stories.tsx';
 const plainPath = 'conformance/example/plain.stories.tsx';
 const canvasPath = 'conformance/example/overview.canvas.ts';
@@ -37,7 +38,7 @@ const projection = {
 };
 
 const renderer = await startRenderer(),
-  storybook = await startStorybook();
+  site = await startSite();
 const browser = await chromium.launch({ executablePath: chromiumPath(), args: chromiumArgs, headless: true });
 const receipts: unknown[] = [];
 try {
@@ -52,15 +53,15 @@ try {
     { name: 'NoBar', id: 'construct-plain--no-bar', expected: plain.NoBar },
   ];
   for (const entry of cases) {
-    const native = await context.newPage(),
-      portable = await context.newPage();
-    await native.goto(`${storybook.url}/iframe.html?id=${entry.id}&viewMode=story`);
-    await native.waitForFunction(() => window.__constructDiagnostics?.().trace.includes('after:preview'), undefined, {
+    const built = await context.newPage(),
+      frame = await context.newPage();
+    await built.goto(`${site.url}/iframe.html?id=${entry.id}`);
+    await built.waitForFunction(() => window.__constructStoryStatus?.finished, undefined, {
       timeout: 30000,
     });
-    await portable.goto(`${renderer.url}/conformance/frame.html?mode=canvas`);
-    await portable.waitForFunction(() => !!window.__constructHarness);
-    await portable.evaluate((story) => {
+    await frame.goto(`${renderer.url}/conformance/frame.html?mode=canvas`);
+    await frame.waitForFunction(() => !!window.__constructHarness);
+    await frame.evaluate((story) => {
       const c = new MessageChannel();
       window.__astEvents = [];
       window.__astPort = c.port1;
@@ -71,39 +72,39 @@ try {
         [c.port2],
       );
     }, entry.name);
-    await portable.waitForFunction(() => window.__astEvents?.some((e) => e.type === 'ready'), undefined, {
+    await frame.waitForFunction(() => window.__astEvents?.some((e) => e.type === 'ready'), undefined, {
       timeout: 30000,
     });
-    const nativeMetadata = await native.evaluate(() => window.__constructDiagnostics?.().metadata);
-    const portableMetadata = await portable.evaluate(() => window.__constructDiagnostics?.().metadata);
-    assert.deepEqual(nativeMetadata, entry.expected, `Native ${entry.name}`);
-    assert.deepEqual(portableMetadata, entry.expected, `Portable ${entry.name}`);
+    const builtMetadata = await built.evaluate(() => window.__constructDiagnostics?.().metadata);
+    const frameMetadata = await frame.evaluate(() => window.__constructDiagnostics?.().metadata);
+    assert.deepEqual(builtMetadata, entry.expected, `Built page ${entry.name}`);
+    assert.deepEqual(frameMetadata, entry.expected, `Frame ${entry.name}`);
     const readDom = () => ({
       scene: document.querySelector('.scene h1')?.textContent ?? null,
       tasks: document.querySelector('[data-testid="tasks"]')?.textContent ?? null,
       badges: [...document.querySelectorAll('.task-badge')].map((element) => element.textContent),
     });
-    const nativeDom = await native.evaluate(readDom);
-    const portableDom = await portable.evaluate(readDom);
-    assert(nativeDom.scene || nativeDom.tasks || nativeDom.badges.length, `Rendered example: ${entry.name}`);
-    assert.deepEqual(nativeDom, portableDom, `Native/portable DOM: ${entry.name}`);
-    if (entry.name === 'Pure') assert.deepEqual(nativeDom.badges, ['Pure viewReview']);
-    if (entry.name === 'Async') assert(nativeDom.tasks?.includes('3 tasks'), 'Async Model settled');
+    const builtDom = await built.evaluate(readDom);
+    const frameDom = await frame.evaluate(readDom);
+    assert(builtDom.scene || builtDom.tasks || builtDom.badges.length, `Rendered example: ${entry.name}`);
+    assert.deepEqual(builtDom, frameDom, `Built page/Frame DOM: ${entry.name}`);
+    if (entry.name === 'Pure') assert.deepEqual(builtDom.badges, ['Pure viewReview']);
+    if (entry.name === 'Async') assert(builtDom.tasks?.includes('3 tasks'), 'Async Model settled');
     if (entry.name === 'Overview') {
-      assert.equal(nativeDom.scene, 'Overview tasks');
-      assert(nativeDom.tasks?.includes('Selection 4'), 'Full Scene play completed');
+      assert.equal(builtDom.scene, 'Overview tasks');
+      assert(builtDom.tasks?.includes('Selection 4'), 'Full Scene play completed');
     }
-    const evaluated = await portable.evaluate(() => window.__constructHarness!.canvasProjection());
+    const evaluated = await frame.evaluate(() => window.__constructHarness!.canvasProjection());
     assert.deepEqual(evaluated, projection, 'Compiled index vs Vite-evaluated Canvas');
     receipts.push({
       story: entry.name,
       static: entry.expected,
-      native: nativeMetadata,
-      portable: portableMetadata,
-      nativeDom,
-      portableDom,
+      built: builtMetadata,
+      frame: frameMetadata,
+      builtDom,
+      frameDom,
     });
-    await portable.evaluate(() =>
+    await frame.evaluate(() =>
       window.__astPort!.postMessage({
         type: 'dispose',
         scope: 'document',
@@ -112,13 +113,13 @@ try {
         requestId: 'close',
       }),
     );
-    await portable.waitForFunction(
+    await frame.waitForFunction(
       () => window.__astEvents?.some((e) => e.type === 'disposed' && e.scope === 'document'),
       undefined,
       { timeout: 30000 },
     );
-    await native.close();
-    await portable.close();
+    await built.close();
+    await frame.close();
   }
   mkdirSync('artifacts', { recursive: true });
   writeFileSync('artifacts/canvas-index.json', `${JSON.stringify(indexed, null, 2)}\n`);
@@ -133,5 +134,5 @@ try {
 } finally {
   await browser.close();
   await renderer.close();
-  await storybook.close();
+  await site.close();
 }

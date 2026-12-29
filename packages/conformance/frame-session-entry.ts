@@ -2,7 +2,7 @@ import type { FrameEnvironment, MountAssignment } from '@construct/core';
 import { attachBridge, type DocumentSession, type MountedFrame } from '@construct/react';
 import { Clock } from 'effect';
 import { AsyncResult } from 'effect/reactivity';
-import preview, { diagnostics, lifecycle } from './.storybook/preview';
+import preview, { diagnostics, lifecycle } from './.construct/preview';
 import semanticCanvas from './example/overview.canvas';
 import { NoBar } from './example/plain.stories';
 import { clockReading } from './example/task.model';

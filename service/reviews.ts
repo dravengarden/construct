@@ -15,6 +15,7 @@ import {
   readReviewConfig,
   resolveBoards,
 } from '../shared/reviewConfig';
+import { fetchSite } from '../shared/site';
 import { FetchError, fetchPreviewDocument, fetchStorybookJson } from '../shared/storybookFetch';
 import type { ManifestDevice, ReviewDetail, ReviewState, ReviewSummary, ServerEvent } from '../shared/types';
 import { type BarJobs, storyBarResult } from './bars';
@@ -27,6 +28,8 @@ export interface BuildInfo {
   bridgeProtocol: number | null;
   addonVersion: string | null;
   devices: ManifestDevice[];
+  /** Set for a site of `construct-build`: its manifest declares the devices, so nothing extracts them. */
+  declared?: Record<string, string[]>;
 }
 
 interface LastGood {
@@ -114,6 +117,14 @@ export class ReviewRegistry {
   ) {}
 
   private async fetchBuild(origin: string): Promise<{ build: BuildInfo; index: unknown | null }> {
+    const site = await fetchSite(origin, this.fetcher);
+    if (site) {
+      const { buildId, index, declared } = site;
+      return {
+        build: { buildId, captureKey: buildId, bridgeProtocol: null, addonVersion: null, devices: [], declared },
+        index,
+      };
+    }
     const [manifest, index] = await Promise.all([
       this.fetcher(origin, '/sbr-build.json'),
       this.fetcher(origin, '/index.json'),
@@ -179,8 +190,11 @@ export class ReviewRegistry {
     const row = this.store.reviewRow(id);
     if (!row || row.unregistered_at !== null) return null;
     const good = this.lastGood(row);
-    const declared = good ? this.declared.get(declaredKey(good.config.storybook, good.build.captureKey)) : undefined;
-    const bars = good?.build.buildId && this.bars ? this.bars.read(good.config.storybook, good.build.buildId) : null;
+    const declared =
+      good?.build.declared ??
+      (good ? this.declared.get(declaredKey(good.config.storybook, good.build.captureKey)) : undefined);
+    const legacyBuild = good?.build.declared ? null : (good?.build.buildId ?? null);
+    const bars = good && legacyBuild && this.bars ? this.bars.read(good.config.storybook, legacyBuild) : null;
     const boards: ReviewDetail['boards'] = (good?.boards ?? []).map((b) => ({
       ...b,
       stories: b.stories.map((s) => {
@@ -191,7 +205,7 @@ export class ReviewRegistry {
           ...(this.bars
             ? {
                 bar: {
-                  state: result?.state ?? (bars || !good?.build.buildId ? 'absent' : 'pending'),
+                  state: result?.state ?? (bars || !legacyBuild ? 'absent' : 'pending'),
                   ...(result?.state === 'invalid' ? { warnings: result.warnings } : {}),
                 },
               }
@@ -246,6 +260,7 @@ export class ReviewRegistry {
       storybook: good?.config.storybook ?? null,
       buildId: good?.build.buildId ?? null,
       captureKey: good?.build.captureKey ?? null,
+      site: Boolean(good?.build.declared),
       bridge: Boolean(good && good.build.bridgeProtocol !== null),
       bridgeProtocol: good?.build.bridgeProtocol ?? null,
       addonVersion: good?.build.addonVersion ?? null,
@@ -356,14 +371,15 @@ export class ReviewRegistry {
     try {
       const fetched = await this.fetchBuild(config.storybook);
       const idx = fetched.index;
-      if (idx === null) throw new FetchError(`${config.storybook}/index.json not found — is this a Storybook origin?`);
+      if (idx === null)
+        throw new FetchError(`${config.storybook}/construct.json not found — is this a site of construct-build?`);
       index = idx;
       build = fetched.build;
     } catch (e) {
       this.store.markRead(id);
       this.set(id, {
         state: 'unreachable',
-        message: `The Storybook at ${config.storybook} is unreachable: ${e instanceof Error ? e.message : String(e)}. If the preview expired, republish it (storybook-preview publish) and update "storybook" if the URL changed.`,
+        message: `The site at ${config.storybook} is unreachable: ${e instanceof Error ? e.message : String(e)}. If the preview expired, republish it and update "site" if the URL changed.`,
         errors: [],
         fileKey: key,
       });
@@ -373,7 +389,7 @@ export class ReviewRegistry {
     if (errors.length) {
       this.set(id, {
         state: 'invalid',
-        message: 'Some boards or stories in the review file do not exist in the Storybook.',
+        message: 'Some boards or stories in the review file do not exist in the site.',
         errors,
         fileKey: key,
       });

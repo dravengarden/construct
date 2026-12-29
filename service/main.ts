@@ -131,7 +131,7 @@ export function serve(opts: ServeOptions): { stop(): void } {
         noteState(id);
         prepare(id);
         const detail = registry.detail(id);
-        if (detail?.state === 'ok' && detail.storybook && detail.buildId)
+        if (detail?.state === 'ok' && !detail.site && detail.storybook && detail.buildId)
           void bars.check(detail.storybook, detail.buildId);
       }
   });
@@ -145,7 +145,7 @@ export function serve(opts: ServeOptions): { stop(): void } {
   registry.bars = bars;
   const prepareBars = () => {
     for (const r of registry.list(true))
-      if (r.state === 'ok' && r.storybook && r.buildId) void bars.check(r.storybook, r.buildId);
+      if (r.state === 'ok' && !r.site && r.storybook && r.buildId) void bars.check(r.storybook, r.buildId);
   };
   const barPoll = setInterval(prepareBars, 5000);
   const declaring = new Set<string>();
@@ -181,7 +181,7 @@ export function serve(opts: ServeOptions): { stop(): void } {
     const d = registry.detail(id);
     if (!d) return;
     const { storybook, captureKey } = d;
-    if (!storybook || d.state !== 'ok' || !snapshots.enabled || registry.hasDeclared(storybook, captureKey)) {
+    if (!storybook || d.site || d.state !== 'ok' || !snapshots.enabled || registry.hasDeclared(storybook, captureKey)) {
       snapshots.enqueue(d);
       return;
     }

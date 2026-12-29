@@ -67,6 +67,8 @@ export interface ReviewSummary {
    * Null when content changes cannot be detected (a dev server).
    */
   captureKey: string | null;
+  /** True for a site of `construct-build`, which has a manifest and no bridge. */
+  site: boolean;
   /** True when the Storybook serves the review bridge (`/sbr-build.json`). */
   bridge: boolean;
   bridgeProtocol: number | null;

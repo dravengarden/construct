@@ -95,7 +95,7 @@ let
     dontFixup = true;
     outputHashMode = "recursive";
     outputHashAlgo = "sha256";
-    outputHash = "sha256-rTZqHLnmXPowJA+jlVO/mFmS2JBRIQUMArBObbKQOh8=";
+    outputHash = "sha256-lXDga3keJ2JNNnub/KoSGJy8/r5zqvhRBSTuZIcFdEg=";
   };
   # Pure-managed NuGet dependencies for packing Construct.Avalonia (.NET 10 SDK only;
   # never pulls Emscripten or wasm-tools into construct.service).
@@ -170,7 +170,7 @@ stdenvNoCC.mkDerivation {
     (
       cd packages
       export PATH=${nodejs_24}/bin:$PATH
-      export CI=1 STORYBOOK_DISABLE_TELEMETRY=1 STORYBOOK_DISABLE_UPDATE_CHECK=1
+      export CI=1
       # Unlike the legacy direct Bun invocations, the workspace scripts use
       # npm-style CLI bins. Resolve their env shebangs inside the sandbox.
       patchShebangs --build node_modules
@@ -178,7 +178,7 @@ stdenvNoCC.mkDerivation {
       bun run typecheck
       bun run build:index
       bun run build:renderer
-      bun run build:storybook
+      bun run build:site
     )
 
     # Pack pure-managed Construct.Avalonia .nupkg offline using pinned NuGet archives.

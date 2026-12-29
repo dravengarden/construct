@@ -2,27 +2,21 @@
  * Device table fallback and geometry, shared by the Host (layout) and the
  * service (captures) so both use the same frames for a plain Storybook.
  */
+import { DEVICES } from '../packages/device-catalogue/src';
 import type { DeviceGeometry, ManifestDevice, Orientation, Shell } from './types';
 
 const ZERO = { top: 0, right: 0, bottom: 0, left: 0 };
 
 /**
- * Plain-mode fallback (publication without a build manifest): sizes only, no
- * safe areas or shims. With a manifest the Host uses the manifest table.
+ * The catalogue as a plain page can show it: sizes only, no safe areas, cutouts
+ * or shims. A Storybook with a build manifest brings its own table.
  */
 export const FALLBACK_DEVICES: ManifestDevice[] = [
-  ['desktop-1512', 'Desktop 1512×982', 'desktop', 1512, 982],
-  ['desktop-1920', 'Desktop 1920×1080', 'desktop', 1920, 1080],
-  ['iphone18Pro', 'iPhone 18 Pro', 'phone', 402, 874],
-  ['ipadPro11', 'iPad Pro 11"', 'tablet', 834, 1194],
-].map(([id, name, kind, width, height]) => ({
-  id: id as string,
-  name: name as string,
-  kind: kind as ManifestDevice['kind'],
-  platform: kind === 'desktop' ? 'desktop' : kind === 'phone' ? 'ios' : 'ipados',
-  width: width as number,
-  height: height as number,
-  cornerRadius: kind === 'desktop' ? 0 : 40,
+  // The default desktop first; the rest in the order of the catalogue.
+  ...DEVICES.filter((d) => d.id === 'desktop-1512'),
+  ...DEVICES.filter((d) => d.id !== 'desktop-1512'),
+].map(({ id, name, kind, platform, width, height, cornerRadius }) => ({
+  ...{ id, name, kind, platform, width, height, cornerRadius },
   topCutout: 'none',
   hasHomeIndicator: false,
   geometry: {},

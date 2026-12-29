@@ -1,6 +1,6 @@
 {
   "name": "@construct/core",
-  "version": "0.3.1",
+  "version": "0.4.0",
   "private": true,
   "license": "MIT",
   "type": "module",
@@ -22,7 +22,11 @@
     "./frame-request": "./src/frame-request.ts",
     "./canvas-client": "./src/canvas-client.ts",
     "./assignment": "./src/assignment.ts",
-    "./avalonia": "./src/avalonia.ts"
+    "./avalonia": "./src/avalonia.ts",
+    "./story": "./src/story.ts",
+    "./site": "./src/site.ts",
+    "./story-devices": "./src/story-devices.ts",
+    "./story-probe": "./src/story-probe.ts"
   },
   "dependencies": {
     "effect": "4.2.1",

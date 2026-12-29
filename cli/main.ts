@@ -18,6 +18,7 @@ import {
   readReviewConfig,
   resolveBoards,
 } from '../shared/reviewConfig';
+import { fetchSite } from '../shared/site';
 import { type BarResult, barCatalog } from '../shared/storyBar';
 import { FetchError, fetchStorybookJson } from '../shared/storybookFetch';
 import type { Board, ReviewDetail, ReviewSummary } from '../shared/types';
@@ -32,7 +33,7 @@ const DEFAULT_LEGACY_ORIGINS = [
   'https://storybook-review.columbus.stormbird.xyz',
 ].join(',');
 
-const USAGE = `construct — review a Storybook on real device frames.
+const USAGE = `construct — review Stories on real device frames.
 
 Review files are JSONC; see \`construct example\`.
 
@@ -41,7 +42,7 @@ Usage:
   construct example                       print an annotated review file
   construct bar-catalog                   print the Story Bar authoring schema
   construct check <file> [--offline]      validate a review file (and its boards/stories
-                                          against the Storybook unless --offline)
+                                          against the site unless --offline)
   construct check <canvas.ts|canvas.cs> [--offline]
                                           static Canvas checks; runtime validity requires renderer receipts
   construct layout <canvas.ts|canvas.cs> [--json]
@@ -87,17 +88,16 @@ export const EXAMPLE = `// construct review file (JSONC: comments and trailing c
   // Permanent id. Lowercase letters, digits, dashes.
   "id": "matrix-prompt-composer",
   "title": "Prompt composer directions",
-  // Storybook origin built with @columbus/storybook-addon-apple-device,
-  // e.g. the URL printed by \`storybook-preview publish\`.
-  "storybook": "https://storybook-matrix-12-ab12cd34ef.columbus.stormbird.xyz",
+  // Origin that serves the output of construct-build.
+  "site": "https://matrix-boards.columbus.stormbird.xyz",
   "description": "Three directions for how Plan, Draft and Queue relate.",
   // Omit "boards" to show every board (drafts first).
   "boards": [
     {
       "title": "Drafts/Prompt Composer",          // or "file": "src/stories/Drafts/PromptComposer.stories.tsx"
       "question": "How should Plan, Draft and Queue relate?",
-      // Devices for variants that do not declare their own (a story's
-      // parameters.review.devices or parameters.appleDevice wins).
+      // Devices for variants that do not declare their own (the
+      // devices that a Canvas document declares for a story win).
       "devices": ["desktop-1512", "iphone18Pro"],
       // Omit "variants" to show every story of the board in file order.
       "variants": [
@@ -198,6 +198,8 @@ export interface CheckResult {
   boards: Board[];
   buildId?: string;
   warnings: string[];
+  /** The origin is a site of `construct-build`. */
+  site?: true;
 }
 
 /** Validate a review file; unless offline, resolve boards/stories against the Storybook. */
@@ -231,6 +233,11 @@ export async function checkFile(file: string, offline: boolean): Promise<CheckRe
     };
   const warnings: string[] = [];
   try {
+    const site = await fetchSite(config.storybook);
+    if (site) {
+      const { boards, errors } = resolveBoards(config, site.index);
+      return { file: abs, ok: errors.length === 0, config, errors, boards, warnings, site: true };
+    }
     const [index, manifest] = await Promise.all([
       fetchStorybookJson(config.storybook, '/index.json'),
       fetchStorybookJson(config.storybook, '/sbr-build.json'),
@@ -243,8 +250,8 @@ export async function checkFile(file: string, offline: boolean): Promise<CheckRe
         errors: [
           {
             path: 'storybook',
-            message: `${config.storybook}/index.json not found`,
-            hint: 'point "storybook" at a Storybook origin',
+            message: `${config.storybook}/construct.json not found`,
+            hint: 'point "site" at a published output of construct-build',
           },
         ],
         boards: [],
@@ -277,7 +284,7 @@ export async function checkFile(file: string, offline: boolean): Promise<CheckRe
         {
           path: 'storybook',
           message: `unreachable: ${msg}`,
-          hint: 'publish first (storybook-preview publish) or use --offline to check syntax only',
+          hint: 'publish the site first, or use --offline to check syntax only',
         },
       ],
       boards: [],
@@ -477,7 +484,7 @@ export async function runCli(
           // The file/index check still succeeded when extraction is unavailable.
         }
       }
-      if (!barsChecked) r.warnings.push('bars not checked');
+      if (!barsChecked && !r.site) r.warnings.push('bars not checked');
       if (asJson) io.out(JSON.stringify({ ...r, barsChecked }, null, 2));
       else if (r.ok) {
         io.out(`ok: ${r.file} — review "${r.config?.id}"${r.boards.length ? `, ${r.boards.length} board(s)` : ''}`);
@@ -576,7 +583,7 @@ export async function runCli(
       const d = (await agentRequest(sockPath, { op: 'show', id })) as ReviewDetail;
       const lines = [
         stateLine(d),
-        `storybook: ${d.storybook ?? '—'}  build: ${d.buildId ?? '—'}  bridge: ${d.bridge ? 'yes' : 'no (plain mode)'}`,
+        `site: ${d.storybook ?? '—'}  build: ${d.buildId?.slice(0, 12) ?? '—'}${d.site ? '' : `  Storybook, bridge: ${d.bridge ? 'yes' : 'no (plain mode)'}`}`,
       ];
       if (d.message) lines.push(d.message);
       if (d.errors.length) lines.push(formatErrors(d.errors, d.path));

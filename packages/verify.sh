@@ -36,8 +36,8 @@ for run in 2 3; do
 done
 
 bun run build:renderer
-bun run build:storybook
-node --experimental-transform-types scripts/native-parity.ts
+bun run build:site
+node --experimental-transform-types scripts/lifecycle-reference.ts
 node --experimental-transform-types scripts/ast-parity.ts
 bun scripts/check-knowledge.ts
 sha256sum -c evidence/trace-hashes.txt

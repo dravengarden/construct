@@ -135,7 +135,7 @@ export function Sheet({title,children}:{title:string;children:ReactNode}){const 
       put('example/sheet.frame.tsx', sheet());
       put(
         'example/sheet.stories.tsx',
-        `import {emptyFixture,scene} from '@construct/core';import preview from '../.storybook/preview';import {Sheet} from './sheet.frame';import {TaskBadgeView} from './task.view';
+        `import {emptyFixture,scene} from '@construct/core';import preview from '../.construct/preview';import {Sheet} from './sheet.frame';import {TaskBadgeView} from './task.view';
 const meta=preview.meta({title:'Sheet',component:Sheet,args:{title:'Sheet'}});export default meta;
 export const Open=meta.story({...scene({fixtureName:'none',fixtures:emptyFixture()}),args:{children:null},render:(args)=><Sheet {...args}><TaskBadgeView title="Content" status="Open"/></Sheet>});`,
       );

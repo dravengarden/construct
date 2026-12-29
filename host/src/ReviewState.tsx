@@ -14,9 +14,7 @@ export function agentPrompt(r: ReviewDetail): string {
       `Recreate the file (or write a new one) and run \`construct register <file>\`, or run \`construct unregister ${r.id}\` if the review is finished.`,
     );
   } else if (r.state === 'unreachable') {
-    lines.push(
-      'Republish the Storybook (storybook-preview publish), update "storybook" if the URL changed, then `construct check <file>`.',
-    );
+    lines.push('Republish the site, update "site" if the URL changed, then `construct check <file>`.');
   } else {
     lines.push(`Fix the file, then run \`construct check ${r.path}\`; the service reloads it automatically.`);
   }
@@ -26,7 +24,7 @@ export function agentPrompt(r: ReviewDetail): string {
 const TITLES: Record<string, string> = {
   missing: 'The review file is gone',
   invalid: 'The review file has errors',
-  unreachable: 'The Storybook is unreachable',
+  unreachable: 'The site is unreachable',
   loading: 'Loading the review…',
 };
 

@@ -7,10 +7,8 @@ description: Turn a UI design brief into parallel private Variants of real CSF 4
 
 Use [construct-author](../construct-author/SKILL.md) and the
 [Construct practice](../../knowledge/practice/README.md) for the real
-Component, Story, Scene, Fixture and Script. Compose with Storybook's
-official [write-stories skill](https://storybook.js.org/docs/ai/skills/write-stories).
-Use [construct](../construct/SKILL.md) for legacy published Storybook
-reviews, not the worktree Canvas workflow.
+Component, Story, Scene, Fixture and Script.
+Use [construct](../construct/SKILL.md) for reviews of a published site, not the worktree Canvas workflow.
 
 **Availability:** `construct dev` works on Hawk, where the operator has
 configured route access. Elsewhere it fails closed with `GRoutePending`;

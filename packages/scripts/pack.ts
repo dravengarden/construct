@@ -20,9 +20,8 @@ const peerRanges: Readonly<Record<string, (pinned: string) => string>> = {
   '@effect/atom-react': (pinned) => `^${pinned}`,
   react: () => '^19.0.0',
   'react-dom': () => '^19.0.0',
-  // The lifecycle adapter uses Storybook internals and is proven on one version.
-  storybook: (pinned) => pinned,
-  '@storybook/react': (pinned) => pinned,
+  // construct-build runs the adopter's own.
+  vite: () => '^8.0.0',
 };
 const optionalPeers: Readonly<Record<string, readonly string[]>> = {
   '@construct/runtime': ['react', '@effect/atom-react'],
@@ -32,6 +31,7 @@ const bins: Readonly<Record<string, Readonly<Record<string, string>>>> = {
     'construct-authoring': './dist/authoring-cli.js',
     'construct-stories': './dist/story-check-cli.js',
   },
+  '@construct/react': { 'construct-build': './dist/build-cli.js' },
 };
 const extraFiles: Readonly<Record<string, readonly string[]>> = { '@construct/core': ['biome.authoring.json'] };
 

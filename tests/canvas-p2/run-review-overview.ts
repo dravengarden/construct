@@ -12,26 +12,22 @@ import { snapshotFile } from '../../shared/canvas';
 import { tmpdir } from '../fixtures';
 
 const STORIES = 150;
-const REVIEW = 'plain-storybook';
+const REVIEW = 'plain-site';
 const dir = tmpdir('review-overview-');
 const browser = await chromium.launch({ executablePath: chromiumPath(), args: chromiumArgs, headless: true });
 const events = new EventHub();
 const store = new ReviewStore(path.join(dir, 'reviews.sqlite'));
-const entries = Object.fromEntries(
-  Array.from({ length: STORIES }, (_, i) => {
-    const id = `board-${Math.floor(i / 30)}--story-${i}`;
-    const title = `Board ${Math.floor(i / 30)}`;
-    return [
-      id,
-      { id, title, name: `Story ${i}`, importPath: `./src/b${Math.floor(i / 30)}.stories.tsx`, type: 'story' },
-    ];
-  }),
-);
+const stories = Array.from({ length: STORIES }, (_, i) => {
+  const board = Math.floor(i / 30);
+  return {
+    ...{ id: `board-${board}--story-${i}`, title: `Board ${board}`, name: `Story ${i}`, exported: `Story${i}` },
+    ...{ file: `src/b${board}.stories.tsx`, tags: [], devices: [] },
+  };
+});
 const registry = new ReviewRegistry(
   store,
   (e) => events.emit(e),
-  async (_origin, pathname) => (pathname === '/index.json' ? { v: 5, entries } : null),
-  async () => '<script type="module" src="./assets/iframe-Du-bybOc.js"></script>',
+  async () => ({ version: 1, buildId: '1'.repeat(64), stories }),
 );
 const snapshots = new SnapshotService(path.join(dir, 'snapshots'), null, () => undefined);
 let handler: (request: Request) => Promise<Response>;
@@ -47,10 +43,7 @@ handler = createFetchHandler({
 });
 try {
   const file = path.join(dir, 'construct.jsonc');
-  fs.writeFileSync(
-    file,
-    JSON.stringify({ id: REVIEW, title: 'Plain Storybook', storybook: 'https://plain.example.test' }),
-  );
+  fs.writeFileSync(file, JSON.stringify({ id: REVIEW, title: 'Plain site', site: 'https://plain.example.test' }));
   await registry.register(file, 'agent:1000');
   const detail = registry.detail(REVIEW)!;
   assert.equal(detail.state, 'ok');

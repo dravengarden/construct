@@ -2,10 +2,11 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "construct/review.schema.json",
   "title": "Construct file",
-  "description": "One review: a Storybook (built with @columbus/storybook-addon-apple-device) and the boards/variants to review. JSONC: comments and trailing commas are allowed. `construct check <file>` is authoritative.",
+  "description": "One review: a site built with construct-build and the boards/variants to review. JSONC: comments and trailing commas are allowed. `construct check <file>` is authoritative.",
   "type": "object",
   "additionalProperties": false,
-  "required": ["id", "title", "storybook"],
+  "required": ["id", "title"],
+  "oneOf": [{ "required": ["site"] }, { "required": ["storybook"] }],
   "properties": {
     "$schema": { "type": "string" },
     "id": {
@@ -15,10 +16,16 @@
     },
     "title": { "type": "string", "maxLength": 200 },
     "description": { "type": "string", "maxLength": 4000 },
-    "storybook": {
+    "site": {
       "type": "string",
       "pattern": "^https://[^/?#]+/?$",
-      "description": "Storybook origin, e.g. the URL printed by `storybook-preview publish`."
+      "description": "Origin that serves the output of construct-build."
+    },
+    "storybook": {
+      "type": "string",
+      "deprecated": true,
+      "pattern": "^https://[^/?#]+/?$",
+      "description": "Former name of site."
     },
     "boards": {
       "type": "array",

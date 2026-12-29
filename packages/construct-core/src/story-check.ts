@@ -1,4 +1,4 @@
-// Renders every story of a built Storybook in a real browser and reports what
+// Renders every story of a built site in a real browser and reports what
 // went wrong. The story document is the adopter's own preview, unchanged.
 import { createReadStream } from 'node:fs';
 import { readFile, stat } from 'node:fs/promises';
@@ -7,9 +7,10 @@ import type { AddressInfo } from 'node:net';
 import { extname, join, resolve, sep } from 'node:path';
 import type { Orientation, SafeInsets, Shell } from '@construct/device-catalogue';
 import { Browser, BrowserError, CallTimeout, type ProtocolEvent } from './browser';
+import { parseSite, SITE_MANIFEST, SiteError, type SiteStory } from './site';
 import { declareSafeArea, holdStill, observeStory, STORY_STATE, type StoryState } from './story-page';
 import { openPictures, PictureError, type WritePicture } from './story-pictures';
-import { IDLE_LIMIT, RENDERS_NOTHING, STORY_PROBE } from './story-probe';
+import { IDLE_LIMIT, RENDERS_NOTHING, STORY_PROBE, STORY_STATUS } from './story-probe';
 
 export class StoryCheckInputError extends Error {}
 export interface StoryProblem {
@@ -66,7 +67,8 @@ export interface StoryPicture {
   readonly stable: boolean;
 }
 export interface StoryCheckOptions {
-  readonly storybook: string;
+  // The output directory of construct-build.
+  readonly site: string;
   readonly chromium: string;
   readonly chromiumArgs?: readonly string[];
   // Exact story ids; all stories when omitted.
@@ -88,18 +90,11 @@ export interface StoryCheckOptions {
 }
 export interface StoryCheckReport {
   readonly ok: boolean;
-  // Stories in the Storybook, whether or not they were selected.
+  // Stories in the site, whether or not they were selected.
   readonly total: number;
   readonly results: readonly StoryResult[];
 }
-interface Story {
-  readonly id: string;
-  readonly title: string;
-  readonly name: string;
-  readonly tags: readonly string[];
-  readonly importPath?: string;
-  readonly exportName?: string;
-}
+type Story = SiteStory;
 interface Rendering {
   readonly story: Story;
   readonly window: StoryWindow;
@@ -181,30 +176,14 @@ function emulateSettings({ settings = {}, safeArea }: StoryWindow): ProtocolCall
   return calls;
 }
 
-export async function readStories(directory: string): Promise<Story[]> {
-  const path = join(directory, 'index.json');
-  let entries: unknown;
+export async function readStories(directory: string): Promise<readonly Story[]> {
   try {
-    entries = (JSON.parse(await readFile(path, 'utf8')) as { entries?: unknown }).entries;
-  } catch {
-    throw new StoryCheckInputError(`Not a built Storybook (no readable index.json): ${directory}`);
+    return parseSite(await readFile(join(directory, SITE_MANIFEST), 'utf8')).stories;
+  } catch (error) {
+    throw new StoryCheckInputError(
+      `Not a site built by construct-build (${error instanceof SiteError ? error.message : `no readable ${SITE_MANIFEST}`}): ${directory}`,
+    );
   }
-  if (typeof entries !== 'object' || entries === null)
-    throw new StoryCheckInputError(`Unsupported Storybook index: ${path}`);
-  return Object.values(entries as Record<string, Partial<Story> & { type?: string }>).flatMap((entry) =>
-    entry.type === 'story' && entry.id
-      ? [
-          {
-            id: entry.id,
-            title: entry.title ?? '',
-            name: entry.name ?? '',
-            tags: entry.tags ?? [],
-            ...(entry.importPath ? { importPath: entry.importPath } : {}),
-            ...(entry.exportName ? { exportName: entry.exportName } : {}),
-          },
-        ]
-      : [],
-  );
 }
 
 const mime: Readonly<Record<string, string>> = {
@@ -284,13 +263,12 @@ export function summary(message: string): string {
   return text.length > 400 ? `${text.slice(0, 400)}…` : text;
 }
 
-// Storybook, React and the browser each report one failure; show it once.
+// Construct, React and the browser each report one failure; show it once.
 export function distinctProblems(problems: readonly StoryProblem[]): StoryProblem[] {
   const kept: StoryProblem[] = [];
   for (const { kind, message } of problems) {
     const text = summary(message);
     const core = text.replace(/^(?:Uncaught (?:\(in promise\) )?)?/, '').replace(/^Error: /, '');
-    if (/^Error rendering story\b/.test(text) && kept.length) continue;
     if (!core || kept.some((other) => other.message.includes(core) || core.includes(other.message))) continue;
     kept.push({ kind, message: core });
   }
@@ -314,6 +292,9 @@ function eventProblem({ method, params }: ProtocolEvent): StoryProblem | undefin
   if (method === 'Log.entryAdded') {
     const entry = params.entry as { level?: string; text?: string; url?: string };
     if (entry.level !== 'error' || entry.url?.endsWith('/favicon.ico')) return undefined;
+    // The observer of this check also starts in frames that forbid scripts, and
+    // the browser reports that it refused; such a frame works as intended.
+    if (/^Blocked script execution in .* frame is sandboxed/.test(entry.text ?? '')) return undefined;
     // The loopback port differs in every run and would hide equal failures.
     const url = entry.url?.replace(/^http:\/\/127\.0\.0\.1:\d+/, '');
     return { kind: 'console error', message: `${entry.text ?? ''}${url ? ` (${url})` : ''}` };
@@ -388,8 +369,8 @@ export async function checkStories(options: StoryCheckOptions): Promise<StoryChe
   const storyTimeout = options.storyTimeoutMs ?? 30_000;
   const settle = options.settleMs ?? 2_000;
   const deadline = performance.now() + (options.totalTimeoutMs ?? 600_000);
-  const all = await readStories(options.storybook);
-  if (!all.length) throw new StoryCheckInputError(`The Storybook has no stories: ${options.storybook}`);
+  const all = await readStories(options.site);
+  if (!all.length) throw new StoryCheckInputError(`The site has no stories: ${options.site}`);
   const unknown = options.stories?.filter((id) => !all.some((story) => story.id === id)) ?? [];
   if (unknown.length) throw new StoryCheckInputError(`Unknown story: ${unknown.join(', ')}`);
   const stories = options.stories ? all.filter((story) => options.stories!.includes(story.id)) : all;
@@ -409,7 +390,7 @@ export async function checkStories(options: StoryCheckOptions): Promise<StoryChe
     ).catch((error: unknown) => {
       throw error instanceof PictureError ? new StoryCheckInputError(error.message) : error;
     });
-  const server = await serve(options.storybook);
+  const server = await serve(options.site);
   const browsers = new Map<boolean, Browser>();
   const close = () => Promise.all([...browsers.values()].map((browser) => browser.close()));
   const abort = () => void close();
@@ -490,11 +471,11 @@ export async function checkStories(options: StoryCheckOptions): Promise<StoryChe
           ...emulateSettings(window).map(([method, params]) => send(method, params)),
           send('Emulation.setFocusEmulationEnabled', { enabled: true }),
           send('Page.addScriptToEvaluateOnNewDocument', {
-            source: `(${observeStory.toString()})(${JSON.stringify(STORY_STATE)}, ${JSON.stringify(STORY_PROBE)});`,
+            source: `(${observeStory.toString()})(${JSON.stringify(STORY_STATE)}, ${JSON.stringify(STORY_PROBE)}, ${JSON.stringify(STORY_STATUS)});`,
           }),
         ]);
         await send('Page.navigate', {
-          url: `${server.url}/iframe.html?id=${encodeURIComponent(story.id)}&viewMode=story`,
+          url: `${server.url}/iframe.html?id=${encodeURIComponent(story.id)}`,
         });
         let quiet = 0;
         let settleEnd = 0;

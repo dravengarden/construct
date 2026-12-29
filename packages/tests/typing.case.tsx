@@ -18,14 +18,14 @@ import {
 } from '@construct/core';
 import { canvas, frame, section, variants } from '@construct/core/canvas';
 import { defineVariant } from '@construct/core/variant';
-import { definePreview } from '@storybook/react-vite';
+import { definePreview } from '@construct/react/story';
 import { Context, Effect, Schema } from 'effect';
 import { Atom, type AtomRegistry } from 'effect/reactivity';
 
 class Data extends Context.Service<Data, { readonly count: number }>()('typing/Data') {}
 class Other extends Context.Service<Other, { readonly value: number }>()('typing/Other') {}
 
-const preview = definePreview({ addons: [] }).type<{ parameters: ConstructParameters }>();
+const preview = definePreview({}).type<{ parameters: ConstructParameters }>();
 function Count({ count, label }: { count: number; label: string }) {
   return (
     <div>

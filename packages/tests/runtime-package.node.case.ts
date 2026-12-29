@@ -122,7 +122,7 @@ it('indexes stories beside runtime imports, and only core supplies annotation he
     /Only recognized Fixture\/Scene helper spreads/,
   );
   const preview = (module: string) =>
-    `import {definePreview} from '@storybook/react-vite';import {persistent} from '@construct/runtime';import {fixtureAnnotation} from '${module}';export default definePreview({...fixtureAnnotation({fixtureName:'p',fixtures:X})}).type<{}>();`;
+    `import {definePreview} from '@construct/react/story';import {persistent} from '@construct/runtime';import {fixtureAnnotation} from '${module}';export default definePreview({...fixtureAnnotation({fixtureName:'p',fixtures:X})}).type<{}>();`;
   expect(indexPreviewAnnotations('preview.ts', preview('@construct/core'))).toEqual({ fixtureName: 'p' });
   expect(() => indexPreviewAnnotations('preview.ts', preview('@construct/runtime'))).toThrow(
     /Only recognized Fixture\/Scene helper spreads/,

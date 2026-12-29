@@ -8,7 +8,8 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { canvasCells, SCHEMES, type Scheme, snapshotFile, snapshotName } from '../shared/canvas';
 import { FALLBACK_DEVICES, geometryFor, resolveDevice } from '../shared/devices';
-import type { ReviewDetail, ServerEvent, SnapshotState } from '../shared/types';
+import { sitePage } from '../shared/site';
+import type { ManifestDevice, ReviewDetail, ServerEvent, SnapshotState } from '../shared/types';
 import { CaptureLane } from './capture-lane';
 import { Cdp } from './cdp';
 import { captureImages } from './render-images';
@@ -17,7 +18,9 @@ import type { Telemetry } from './telemetry';
 const RENDER_TIMEOUT_MS = 15_000;
 /** Snapshots are shown on high-density screens. */
 const SNAPSHOT_DPR = 2;
-const LANES = 2;
+const LANES = 3;
+/** A page of a site that is on the screen but still plays is captured as it is after this long. */
+const PLAY_MS = 6000;
 /** A story that failed twice is not captured again for this long. */
 const FAILED_MS = 5 * 60_000;
 
@@ -29,7 +32,7 @@ export interface SnapshotJob {
   device: string;
   width: number;
   height: number;
-  mobile: boolean;
+  kind: ManifestDevice['kind'];
   spec: string;
   scheme: Scheme;
   name: string;
@@ -57,6 +60,9 @@ const SETTLED = `(async () => {
   const end = performance.now() + 2500;
   const wait = (ms) => new Promise((r) => setTimeout(r, ms));
   await Promise.race([document.fonts.ready, wait(2000)]);
+  // A page of a site knows its pending work, so a shorter silence is enough there.
+  const probe = globalThis.__constructStoryProbe;
+  const silence = probe ? 100 : 300;
   let quiet = performance.now();
   const watch = new MutationObserver(() => { quiet = performance.now(); });
   watch.observe(document.documentElement, { subtree: true, childList: true, attributes: true, characterData: true });
@@ -64,18 +70,23 @@ const SETTLED = `(async () => {
     await wait(50);
     const loading = [...document.images].some((i) => !i.complete && i.loading !== 'lazy');
     const moving = document.getAnimations().some((a) => a.playState === 'running' && Number.isFinite(a.effect?.getComputedTiming().endTime));
-    if (!loading && !moving && performance.now() - quiet >= 300) break;
+    if (!loading && !moving && !probe?.busy().length && performance.now() - quiet >= silence) break;
   }
   watch.disconnect();
 })()`;
 
-/** Storybook's error display, if the story failed to render. */
+/** The failure that a page of a site reports, or Storybook's error display. */
 const ERROR_DISPLAY = `(() => {
+  const status = globalThis.__constructStoryStatus;
+  if (status) return status.problems.length ? { msg: status.problems[0].kind + ': ' + status.problems[0].message, stack: '' } : null;
   if (!document.body?.classList.contains('sb-show-errordisplay')) return null;
   const msg = (document.querySelector('#error-message')?.textContent ?? '').trim();
   const stack = (document.querySelector('#error-stack')?.textContent ?? '').trim();
   return { msg: msg || stack.split('\\n')[0] || 'render error', stack: stack.slice(0, 2000) };
 })()`;
+
+/** The page answers and says what its story waits for: another try would wait for the same. */
+class StoryStuck extends Error {}
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
@@ -193,7 +204,7 @@ export class SnapshotService {
           device: cell.device,
           width,
           height,
-          mobile: dev.kind !== 'desktop',
+          kind: dev.kind,
           spec: ['1', cell.device, 'p', cell.shell, scheme === 'dark' ? 'd' : 'l'].join('~'),
           scheme,
           name,
@@ -269,7 +280,6 @@ export class SnapshotService {
 
   private async process(lane: CaptureLane, job: SnapshotJob): Promise<void> {
     const t0 = performance.now();
-    const kind = job.mobile ? (job.device.startsWith('ipad') ? 'tablet' : 'phone') : 'desktop';
     const event = {
       review: job.review,
       captureKey: job.captureKey,
@@ -299,7 +309,7 @@ export class SnapshotService {
         source: 'server',
         event: 'perf.snapshot_capture',
         attrs: {
-          kind,
+          kind: job.kind,
           scheme: job.scheme,
           duration_ms: Math.round(performance.now() - t0),
           queue: this.queue.length,
@@ -307,7 +317,7 @@ export class SnapshotService {
       });
       this.emit({ type: 'snapshot-ready', ...event });
     } catch (e) {
-      if (!job.retried) {
+      if (!job.retried && !(e instanceof StoryStuck)) {
         // Possibly the browser, not the story: once more, after the others.
         this.queue.push({ ...job, retried: true });
         await sleep(500);
@@ -321,17 +331,23 @@ export class SnapshotService {
         source: 'server',
         event: 'server.snapshot_failed',
         msg: e instanceof Error ? e.message.slice(0, 300) : String(e).slice(0, 300),
-        attrs: { kind, device: job.device, story: job.storyId, review: job.review },
+        attrs: { kind: job.kind, device: job.device, story: job.storyId, review: job.review },
       });
       this.emit({ type: 'snapshot-failed', ...event });
     }
   }
 
   private async capture(cdp: Cdp, sessionId: string, job: SnapshotJob): Promise<void> {
-    const { width, height } = job;
+    const { width, height, kind } = job;
+    const touch = kind !== 'desktop';
     await cdp.send(
       'Emulation.setDeviceMetricsOverride',
-      { width, height, deviceScaleFactor: SNAPSHOT_DPR, mobile: job.mobile },
+      { width, height, deviceScaleFactor: SNAPSHOT_DPR, mobile: touch },
+      sessionId,
+    );
+    await cdp.send(
+      'Emulation.setTouchEmulationEnabled',
+      { enabled: touch, ...(touch && { maxTouchPoints: 5 }) },
       sessionId,
     );
     // CSS media queries too, not only the shimmed matchMedia.
@@ -340,8 +356,7 @@ export class SnapshotService {
       { features: [{ name: 'prefers-color-scheme', value: job.scheme }] },
       sessionId,
     );
-    const url = new URL('/iframe.html', job.storybook);
-    url.searchParams.set('id', job.storyId);
+    const url = sitePage(job.storybook, job.storyId, { theme: job.scheme, kind });
     url.searchParams.set('viewMode', 'story');
     url.searchParams.set('sbr', job.spec);
     // Every capture doubles as an integration check: exceptions, console
@@ -369,25 +384,29 @@ export class SnapshotService {
     });
     await cdp.send('Runtime.enable', {}, sessionId);
     await cdp.send('Page.navigate', { url: url.toString() }, sessionId);
-    const deadline = Date.now() + RENDER_TIMEOUT_MS;
+    const started = Date.now();
+    const deadline = started + RENDER_TIMEOUT_MS;
     try {
       for (;;) {
         const r = (await cdp.send(
           'Runtime.evaluate',
           {
-            expression: `({ ok: !!document.body?.classList.contains('sb-show-main') && !!(document.querySelector('#storybook-root')?.childNodes.length || document.body.querySelector(':scope > :not(#storybook-root, #storybook-docs, .sb-wrapper, script)')), err: ${ERROR_DISPLAY} })`,
+            expression: `({ ok: globalThis.__constructStoryStatus ? globalThis.__constructStoryStatus.finished || (${Date.now() - started >= PLAY_MS} && ['playing', 'finishing'].includes(globalThis.__constructStoryStatus.phase)) : !!document.body?.classList.contains('sb-show-main') && !!(document.querySelector('#storybook-root')?.childNodes.length || document.body.querySelector(':scope > :not(#storybook-root, #storybook-docs, .sb-wrapper, script)')), err: ${ERROR_DISPLAY}, phase: globalThis.__constructStoryStatus?.phase })`,
             returnByValue: true,
           },
           sessionId,
-        )) as { result?: { value?: { ok: boolean; err: { msg: string; stack: string } | null } } };
+        )) as { result?: { value?: { ok: boolean; phase?: string; err: { msg: string; stack: string } | null } } };
         const v = r.result?.value;
         if (v?.err) {
           note('error', 'server.story_render_error', v.err.msg, v.err.stack);
           break; // capture the error display: it is what the reviewer sees
         }
         if (v?.ok) break;
-        if (Date.now() > deadline) throw new Error('story did not render');
-        await sleep(200);
+        if (Date.now() > deadline) {
+          if (v?.phase) throw new StoryStuck(`story did not render; phase: ${v.phase}`);
+          throw new Error('story did not render');
+        }
+        await sleep(50);
       }
       await cdp.send('Runtime.evaluate', { expression: SETTLED, awaitPromise: true }, sessionId);
       const late = (await cdp.send(

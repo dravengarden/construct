@@ -5,7 +5,8 @@ import { chromium } from '../../packages/node_modules/.bun/node_modules/playwrig
 import { chromiumArgs, chromiumPath } from '../../packages/scripts/chromium';
 import { devHarness, untilFile } from './dev-harness';
 
-export async function localRender() {
+// A browser of its own that the service reaches like the one it is configured with.
+export async function startBrowser() {
   const profile = fs.mkdtempSync(path.join(tmpdir(), 'render-chrome-'));
   const chrome = Bun.spawn(
     [
@@ -27,7 +28,16 @@ export async function localRender() {
   try {
     const file = path.join(profile, 'DevToolsActivePort');
     await untilFile(file);
-    const cdpUrl = `http://127.0.0.1:${fs.readFileSync(file, 'utf8').split('\n')[0]}`;
+    return { cdpUrl: `http://127.0.0.1:${fs.readFileSync(file, 'utf8').split('\n')[0]}`, stop };
+  } catch (error) {
+    await stop();
+    throw error;
+  }
+}
+
+export async function localRender() {
+  const { cdpUrl, stop } = await startBrowser();
+  try {
     const f = await devHarness({ browserHost: true, cdpUrl, prerender: true });
     const browser = await chromium.launch({ executablePath: chromiumPath(), args: chromiumArgs, headless: true });
     let busy = false;

@@ -21,10 +21,9 @@ import {
   validateConstructBar,
   valueFixture,
 } from '@construct/core';
-import { composeStory, type Meta, type ReactRenderer } from '@storybook/react';
-import { definePreview } from '@storybook/react-vite';
+import { runStory } from '@construct/core/story';
+import { composeReactStory, definePreview } from '@construct/react/story';
 import { Context, Effect, Layer, Schema } from 'effect';
-import type { Args, StoryAnnotationsOrFn } from 'storybook/internal/types';
 import { describe, expect, it } from 'vitest';
 
 class Marker extends Context.Service<Marker, string>()('format/Marker') {}
@@ -45,7 +44,6 @@ describe('T1 typed authoring and Fixture choices', () => {
     let result: ReturnType<typeof collectFixtures> = [];
     let parameters: ConstructParameters = {};
     const preview = definePreview({
-      addons: [],
       ...fixtureAnnotation({
         fixtureName: 'preview',
         fixtures: valueFixture(Marker, 'preview'),
@@ -67,13 +65,16 @@ describe('T1 typed authoring and Fixture choices', () => {
         scene({ fixtureName: 'story', fixtures: valueFixture(Marker, 'story'), parameters: { construct: { bar } } }),
       )
       .extend(fixtureAnnotation({ fixtureName: 'extend', fixtures: valueFixture(Marker, 'extend') }));
-    const composed = composeStory(
-      story.input as unknown as StoryAnnotationsOrFn<ReactRenderer, Args>,
-      story.meta.input as unknown as Meta<Args>,
-      undefined,
-      'Extended',
-    );
-    await composed.load();
+    const run = runStory(composeReactStory(story, 'Extended'), {
+      canvasElement: undefined as never,
+      args: {},
+      globals: {},
+      abortSignal: new AbortController().signal,
+      mount: async () => () => {},
+      tools: () => Promise.reject(new Error('A Story without play needs no tools')),
+    });
+    await run.finished;
+    await run.dispose();
     expect(result.map((s) => [s.id, s.defaultName])).toEqual([
       ['slot-0', 'preview'],
       ['slot-1', 'meta'],

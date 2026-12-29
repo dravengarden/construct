@@ -1,0 +1,103 @@
+{
+  "source": "Recorded from Storybook 11.0.4 (Manager preview, CSF 4) on 2026-12-29, before its removal. Its own toolbar globals are left out.",
+  "first": {
+    "trace": [
+      "beforeAll",
+      "loader:preview",
+      "loader:meta",
+      "loader:story",
+      "loader:extend",
+      "before:preview",
+      "before:meta",
+      "before:story",
+      "before:extend",
+      "play:Overview tasks",
+      "play:second",
+      "after:extend",
+      "after:story",
+      "after:meta",
+      "after:preview"
+    ],
+    "acquired": ["base"],
+    "released": [],
+    "marker": "extend",
+    "title": "Overview tasks",
+    "text": "Review queuebaseextendSelection 43 tasksPrepare workspaceDoneReview proposed changeReviewShare feedbackOpen",
+    "decorators": ["preview", "meta", "extend", "story"],
+    "metadata": {
+      "fixtureName": "extend",
+      "bar": false
+    },
+    "args": {
+      "title": "Overview tasks"
+    },
+    "globals": {
+      "theme": "dark"
+    },
+    "loaded": {
+      "preview": "preview",
+      "meta": "meta",
+      "story": "story",
+      "extend": "extend"
+    }
+  },
+  "next": {
+    "trace": [
+      "beforeAll",
+      "loader:preview",
+      "loader:meta",
+      "loader:story",
+      "loader:extend",
+      "before:preview",
+      "before:meta",
+      "before:story",
+      "before:extend",
+      "play:Overview tasks",
+      "play:second",
+      "after:extend",
+      "after:story",
+      "after:meta",
+      "after:preview",
+      "cleanup:extend",
+      "cleanup:story",
+      "cleanup:meta",
+      "cleanup:preview",
+      "loader:preview",
+      "loader:meta",
+      "loader:story",
+      "before:preview",
+      "before:meta",
+      "before:story",
+      "after:story",
+      "after:meta",
+      "after:preview"
+    ],
+    "acquired": ["base", "base"],
+    "released": ["base"],
+    "marker": "meta",
+    "title": "Second story",
+    "text": "Review queuebasemetaSelection 03 tasksPrepare workspaceDoneReview proposed changeReviewShare feedbackOpen",
+    "decorators": ["preview", "meta", "story"],
+    "metadata": {
+      "fixtureName": "base",
+      "bar": [
+        {
+          "type": "Bar",
+          "id": "root",
+          "children": []
+        }
+      ]
+    },
+    "args": {
+      "title": "Second story"
+    },
+    "globals": {
+      "theme": "dark"
+    },
+    "loaded": {
+      "preview": "preview",
+      "meta": "meta",
+      "story": "story"
+    }
+  }
+}

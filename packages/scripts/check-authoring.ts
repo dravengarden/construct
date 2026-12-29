@@ -4,7 +4,7 @@ import { authoringFiles, checkAuthoring } from '@construct/core/authoring';
 const root = resolve('conformance');
 const diagnostics = checkAuthoring({
   root,
-  entries: [...authoringFiles(resolve(root, 'example')), resolve(root, '.storybook/preview.tsx')],
+  entries: [...authoringFiles(resolve(root, 'example')), resolve(root, '.construct/preview.tsx')],
   tsconfig: resolve('tsconfig.json'),
 });
 for (const d of diagnostics) console.error(`${d.path}:${d.line}:${d.column}: ${d.message}`);

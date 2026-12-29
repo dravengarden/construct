@@ -1,4 +1,5 @@
-import type { KeyboardMode, Orientation, Shell } from '../../shared/types';
+import { sitePage } from '../../shared/site';
+import type { KeyboardMode, ManifestDevice, Orientation, Shell } from '../../shared/types';
 
 export type ViewMode = 'canvas' | 'focus' | 'page';
 
@@ -74,17 +75,16 @@ export function storyFrameUrl(
   v: ViewState,
   review: boolean,
   scheme?: 'light' | 'dark',
+  kind?: ManifestDevice['kind'],
 ): string {
-  const u = new URL('/iframe.html', storybookUrl);
-  u.searchParams.set('id', storyId);
+  const u = sitePage(storybookUrl, storyId, { theme: scheme, kind });
   u.searchParams.set('viewMode', 'story');
   if (review) u.searchParams.set('sbr', viewSpec(v, scheme));
   return u.toString();
 }
 
 export function standaloneUrl(storybookUrl: string, storyId: string): string {
-  const u = new URL('/iframe.html', storybookUrl);
-  u.searchParams.set('id', storyId);
+  const u = sitePage(storybookUrl, storyId);
   u.searchParams.set('viewMode', 'story');
   return u.toString();
 }

@@ -38,8 +38,8 @@ async function succeed(command: string, args: readonly string[], cwd?: string) {
 const checker = (...args: string[]) =>
   run('node_modules/.bin/construct-authoring', ['--root', '.', '--tsconfig', 'tsconfig.json', ...args]);
 
-const buildStorybook = (output: string) =>
-  succeed('node_modules/.bin/storybook', ['build', '--quiet', '--config-dir', '.storybook', '--output-dir', output]);
+const buildSite = (output: string) =>
+  succeed('node_modules/.bin/construct-build', ['--stories', 'stories', '--out', output]);
 // Records the directory that the checker gives the browser, then becomes it.
 const stories = async (directory: string, ...args: string[]) => {
   const record = join(scratch, 'browser-root');
@@ -48,7 +48,7 @@ const stories = async (directory: string, ...args: string[]) => {
   writeFileSync(browser, `#!/bin/sh\nprintf %s "$TMPDIR" > '${record}'\nexec '${chromiumPath()}' "$@"\n`, {
     mode: 0o755,
   });
-  const command = ['--storybook', directory, '--chromium', browser, ...args];
+  const command = ['--site', directory, '--chromium', browser, ...args];
   const result = await run('node_modules/.bin/construct-stories', command);
   const root = existsSync(record) ? readFileSync(record, 'utf8') : undefined;
   return { ...result, left: root !== undefined && existsSync(root) };
@@ -90,15 +90,7 @@ beforeAll(async () => {
         '@construct/core': url('core'),
         '@construct/device-catalogue': url('device-catalogue'),
         '@construct/react': url('react'),
-        ...pick([
-          '@storybook/react',
-          '@storybook/react-vite',
-          '@types/react',
-          '@types/react-dom',
-          'storybook',
-          'typescript',
-          'vite',
-        ]),
+        ...pick(['@types/react', '@types/react-dom', 'typescript', 'vite']),
       },
     }),
   );
@@ -124,7 +116,7 @@ describe('external adopter', () => {
       '@construct/device-catalogue',
       'effect',
       'react',
-      'storybook',
+      '@testing-library/dom',
     ])
       expect(copies(name), name).toEqual([`${name}/package.json`]);
     await succeed('node', ['identity.mjs']);
@@ -141,7 +133,7 @@ describe('external adopter', () => {
     expect(modules.some((id) => id.includes('/@construct/runtime/dist/react.js'))).toBe(true);
     expect(
       modules.filter((id) =>
-        /storybook|\/zod\/|fake-timers|\/typescript\/|@construct\/(?:core|react|device-catalogue)\//.test(id),
+        /testing-library|\/zod\/|fake-timers|\/typescript\/|@construct\/(?:core|react|device-catalogue)\//.test(id),
       ),
     ).toEqual([]);
     const assets = join(project, 'dist/assets');
@@ -221,9 +213,9 @@ export class Items extends Context.Service<Items, { readonly url: string }>()('$
     expect((await checker()).status).toBe(0);
   });
 
-  it('renders every story of its built Storybook without a declared exception', async () => {
-    await buildStorybook('storybook-static');
-    const passed = await stories('storybook-static', '--settle', '0.5', '--canvas', 'stories');
+  it('renders every story of its built site without a declared exception', async () => {
+    await buildSite('site');
+    const passed = await stories('site', '--settle', '0.5', '--canvas', 'stories');
     expect(passed).toMatchObject({ status: 0, left: false });
     expect(passed.output).toContain('12 of 12 stories passed');
     // Every device and setting that a Canvas Frame declares, once; the rest as before.
@@ -241,15 +233,15 @@ export class Items extends Context.Service<Items, { readonly url: string }>()('$
     // An endless focus animation after a click is accepted, and that is reported.
     for (const id of ['ripple--after-script', 'ripple--after-play'])
       expect(passed.output).toContain(`Endless animation, not waited for: ${id}: focus-ripple`);
-    expect(await stories('storybook-static', '--story', 'items--absent')).toMatchObject({
+    expect(await stories('site', '--story', 'items--absent')).toMatchObject({
       status: 2,
       output: expect.stringContaining('Unknown story: items--absent'),
     });
     // Without the declaration the check sees the wide layout only.
-    const wide = await stories('storybook-static', '--story', 'toolbar--compact');
+    const wide = await stories('site', '--story', 'toolbar--compact');
     expect(wide).toMatchObject({ status: 1, output: expect.stringContaining('renders nothing: ') });
     const one = await stories(
-      ...(['storybook-static', '--story', 'toolbar--compact', '--json'] as const),
+      ...(['site', '--story', 'toolbar--compact', '--json'] as const),
       ...['--canvas', 'stories/toolbar.canvas.ts'],
     );
     expect(JSON.parse(one.output)).toMatchObject({
@@ -260,25 +252,20 @@ export class Items extends Context.Service<Items, { readonly url: string }>()('$
         { id: 'toolbar--compact', device: 'iphone18Pro', settings: { theme: 'dark' }, status: 'pass' },
       ],
     });
-    expect(await stories('storybook-static', '--canvas', 'src')).toMatchObject({
+    expect(await stories('site', '--canvas', 'src')).toMatchObject({
       status: 2,
       output: expect.stringContaining('No Canvas document (*.canvas.ts): src'),
     });
-    expect(await stories('src')).toMatchObject({ status: 2, output: expect.stringContaining('Not a built Storybook') });
+    expect(await stories('src')).toMatchObject({
+      status: 2,
+      output: expect.stringContaining('Not a site built by construct-build'),
+    });
   }, 120_000);
 
   it('writes the same pictures in every run', async () => {
     const run = async (name: string) => {
       const directory = join(scratch, name);
-      const result = await stories(
-        'storybook-static',
-        '--settle',
-        '0.5',
-        '--canvas',
-        'stories',
-        '--pictures',
-        directory,
-      );
+      const result = await stories('site', '--settle', '0.5', '--canvas', 'stories', '--pictures', directory);
       expect(result.output.slice(-4000)).toContain('Pictures: 20 of 20 written to ');
       expect(result.output).not.toContain('Picture still changing');
       expect(result).toMatchObject({ status: 0, left: false });
@@ -328,7 +315,7 @@ export function QuietPlayerConnector() {
 `,
       'stories/broken.stories.tsx': `import { scene, scriptPlay, step } from '@construct/core';
 import { useEffect } from 'react';
-import preview from '../.storybook/preview.ts';
+import preview from '../.construct/preview.ts';
 import { ItemsConnector } from '../src/items.connector.tsx';
 import { PlayerConnector, QuietPlayerConnector } from '../src/player.connector.tsx';
 import { Seeded } from './items.fixtures.ts';
@@ -362,8 +349,8 @@ export const Spins = meta.story({ render: () => { for (;;); } });
     };
     for (const [name, text] of Object.entries(files)) writeFileSync(join(project, name), text);
     try {
-      await buildStorybook('storybook-broken');
-      const result = await stories('storybook-broken', '--json', '--timeout', '15', '--settle', '1');
+      await buildSite('site-broken');
+      const result = await stories('site-broken', '--json', '--timeout', '15', '--settle', '1');
       expect(result).toMatchObject({ status: 1, left: false });
       const report = JSON.parse(result.output) as {
         ok: boolean;
@@ -386,9 +373,9 @@ export const Spins = meta.story({ render: () => { for (;;); } });
         'sheet--nested': [],
         'ripple--after-script': [],
         'ripple--after-play': [],
-        'broken--script-animation': expect.arrayContaining([
+        'broken--script-animation': [
           expect.stringMatching(/^play function: .*waiting for animation without an end: script/),
-        ]),
+        ],
         'broken--merged': missing,
         'broken--quiet': missing,
         'broken--render': ['render error: render exploded'],
@@ -401,18 +388,14 @@ export const Spins = meta.story({ render: () => { for (;;); } });
         'broken--box': [],
         'broken--declared': [],
         'broken--stale': [expect.stringMatching(/^stale tag: /)],
-        // The document clock reports the stuck loader first.
-        'broken--hangs': [
-          expect.stringMatching(/^console error: IdleTimeout: .*waiting for native Storybook broken--hangs/),
-          expect.stringMatching(/^timeout: .*phase: loading/),
-        ],
+        'broken--hangs': [expect.stringMatching(/^timeout: .*phase: loading/)],
         'broken--spins': [expect.stringMatching(/^timeout: the page does not respond/)],
       });
-      const text = await stories('storybook-broken', '--story', 'broken--merged');
+      const text = await stories('site-broken', '--story', 'broken--merged');
       expect(text.output).toContain(`FAIL broken--merged (Broken / Merged)\n  ${missing[0]}\n`);
       // The total limit holds however many stories are left.
       const bounded = await stories(
-        ...(['storybook-broken', '--jobs', '1', '--total-timeout', '3'] as const),
+        ...(['site-broken', '--jobs', '1', '--total-timeout', '3'] as const),
         ...['--story', 'broken--hangs', '--story', 'broken--spins', '--json'],
       );
       expect(bounded).toMatchObject({ status: 1, left: false });
@@ -430,7 +413,7 @@ export const Spins = meta.story({ render: () => { for (;;); } });
       file,
       `import { emptyFixture, scene, scriptPlay, step } from '@construct/core';
 import { useEffect } from 'react';
-import preview from '../.storybook/preview.ts';
+import preview from '../.construct/preview.ts';
 import { Sheet } from '../src/sheet.frame.tsx';
 const meta = preview.meta({ title: 'Board', component: Sheet });
 export default meta;
@@ -459,18 +442,14 @@ export const Never = meta.story({ ...none, render: () => <Endless />, play: scri
     const boards = select('one', 'two', 'three');
     const hint = '(if the page is only slow, raise --idle-timeout or lower --jobs)';
     try {
-      await buildStorybook('storybook-board');
-      const short = await stories('storybook-board', ...boards, '--timeout', '60');
-      expect(short).toMatchObject({ status: 1, left: false });
-      expect(short.output).toMatch(/IdleTimeout: not idle after \d+ ms, waiting for /);
-      expect(short.output).toContain(hint);
-
-      const enough = await stories('storybook-board', ...boards, '--timeout', '60', '--idle-timeout', '50');
-      expect(enough).toMatchObject({ status: 0, left: false });
-      expect(enough.output).toContain('3 of 3 stories (selected from 17) passed');
+      await buildSite('site-board');
+      // The work of a step is not an idle wait, so only the total limit bounds it.
+      const slow = await stories('site-board', ...boards, '--timeout', '60', '--idle-timeout', '50');
+      expect(slow).toMatchObject({ status: 0, left: false });
+      expect(slow.output).toContain('3 of 3 stories (selected from 17) passed');
 
       const started = performance.now();
-      const never = await stories('storybook-board', ...select('never'), '--idle-timeout', '8');
+      const never = await stories('site-board', ...select('never'), '--idle-timeout', '8');
       expect(never).toMatchObject({ status: 1, left: false });
       expect(performance.now() - started).toBeLessThan(30_000);
       const [, elapsed] =
@@ -486,7 +465,7 @@ export const Never = meta.story({ ...none, render: () => <Endless />, play: scri
         ['Infinity', '--idle-timeout requires a positive number: Infinity'],
         ['30', '--idle-timeout must be less than --timeout (30): 30'],
       ] as const)
-        expect(await stories('storybook-board', `--idle-timeout=${value}`), value).toMatchObject({
+        expect(await stories('site-board', `--idle-timeout=${value}`), value).toMatchObject({
           status: 2,
           output: expect.stringContaining(message),
         });

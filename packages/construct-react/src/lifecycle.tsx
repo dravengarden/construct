@@ -23,11 +23,9 @@ import {
 } from '@construct/core';
 import { ScrollSurfaceContext } from '@construct/runtime/react';
 import { RegistryContext, scheduleTask } from '@effect/atom-react';
-import type { Decorator, StoryContext } from '@storybook/react';
 import { Component, type ReactNode } from 'react';
-import { STORY_RENDER_PHASE_CHANGED, STORY_UNCHANGED } from 'storybook/internal/core-events';
-import { addons } from 'storybook/preview-api';
 import { ScrollRegistry } from './scroll';
+import type { Decorator, StoryContext } from './story';
 
 const frameKey = Symbol('construct/frame-binding');
 
@@ -75,6 +73,7 @@ class Boundary extends Component<{ children: ReactNode; onError: (error: unknown
 // The P2 renderer discovers the one actual preview hook associated with its
 // provisioned environment; it never constructs a second app runtime.
 const documentLifecycles = new WeakMap<FrameEnvironment, unknown>();
+let installed: { readonly env: FrameEnvironment; readonly lifecycle: unknown } | undefined;
 // One instance per document; no ambient Registry, no second runtime wrapper.
 export function reactLifecycle<R, E>(
   app: Application<R, E>,
@@ -88,9 +87,8 @@ export function reactLifecycle<R, E>(
     missing: () => current?.frame.missing() ?? [],
   };
   Reflect.set(globalThis, STORY_PROBE, probe);
-  let reportNative: (error: unknown) => void = () => {};
   function begin(binding: MountBinding) {
-    if (pending) throw new Error('Concurrent portable mount in one document');
+    if (pending) throw new Error('Concurrent mount in one document');
     pending = binding;
     return () => {
       if (pending === binding) pending = undefined;
@@ -100,8 +98,7 @@ export function reactLifecycle<R, E>(
     const request = pending;
     const signal = request?.signal ?? context.abortSignal;
     signal.throwIfAborted();
-    // Native Controls may re-render without draining story cleanup callbacks.
-    // P1 does not claim in-place parity: never leave an earlier Registry live.
+    // Never leave an earlier Registry live.
     if (current) {
       await env.drive(current.frame.dispose(), 'previous Frame cleanup');
       current = undefined;
@@ -125,7 +122,7 @@ export function reactLifecycle<R, E>(
       controls: frameControls(frame, controls),
       scroll: new ScrollRegistry(),
       context,
-      onError: request?.onError ?? reportNative,
+      onError: request?.onError ?? reportError,
     };
     current = binding;
     env.observeRoot(context.canvasElement);
@@ -182,58 +179,23 @@ export function reactLifecycle<R, E>(
     };
   }
 
-  // Native Storybook drives its own actual hooks. The documented render-phase
-  // events delimit the internal bounded pump; no duplicate portable lifecycle.
-  // Pin this adapter with CSF 11.0.4 conformance.
-  function nativeDriver(onError: (error: unknown) => void) {
-    reportNative = onError;
-    const channel = addons.getChannel();
-    const phases = new Map<string, () => void>();
-    const onPhase = ({ storyId, renderId, newPhase }: { storyId: string; renderId: number; newPhase: string }) => {
-      const id = `${storyId}:${renderId}`;
-      if (newPhase === 'finished' || newPhase === 'aborted') {
-        phases.get(id)?.();
-        phases.delete(id);
-        return;
-      }
-      if (newPhase === 'preparing' || newPhase === 'loading') {
-        if (newPhase === 'loading') env.resetCanvasEpoch();
-        if (phases.has(id)) return;
-        let finish!: () => void;
-        const completion = new Promise<void>((resolve) => {
-          finish = resolve;
-        });
-        phases.set(id, finish);
-        void env.drive(completion, `native Storybook ${storyId}`).catch((error) => {
-          phases.delete(id);
-          onError(error);
-        });
-      }
-    };
-    const onUnchanged = (storyId: string) => {
-      for (const [id, finish] of phases)
-        if (id.startsWith(`${storyId}:`)) {
-          finish();
-          phases.delete(id);
-        }
-    };
-    channel.on(STORY_RENDER_PHASE_CHANGED, onPhase);
-    channel.on(STORY_UNCHANGED, onUnchanged);
-    return () => {
-      channel.off(STORY_RENDER_PHASE_CHANGED, onPhase);
-      channel.off(STORY_UNCHANGED, onUnchanged);
-      for (const finish of phases.values()) finish();
-      phases.clear();
-    };
-  }
-  const lifecycle = { begin, beforeEach, decorator, beforeAll, nativeDriver, current: () => current };
+  const lifecycle = { begin, beforeEach, decorator, beforeAll, current: () => current };
   if (isProvisionedEnvironment(env)) {
     if (documentLifecycles.has(env)) throw new Error('More than one Construct preview lifecycle in a document');
     documentLifecycles.set(env, lifecycle);
   }
+  installed = { env, lifecycle };
   return lifecycle;
 }
 export type ReactLifecycle = ReturnType<typeof reactLifecycle>;
+// A page of a built site has no Host to provision its environment: the
+// preview's own prelude installs it, and this is the lifecycle bound to it. A
+// preview without one shows its Stories on the real clock.
+export function installedLifecycle():
+  | { readonly env: FrameEnvironment; readonly lifecycle: ReactLifecycle }
+  | undefined {
+  return installed as { readonly env: FrameEnvironment; readonly lifecycle: ReactLifecycle } | undefined;
+}
 export function documentLifecycle(env: FrameEnvironment): ReactLifecycle {
   const lifecycle = documentLifecycles.get(env);
   if (!lifecycle) throw new Error('Preview did not bind its actual Construct lifecycle to the document environment');

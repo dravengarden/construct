@@ -9,9 +9,8 @@ Read the [Construct practice](../../knowledge/practice/README.md), the
 [Effect 4 references](../../knowledge/effect/README.md), the
 [CSF 4 references](../../knowledge/csf4/README.md), and for C# desktop apps the
 [Avalonia WebAssembly authoring guideline](../../knowledge/avalonia/README.md).
-Compose this skill with Storybook's installed
-[write-stories skill](https://storybook.js.org/docs/ai/skills/write-stories);
-use its native CSF 4 conventions and test tooling, not a parallel story format.
+Stories have the CSF 4 shape and come from `@construct/react/story`; never add a
+Storybook package, addon or build.
 Use Construct Fixtures rather than ad hoc fetch/mock stores for Construct
 service dependencies.
 
@@ -51,14 +50,15 @@ service dependencies.
 5. Use typed Script steps in play with stable selectors and bounded idle
    waits. Controlled mounts do not auto-play; reset and arg updates remount.
    Track finite effects and explicitly annotate persistent observations.
-6. Run the authoring graph and Biome checks, typecheck and native/portable
+6. Run the authoring graph and Biome checks, typecheck and lifecycle
    conformance. In an adopter repository the graph check is
    `construct-authoring --root <dir> --tsconfig <file>`, with the
    repository's committed `--baseline` when it has one; fix new diagnostics
    instead of passing `--allow-growth`. Name generated code with `--exclude`
    and record a component without a layer, with its reason, in the
-   `--unlayered` file. Then render every story:
-   `construct-stories --storybook <built dir> --chromium <file> --canvas <dir>`.
+   `--unlayered` file. Then build the site and render every story:
+   `construct-build --stories <dir> --out <built dir>`,
+   `construct-stories --site <built dir> --chromium <file> --canvas <dir>`.
    A story that only a narrow screen shows needs a Canvas Frame with that
    device, not the tag for an empty story. Declare `orientation`, `shell`
    (`browser`, `pwa`, `native`), `theme`, `textScale` and `reducedMotion` on a

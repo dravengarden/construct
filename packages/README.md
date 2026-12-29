@@ -9,8 +9,8 @@ registration workflow, Host Canvas UI, or Snapshot CLI.
 Start with the [authoring knowledge](../knowledge/README.md) and
 [construct-author skill](../skills/construct-author/SKILL.md). The
 `conformance/example` directory contains the real layered View,
-async Model/Connector, Scene, Fixtures and Canvas; the same CSF 4
-exports run in the renderer and native Storybook.
+async Model/Connector, Scene, Fixtures and Canvas; the same
+exports run in the renderer and in a built site.
 
 ## Verification
 
@@ -26,8 +26,8 @@ as errors within the P1 workspace, typechecks (including compile-only
 negative tests), compiles the indexer, runs Node tests, checks the
 authoring graph and Biome overrides (also warnings as errors), then runs
 browser tests and two additional fresh strict-reference runs. It builds
-the renderer and real Storybook, exercises native Manager/portable
-lifecycle parity and seven static metadata/render cases, and checks the
+the renderer and a site, compares both lifecycles with the
+[recorded CSF reference](evidence/csf-reference.json), runs seven static metadata/render cases, and checks the
 knowledge links.
 Generated traces are in `artifacts/`; reviewed receipts and reference
 hashes are in `evidence/`.
@@ -48,13 +48,13 @@ nix develop -c just pack /some/dir
 The command compiles the four packages to ESM with declarations, packs them
 twice and fails unless both runs match byte for byte, then writes
 `SHA256SUMS`. It publishes nothing. Adopter installation and
-the `construct-authoring` and `construct-stories` gates are described in the
+the `construct-build`, `construct-authoring` and `construct-stories` commands are described in the
 [practice](../knowledge/practice/README.md#adopt-in-another-repository).
 
 `tests/consumer.node.case.ts` installs those tarballs outside the workspace,
-builds the adopter's Storybook and checks its stories, so it needs
+builds the adopter's site and checks its stories, so it needs
 `CONSTRUCT_CHROMIUM`; `just verify-format` sets it.
-At version 0.3.1 with Effect 4.2.1 its production bundle is 142,115 bytes raw
+At version 0.4.0 with Effect 4.2.1 its production bundle is 142,115 bytes raw
 and 47,171 bytes gzip with React external (about 360 KB and 115 KB when React
 DOM is bundled too). The test enforces 95 KiB gzip with React external.
 

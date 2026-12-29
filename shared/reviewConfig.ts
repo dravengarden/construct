@@ -23,9 +23,9 @@ export interface ReviewVariantConfig {
 }
 
 export interface ReviewBoardConfig {
-  /** Storybook title, e.g. "Drafts/Prompt Composer". Exactly one of title/file. */
+  /** Title of a story file's meta, e.g. "Drafts/Prompt Composer". Exactly one of title/file. */
   title?: string;
-  /** CSF file path as Storybook reports it, e.g. "src/stories/Drafts/Composer.stories.tsx". */
+  /** Path of the story file in the site's manifest, e.g. "src/stories/Drafts/Composer.stories.tsx". */
   file?: string;
   question?: string;
   devices?: string[];
@@ -36,10 +36,10 @@ export interface ReviewBoardConfig {
 export interface ReviewConfig {
   id: string;
   title: string;
-  /** Storybook origin (https), e.g. a storybook-preview publication or a routed dev server. */
+  /** The https origin; `site` in the file. */
   storybook: string;
   description?: string;
-  /** Omitted = every board in the Storybook, drafts first. */
+  /** Omitted = every board of the site, drafts first. */
   boards?: ReviewBoardConfig[];
 }
 
@@ -242,7 +242,8 @@ export function parseJsonc(text: string): { value: unknown } | { error: ConfigEr
 // ---------------------------------------------------------------------------
 // Schema validation
 
-const TOP_KEYS = ['$schema', 'id', 'title', 'storybook', 'description', 'boards'] as const;
+// `storybook` is the former name of `site`.
+const TOP_KEYS = ['$schema', 'id', 'title', 'site', 'storybook', 'description', 'boards'] as const;
 const BOARD_KEYS = ['title', 'file', 'question', 'devices', 'variants'] as const;
 const VARIANT_KEYS = ['story', 'note', 'devices'] as const;
 
@@ -325,25 +326,28 @@ export function validateReviewConfig(value: unknown): { config: ReviewConfig } |
   });
   const title = str(value, 'title', '', errors, { required: true, max: 200 });
   const description = str(value, 'description', '', errors, { max: 4000 });
-  const storybook = str(value, 'storybook', '', errors, { required: true, max: 2048 });
+  const key = value.site === undefined && value.storybook !== undefined ? 'storybook' : 'site';
+  if (key === 'site' && value.storybook !== undefined)
+    errors.push({ path: 'storybook', message: 'is the former name of "site"', hint: 'keep only "site"' });
+  const storybook = str(value, key, '', errors, { required: true, max: 2048 });
   let origin: string | undefined;
   if (storybook !== undefined) {
     try {
       const u = new URL(storybook);
       if (u.protocol !== 'https:') {
         errors.push({
-          path: 'storybook',
+          path: key,
           message: 'must be an https URL',
-          hint: 'use the publication URL printed by `storybook-preview publish`',
+          hint: 'use the origin at which the output of construct-build is published',
         });
       } else if (u.pathname !== '/' || u.search || u.hash || u.username || u.password) {
-        errors.push({ path: 'storybook', message: 'must be the Storybook origin only', hint: `use "${u.origin}"` });
+        errors.push({ path: key, message: 'must be the origin only', hint: `use "${u.origin}"` });
       } else origin = u.origin;
     } catch {
       errors.push({
-        path: 'storybook',
+        path: key,
         message: `"${storybook}" is not a URL`,
-        hint: 'e.g. "https://storybook-matrix-12-ab12cd34ef.columbus.stormbird.xyz"',
+        hint: 'e.g. "https://matrix-boards.columbus.stormbird.xyz"',
       });
     }
   }
@@ -412,7 +416,7 @@ export function validateReviewConfig(value: unknown): { config: ReviewConfig } |
               const story = str(v, 'story', vat, errors, {
                 required: true,
                 re: STORY_ID_RE,
-                reHint: 'use the Storybook story id, e.g. "drafts-prompt-composer--a-unified"',
+                reHint: 'use the story id, e.g. "drafts-prompt-composer--a-unified"',
               });
               const note = str(v, 'note', vat, errors, { max: 2000 });
               let devices: string[] | undefined;
@@ -542,10 +546,10 @@ export function resolveBoards(
       );
       errors.push({
         path: `${at}.${field}`,
-        message: `no board with ${field} "${want}" in this Storybook`,
+        message: `no board with ${field} "${want}" in this site`,
         hint: s
           ? `did you mean "${s}"?`
-          : 'run `construct check <file>` after publishing; titles come from the CSF meta',
+          : 'run `construct check <file>` after publishing; titles come from the meta of the stories',
       });
       return;
     }

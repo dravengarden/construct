@@ -64,7 +64,7 @@ export function KitView({title,onOpen}:{title:string;onOpen:()=>string}){if(Home
   view(['label']);
   put(
     'example/kit.stories.tsx',
-    `import {emptyFixture,fixtureAnnotation} from '@construct/core';import preview from '../.storybook/preview';import {KitView} from './kit.view';
+    `import {emptyFixture,fixtureAnnotation} from '@construct/core';import preview from '../.construct/preview';import {KitView} from './kit.view';
 const meta=preview.meta({title:'Kit',component:KitView,args:{title:'Kit',onOpen:()=>'opened'}});export default meta;
 export const Open=meta.story({...fixtureAnnotation({fixtureName:'none',fixtures:emptyFixture()})});`,
   );

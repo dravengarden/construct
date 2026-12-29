@@ -7,6 +7,12 @@ import { IDLE_LIMIT } from './story-probe';
 export { EPOCH } from './render-constants';
 export type FrameMode = 'canvas' | 'capture';
 export type Theme = 'light' | 'dark';
+/** The theme that the review page asks for in the address, or else the one of the device. */
+export function pageTheme(): Theme {
+  const asked = new URLSearchParams(location.search).get('theme');
+  if (asked === 'light' || asked === 'dark') return asked;
+  return matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
+}
 export interface EnvironmentOptions {
   readonly mode: FrameMode;
   readonly epoch?: number;

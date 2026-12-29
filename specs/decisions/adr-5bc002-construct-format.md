@@ -15,19 +15,26 @@ format decision in [ADR-5bc001](adr-5bc001-review-boundaries.md); the existing
 publication and operational contracts remain in force through their
 applicable migration phases.
 
+Amended on 2026-12-29: Construct keeps the shape of CSF 4 and drops Storybook.
+Running its factories, `composeStory` and its build as the second consumer had
+no use of its own: Construct already owned the runtime, the devices, the Host and
+the checks. It cost adopters hundreds of packages, a slower build, a pinned
+workaround for cleanups that Storybook keeps per document, and a second lifecycle
+to compare with. The lifecycle it had is recorded and still gated.
+
 ## Decision
 
 - Story, Fixture, Scene, Script, Canvas, Section, Frame, Variant and
-  Snapshot form the authoring vocabulary. Stories and Scenes remain real
-  CSF 4 exports; Construct's typed extensions and static Canvas references
-  replace the publication-only format decision, not Storybook itself.
+  Snapshot form the authoring vocabulary. Stories and Scenes are
+  exports of the CSF 4 shape, from factories that Construct owns. No Storybook
+  package is installed, built or run, by Construct or by an adopter.
 - Own one app runtime with explicit Live or Frame seeding. Bind Layers and
   their provenance at construction; validate the complete selected Fixture
   graph before acquisition. Named alternatives replace before acquisition.
   Each Frame has a Registry and acquisition Scope; each evaluation has a
   separate cancellation lifetime. Missing services never fall back to Live.
-- Share the real CSF 4 annotations and lifecycle in the native and React
-  portable consumers. Give each mount a new generation; distinguish
+- Share one Story runtime between the interactive Frame and the built static
+  site. The site carries a manifest, so no reader runs it to know its content. Give each mount a new generation; distinguish
   Frame teardown from beforeAll's document release. P1 resets via remount,
   and a fresh capture document installs its clock before adopter evaluation.
 - Source AST indexing is non-executing. The closed literal Canvas and Bar
@@ -39,8 +46,7 @@ applicable migration phases.
 
 ## Preserved boundaries and later phases
 
-The legacy review JSONC, external Storybook publications, addon build
-identity and v1 behavior remain intact. The agent chat owns decisions and
+The review JSONC remains intact. The agent chat owns decisions and
 feedback; Construct owns neither worktrees nor publication/build orchestration.
 Host-to-story interaction stays direct, not a service relay, and the
 service never executes adopter code or writes adopter worktrees. The

@@ -1,5 +1,12 @@
 # Construct P1 verification receipts
 
+[csf-reference.json](csf-reference.json) is newer than the rest: the lifecycle
+that Storybook 11.0.4 had for the first and the next Story, recorded before its
+packages were removed. [lifecycle-reference.ts](../scripts/lifecycle-reference.ts)
+compares the interactive Frame and the built site with it. Storybook's own
+toolbar globals are left out. The receipts below describe December 2026, when
+the native consumer was a Storybook; its harness is in the Git history.
+
 The approved change is `chg-nsbkf8`. This is the implementation evidence,
 not closure of the change. [gates.txt](gates.txt) records the approval
 checkpoint, each task's gate result, cumulative test totals, captured log
@@ -27,7 +34,7 @@ Chromium and builds both consumers. No live adopter service is needed.
 |---|---|
 | T1 | [typing.case.tsx](../tests/typing.case.tsx) (`bun run typecheck`); [format.node.case.ts](../tests/format.node.case.ts) (5 tests, actual CSF 4 loaders, typed slots/alternatives, seed ordering, Bar and Script). |
 | T2 | [runtime.node.case.ts](../tests/runtime.node.case.ts) (7 tests: independent Scopes, cancel isolation, zero acquisitions for invalid proofs, scoped replacement, typed errors, finite/persistent work, async finalizers); [clock.browser.case.ts](../tests/clock.browser.case.ts) (5 tests: clocks, task/channel scheduling, idle/timeout/freeze, environment, assets/animations, dispose). Native and portable timer lifecycle traces below. |
-| T3 | [bridge.browser.case.ts](../tests/bridge.browser.case.ts) (two real endpoints: frame vs document ACK, double-play prevention, reset/update, selected provider, loading/Script/replacement races, freeze, isolation, invalid/stale commands, failed cleanup); [native-parity.ts](../scripts/native-parity.ts) (real Manager switch and composeStory, awaited beforeAll cleanup). |
+| T3 | [bridge.browser.case.ts](../tests/bridge.browser.case.ts) (two real endpoints: frame vs document ACK, double-play prevention, reset/update, selected provider, loading/Script/replacement races, freeze, isolation, invalid/stale commands, failed cleanup); `native-parity.ts`, now [lifecycle-reference.ts](../scripts/lifecycle-reference.ts) (real Manager switch and composeStory, awaited beforeAll cleanup). |
 | T4 | [index.node.case.ts](../tests/index.node.case.ts) (5 tests, including compiled sentinel that must not execute or resolve); `bun run build:index`; [ast-parity.ts](../scripts/ast-parity.ts) (native, portable and AST names/Bar plus evaluated Canvas). |
 | T5 | [device.node.case.ts](../tests/device.node.case.ts) (2 tests, read-only source receipt, all 84 geometries, invalid ids, keyboard overlap); actual renderer viewport/safe area in bridge browser case. Legacy compatibility remains in the root gate. |
 | T6 | [authoring.node.case.ts](../tests/authoring.node.case.ts) (5 positive/negative tests); `bun scripts/check-authoring.ts`; `../node_modules/.bin/biome lint --config-path biome.authoring.json conformance/example`. |

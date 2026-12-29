@@ -27,6 +27,7 @@ bun tests/canvas-p2/run-packages.ts
 bun tests/canvas-p2/run-canvas.ts
 bun tests/canvas-p2/run-overview.ts
 bun tests/canvas-p2/run-review-overview.ts
+bun tests/canvas-p2/run-site-snapshots.ts
 bun tests/canvas-p2/run-pool.ts
 bun tests/canvas-p2/run-controls.ts
 bun tests/canvas-p2/run-keyboard.ts

@@ -428,7 +428,7 @@ receipt validation. An absent Canvas cannot serve or repopulate a thumbnail.
 
 Preserve siblings, worktree fences and incarnation history. Never touch worktree files (including *.canvas.ts,
 *.canvas.layout.json, Stories and drafts), Git, routes, telemetry or legacy snapshots. P1/S1 examples indexed
-as Canvas records use the same rules, including spike/s1/review.canvas.ts. Actual JSONC reviews remain separate
+as Canvas records use the same rules. Actual JSONC reviews remain separate
 under req-5bc007 and req-5bc008. Only existing `construct unregister <review-id>` hides those registrations.
 Never fall through to review lookup.
 

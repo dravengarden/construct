@@ -1,15 +1,15 @@
 ---
 name: construct
-description: Put UI design directions in front of the user on real device frames with Construct — write and register a review file (JSONC), hand over the link, iterate on the user's chat feedback, and clean up. Use when the user should look at Storybook stories (draft variants or the live app) on desktop/iPhone/iPad/Android.
+description: Put UI design directions in front of the user on real device frames with Construct — write and register a review file (JSONC), hand over the link, iterate on the user's chat feedback, and clean up. Use when the user should look at Stories (draft variants or the live app) on desktop/iPhone/iPad/Android.
 ---
 
 # Construct
 
-Construct renders any Storybook built with
-`@columbus/storybook-addon-apple-device` on device frames (desktop, iPhone,
-iPad, Android, custom; browser / home-screen / native shells; software
-keyboard) on a canvas, with full-screen and standalone-page views and a
-Story Bar for app runtime state and story args. **You drive it with
+Construct shows the Stories of a site built with `construct-build` on device
+frames (desktop, iPhone, iPad, Android, custom) on a canvas, with full-screen
+and standalone-page views. No Storybook is involved; see the
+[construct-author skill](../construct-author/SKILL.md) for the format.
+**You drive it with
 the `construct` CLI.** It does not know about worktrees, branches, or
 publishing; that is your job.
 
@@ -20,31 +20,22 @@ votes. It only shows what you registered.
 
 1. **Make the stories.** One board (one CSF file) per design question with
    3–5 genuinely different variants; use args for tweaks inside a direction;
-   add a `Live` variant when production already has the surface. In Columbus
-   projects follow the `storybook-ui-review` skill (drafts under `draftRoots`,
-   CSF 4). Optional `parameters.review = { question, summary, devices }` on
-   the meta/story is shown in the Host.
-   **Devices:** each variant appears on the devices its story declares
-   (`parameters.review.devices`, else `parameters.appleDevice.defaults.device`,
-   e.g. an iPad story only on an iPad frame); a variant's `"devices"` in the
+   add a `Live` variant when production already has the surface.
+   **Devices:** each variant appears on the devices of its Frames in the
+   `*.canvas.ts` documents beside the Stories; a variant's `"devices"` in the
    review file overrides that, and the board's `"devices"` covers variants
    that declare nothing (default: desktop + iPhone).
-2. **Serve it.** Any https Storybook origin works: usually
-   `storybook-preview publish --project <id> [--pre-plan --base origin/main]`
-   (prints the URL), or a dev server exposed with `hawk route`. It must be
-   built with the current addon, otherwise Construct runs in plain mode.
-   Phone and tablet frames take touch input (tap, drag-scroll with momentum,
-   long press, Option-drag pinch, edge back swipe): stories should handle
-   touch/pointer events like on a phone, and `@media (hover|pointer)` in CSS
-   now answers for the device. Do not add mouse-only affordances to mobile
-   variants.
+2. **Build and serve it.** `construct-build --stories src --out out/site`, then
+   publish that directory at an https origin, on Hawk with
+   `hawk route publish --kind static` (see the
+   `hawk-routes` skill). Do not add mouse-only affordances to mobile variants.
 3. **Write the review file** next to your work, e.g.
    `<worktree>/construct.jsonc`. `construct example` prints an
    annotated template. Keep `id` stable: open Hosts and links use it.
 4. **Check, then register.**
 
    ```bash
-   construct check ./construct.jsonc      # validates file + boards/stories against the Storybook
+   construct check ./construct.jsonc      # validates file + boards/stories against the site
    construct register ./construct.jsonc
    ```
 
@@ -52,7 +43,7 @@ votes. It only shows what you registered.
    re-run `check` until it passes; `--json` gives structured errors.
 5. **Sweep interactions before handoff.** From the Construct checkout
    on Hawk, run `bun tools/explore.ts --storybook <url> --title <board>` using
-   the published origin and Storybook board title prefix. Fix findings,
+   the published origin and board title prefix. Fix findings,
    republish, and rerun the sweep before sharing the review.
 6. **Hand off.** `construct open <id> [--board "Drafts/…"] [--device iphone18Pro]`
    prints the HTTPS URL on `https://construct.columbus.stormbird.xyz`
@@ -67,21 +58,6 @@ votes. It only shows what you registered.
    via the `Live` variant, then `construct unregister <id>` and delete
    the review file.
 
-## Authoring a Story Bar
-
-- Run `construct bar-catalog` for the schema. Write a static array
-  under `parameters.review.bar`. Start with a `Bar` root and list each
-  child by ID. A story's array replaces the meta array. Use `bar: false`
-  to disable the bar for one story.
-- Bind controls to `args.<name>` or `settings.<key>` and actions to keys
-  exposed by the review runtime. Keep the most reviewed state switches first
-  and aim for 3–6 inline items. Put destructive actions in the menu with
-  `tone: "danger"` and a concrete confirmation prompt.
-- Publish, then run `construct check <review-file>`. Fix diagnostics
-  for the named story and JSON path. “Bars not checked” indicates that
-  extraction was unavailable or skipped. Recheck with the service and its
-  browser available before handing off a declared bar.
-
 ## States and recovery
 
 `construct list` / `show <id>` report each review's state; the Host
@@ -92,13 +68,11 @@ shows the same with a copyable note for you.
 | `ok` | rendering | — |
 | `invalid` | the file or its boards/stories have errors; the last good version still renders | `construct check <file>`, fix, save |
 | `missing` | the registered file is gone (e.g. worktree cleaned) | recreate it and `register`, or `unregister <id>` if finished |
-| `unreachable` | the Storybook does not answer (preview expired) | republish; update `storybook` if the URL changed |
+| `unreachable` | the site does not answer (preview expired) | republish; update `site` if the URL changed |
 
 - `register` refuses an invalid file and an `id` already registered from
   another existing file. Changing `id` in a registered file is an error —
   register a new file instead.
-- Plain mode (no `/sbr-build.json`): rebuild the Storybook with the current
-  addon; device shims and the Story Bar need the bridge.
 - The CLI talks to `/run/construct/agent.sock` (override with
   `CONSTRUCT_SOCKET`); if it cannot connect, the service is down — report
   that instead of retrying blindly.

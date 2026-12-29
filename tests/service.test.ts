@@ -157,6 +157,41 @@ describe('review registry', () => {
     expect(registry.detail(REVIEW)!.boards[0]?.stories[0]?.name).toBe('A · Unified (v2)');
   });
 
+  test('a site is read from its manifest alone, with the devices of its canvases', async () => {
+    const dir = tmpdir('sbr-site-');
+    const asked: string[] = [];
+    let buildId = 'a'.repeat(64);
+    const story = (name: string, devices: string[]) => ({
+      ...{
+        id: `shell--${name}`,
+        title: 'Shell',
+        name,
+        file: 'src/shell.stories.tsx',
+        exported: name,
+        tags: [],
+        devices,
+      },
+    });
+    const registry = new ReviewRegistry(
+      new ReviewStore(path.join(dir, 'f.sqlite')),
+      () => undefined,
+      async (_, pathname) => {
+        asked.push(pathname);
+        return { version: 1, buildId, stories: [story('one', ['iphone18Pro']), story('two', [])] };
+      },
+    );
+    const text = `{ "id": "${REVIEW}", "title": "Shell", "site": "https://shell.example" }`;
+    const detail = await registry.register(writeReview(dir, text), 'agent:1000');
+    expect(detail).toMatchObject({ state: 'ok', site: true, bridge: false, buildId, captureKey: buildId });
+    expect(detail.boards).toMatchObject([
+      { key: 'src/shell.stories.tsx', stories: [{ id: 'shell--one', devices: ['iphone18Pro'] }, { id: 'shell--two' }] },
+    ]);
+    expect(asked).toEqual(['/construct.json']);
+    buildId = 'b'.repeat(64);
+    await registry.pollStorybooks();
+    expect(registry.detail(REVIEW)!.captureKey).toBe(buildId);
+  });
+
   test('unregister hides the review', async () => {
     const { registry } = await setup();
     expect(registry.unregister(REVIEW)).toBe(true);

@@ -131,7 +131,7 @@ try {
   assert(legacyCsp?.includes("connect-src 'self';"));
   assert.equal((await fetch(`${f.hostOrigin}/canvas.html`)).status, 404);
   const tree = f.tree();
-  const previewPath = path.join(tree.root, '.storybook/preview.tsx');
+  const previewPath = path.join(tree.root, '.construct/preview.tsx');
   fs.writeFileSync(
     previewPath,
     fs

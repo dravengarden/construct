@@ -3,6 +3,7 @@ import ts from 'typescript';
 import { type Bar, validateConstructBar } from './bar';
 import { frameSettingProblem } from './canvas';
 import type { Theme } from './environment';
+import { storyId, storyName } from './story-id';
 import { variantOptionsSchema } from './variant';
 import { boundedJson } from './wire';
 
@@ -213,7 +214,7 @@ export function indexCanvas(path: string, source: string) {
   };
 }
 
-// Static CSF metadata is a projection, not a second Storybook indexer. Only
+// Static Story metadata is a projection. Only
 // supplied literal factory annotations contribute name/Bar; unrelated
 // loaders, components, args and play remain opaque syntax.
 export interface EffectiveAnnotation {
@@ -397,8 +398,8 @@ export function indexPreviewAnnotations(path: string, source: string): Effective
   if (!ts.isCallExpression(expr) || !ts.isIdentifier(expr.expression) || expr.arguments.length !== 1)
     return r.fail(expr, 'Expected literal definePreview()');
   const ref = imports.get(expr.expression.text);
-  if (ref?.exported !== 'definePreview' || !['@storybook/react-vite', '@storybook/react'].includes(ref.module))
-    r.fail(expr, 'Expected imported definePreview');
+  if (ref?.exported !== 'definePreview' || ref.module !== '@construct/react/story')
+    r.fail(expr, 'Expected definePreview from @construct/react/story');
   return annotation(r, expr.arguments[0]!, imports);
 }
 
@@ -477,4 +478,80 @@ export function indexStoryAnnotations(path: string, source: string, preview: Eff
   if (defaults.length !== 1 || !ts.isIdentifier(defaults[0]!.expression) || defaults[0]!.expression.text !== meta.name)
     r.fail(r.file, 'Expected default export of the literal meta');
   return Object.fromEntries(stories);
+}
+
+// Identity of every Story in a file, without evaluating it: a built site and
+// its links must not depend on what a module does when it loads.
+export function indexSiteStories(path: string, source: string) {
+  const r = new Reader(path, source);
+  type Known = { title: string; tags: string[]; ownName?: string };
+  const metas = new Map<string, Known>();
+  const stories = new Map<string, Known>();
+  const field = (node: ts.Expression | undefined, name: string) => {
+    if (!node || !ts.isObjectLiteralExpression(node)) return undefined;
+    for (const p of node.properties)
+      if (ts.isPropertyAssignment(p) && (ts.isIdentifier(p.name) || ts.isStringLiteral(p.name)) && p.name.text === name)
+        return p.initializer;
+    return undefined;
+  };
+  const tags = (node: ts.Expression | undefined) => {
+    const value = field(node, 'tags');
+    if (!value) return [];
+    if (!ts.isArrayLiteralExpression(value)) return r.fail(value, 'Expected literal tags');
+    return value.elements.map((tag) => r.string(tag));
+  };
+  const effective = (all: readonly string[]) => {
+    const kept = new Set<string>();
+    for (const tag of all) tag.startsWith('!') ? kept.delete(tag.slice(1)) : kept.add(tag);
+    return [...kept];
+  };
+  const exports = new Set<string>();
+  for (const statement of r.file.statements)
+    if (ts.isExportDeclaration(statement)) r.fail(statement, 'Declare a Story with export const');
+  for (const statement of r.file.statements) {
+    if (!ts.isVariableStatement(statement)) continue;
+    const exported = statement.modifiers?.some((m) => m.kind === ts.SyntaxKind.ExportKeyword) ?? false;
+    for (const declaration of statement.declarationList.declarations) {
+      const call = declaration.initializer;
+      const factory =
+        call && ts.isCallExpression(call) && ts.isPropertyAccessExpression(call.expression) ? call : undefined;
+      const method = factory && (factory.expression as ts.PropertyAccessExpression).name.text;
+      if (!factory || !ts.isIdentifier(declaration.name) || !['meta', 'story', 'extend'].includes(method!)) {
+        if (exported) r.fail(declaration, 'An exported constant of a stories file must be meta.story() or .extend()');
+        continue;
+      }
+      const receiver = (factory.expression as ts.PropertyAccessExpression).expression;
+      const local = declaration.name.text;
+      const [argument] = factory.arguments;
+      if (method === 'meta') {
+        const title = field(argument, 'title');
+        if (!title) return r.fail(factory, 'A meta needs a literal title');
+        metas.set(local, { title: r.string(title), tags: tags(argument) });
+        continue;
+      }
+      const base = ts.isIdentifier(receiver) ? (method === 'story' ? metas : stories).get(receiver.text) : undefined;
+      if (!base) {
+        if (exported) r.fail(factory, 'Expected meta.story() or .extend() of a Story in this file');
+        continue;
+      }
+      const name = field(argument, 'name');
+      const ownName = name ? r.string(name) : base.ownName;
+      stories.set(local, {
+        title: base.title,
+        tags: [...base.tags, ...tags(argument)],
+        ...(ownName ? { ownName } : {}),
+      });
+      if (exported) exports.add(local);
+    }
+  }
+  return [...exports].map((exported) => {
+    const { title, ownName, tags } = stories.get(exported)!;
+    return {
+      id: storyId(title, exported),
+      title,
+      name: ownName ?? storyName(exported),
+      exported,
+      tags: effective(tags),
+    };
+  });
 }

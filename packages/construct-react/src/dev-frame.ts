@@ -6,7 +6,7 @@ import { frameGeometry } from '@construct/device-catalogue';
 import { attachCanvasBridge } from './canvas-endpoint';
 import { RendererKeyboard } from './keyboard';
 import { documentLifecycle } from './lifecycle';
-import type { StoryFactory } from './session';
+import type { StoryFactory } from './story';
 
 export interface DevFrameConfig {
   boot: BootEnvironment;
@@ -33,7 +33,7 @@ export async function startDevFrame(
   };
   window.addEventListener('message', early);
   const boot = normalizeBoot(config.boot);
-  // Native-preview prelude compatibility: the exact validated boot values
+  // The preview's own prelude reads these: the exact validated boot values
   // are available before importing the actual CSF graph. The prelude
   // obtains the provisioned clock rather than installing a second one.
   const url = new URL(location.href);
@@ -68,11 +68,11 @@ export async function startDevFrame(
   }
   const [preview, storyModule] = await Promise.all([loadPreview(), loadStory()]);
   const story = storyModule[config.story.exported] as StoryFactory | undefined;
-  if (!story?.input || !story.meta?.input) throw new Error('Indexed named export is not a CSF Story');
+  if (!story?.input || !story.meta?.input) throw new Error('Indexed named export is not a Story');
   const root = document.getElementById('root');
   if (!root) throw new Error('Renderer root missing');
-  const factory = preview.default as { composed: { beforeAll?: () => unknown } };
-  if (!factory?.composed) throw new Error('Indexed preview is not a CSF factory');
+  const factory = preview.default as { input: { beforeAll?: () => unknown } };
+  if (!factory?.input) throw new Error('Indexed preview is not a definePreview() result');
   window.removeEventListener('message', early);
   attachCanvasBridge(
     {

@@ -26,17 +26,17 @@ function check(...args: string[]) {
   });
   return { status: run.status, output: run.stdout + run.stderr };
 }
-const paths = { '#storybook/*': ['./.storybook/*'], '#shared/*': ['./shared/*'] };
+const paths = { '#preview/*': ['./.construct/*'], '#shared/*': ['./shared/*'] };
 const base = {
   'tsconfig.json': JSON.stringify({ compilerOptions: { module: 'ESNext', moduleResolution: 'Bundler', paths } }),
-  '.storybook/preview.ts': 'export default {};',
+  '.construct/preview.ts': 'export default {};',
   'src/items.view.tsx': 'export const ItemsView = () => <p>Items</p>;',
-  'src/items.stories.tsx': "import preview from '../.storybook/preview.ts';void preview;",
+  'src/items.stories.tsx': "import preview from '../.construct/preview.ts';void preview;",
 };
 
 describe('imports that leave the root', () => {
-  it.each(['../.storybook/preview.ts', '#storybook/preview.ts', '../.storybook/preview'])(
-    'lets a story import the Storybook configuration as %s',
+  it.each(['../.construct/preview.ts', '#preview/preview.ts', '../.construct/preview'])(
+    'lets a story import the preview configuration as %s',
     (specifier) => {
       write({ ...base, 'src/items.stories.tsx': `import preview from '${specifier}';void preview;` });
       expect(check()).toMatchObject({ status: 0 });
@@ -46,15 +46,15 @@ describe('imports that leave the root', () => {
   it('lets a story import it through package imports', () => {
     write({
       ...base,
-      'package.json': JSON.stringify({ type: 'module', imports: { '#sb/*': './.storybook/*' } }),
+      'package.json': JSON.stringify({ type: 'module', imports: { '#sb/*': './.construct/*' } }),
       'src/items.stories.tsx': "import preview from '#sb/preview.ts';void preview;",
     });
     expect(check()).toMatchObject({ status: 0 });
   });
 
   it.each([
-    ['../.storybook/preview.ts', 'view cannot import story: ../.storybook/preview.ts'],
-    ['#storybook/preview.ts', 'view cannot import story: #storybook/preview.ts'],
+    ['../.construct/preview.ts', 'view cannot import story: ../.construct/preview.ts'],
+    ['#preview/preview.ts', 'view cannot import story: #preview/preview.ts'],
     ['../shared/api.ts', 'Local code import leaves checked authoring root: ../shared/api.ts'],
     ['#shared/api.ts', 'Local code import leaves checked authoring root: #shared/api.ts'],
   ])('rejects %s from a View, however it is written', (specifier, message) => {

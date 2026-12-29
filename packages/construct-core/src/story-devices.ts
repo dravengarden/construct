@@ -1,4 +1,4 @@
-// The devices and settings that Canvas documents declare for the stories of a Storybook.
+// The devices and settings that Canvas documents declare for the stories of a site.
 // Loaded only for --canvas: it needs the TypeScript parser and the catalogue.
 import { readFileSync, statSync } from 'node:fs';
 import { dirname, relative, resolve } from 'node:path';
@@ -6,7 +6,10 @@ import { type DeviceId, frameGeometry } from '@construct/device-catalogue';
 import { authoringFiles } from './authoring';
 import type { FrameOptions } from './canvas';
 import { indexCanvas, SourceSyntaxError } from './indexer';
-import { readStories, StoryCheckInputError, type StorySettings, type StoryWindow, windowName } from './story-check';
+import type { SiteStory } from './site';
+import { StoryCheckInputError, type StorySettings, type StoryWindow, windowName } from './story-check';
+
+export { StoryCheckInputError };
 
 // What a Frame shows: the web view of its device in its shell, with the
 // settings that it declares. A declared default is the same as an omitted one.
@@ -39,13 +42,13 @@ export function frameWindow(frame: Omit<FrameOptions, 'fixture'>): StoryWindow {
 // The device in a browser, held upright.
 export const deviceWindow = (device: DeviceId): StoryWindow => frameWindow({ device });
 
-// `paths` are Canvas documents or directories that contain some. Storybook
+// `paths` are Canvas documents or directories that contain some. A site
 // records story files relative to the directory in which it was built.
-export async function declaredWindows(
-  storybook: string,
+export function declaredWindows(
+  stories: readonly SiteStory[],
   paths: readonly string[],
   projectRoot = process.cwd(),
-): Promise<ReadonlyMap<string, readonly StoryWindow[]>> {
+): ReadonlyMap<string, readonly StoryWindow[]> {
   const documents = new Set<string>();
   for (const path of paths) {
     const absolute = resolve(projectRoot, path);
@@ -57,9 +60,7 @@ export async function declaredWindows(
   }
   const key = (file: string, name: string) => `${file.replace(/\.[cm]?[jt]sx?$/, '')}\n${name}`;
   const ids = new Map<string, string>();
-  for (const story of await readStories(storybook))
-    if (story.importPath && story.exportName)
-      ids.set(key(resolve(projectRoot, story.importPath), story.exportName), story.id);
+  for (const story of stories) ids.set(key(resolve(projectRoot, story.file), story.exported), story.id);
 
   // By name, so that equal Frames are rendered once.
   const windows = new Map<string, Map<string, StoryWindow>>();
@@ -79,7 +80,7 @@ export async function declaredWindows(
       if (!id)
         throw new StoryCheckInputError(
           `${shown}:${entry.at.line}: Frame "${entry.title}" shows ${exported} from ${module}, which is not in the ` +
-            'Storybook. Build it again, and run this command in the directory where it was built',
+            'site. Build it again, and run this command in the directory where it was built',
         );
       const window = frameWindow(entry);
       const declared = windows.get(id) ?? new Map<string, StoryWindow>();

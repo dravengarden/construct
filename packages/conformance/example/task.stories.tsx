@@ -1,6 +1,6 @@
 import { emptyFixture, fixtureAnnotation, scene, scriptPlay, seed, step } from '@construct/core';
-import type { StoryContext } from '@storybook/react';
-import preview, { after, before, decorate, loader } from '../.storybook/preview';
+import type { StoryContext } from '@construct/react/story';
+import preview, { after, before, decorate, loader } from '../.construct/preview';
 import { pause, recordTrace } from '../trace';
 import { ScreenConnector, TaskListConnector } from './task.connector';
 import { alternatives, Base, failures, latency, marker } from './task.fixtures';

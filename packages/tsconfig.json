@@ -14,6 +14,6 @@
     "types": ["node", "vite/client", "@vitest/browser-playwright"],
     "allowImportingTsExtensions": true
   },
-  "include": ["construct-*/src", "device-catalogue/src", "tests", "conformance", "scripts", "*.ts", ".storybook"],
+  "include": ["construct-*/src", "device-catalogue/src", "tests", "conformance", "scripts", "*.ts", ".construct"],
   "exclude": ["tests/consumer", "**/drafts/**", "**/dist/**", "**/node_modules/**"]
 }

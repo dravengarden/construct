@@ -1,5 +1,5 @@
 import { emptyFixture, fixtureAnnotation } from '@construct/core';
-import preview from '../.storybook/preview';
+import preview from '../.construct/preview';
 import { TaskBadgeView } from './task.view';
 
 const meta = preview.meta({

@@ -24,6 +24,7 @@ describe('documented artifacts', () => {
       'boards',
       'description',
       'id',
+      'site',
       'storybook',
       'title',
     ]);

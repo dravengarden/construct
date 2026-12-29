@@ -31,7 +31,7 @@ import { type FileSnapshot, sourceText, type Worktree } from './worktree';
 const codeExtension = /\.[cm]?[jt]sx?$/;
 const assetExtension = /\.(?:svg|png|jpe?g|gif|webp|avif|woff2?|ttf|ico)$/i;
 const sharedPackage =
-  /^(?:@construct\/(?:runtime|core|react|device-catalogue)|react(?:-dom)?|effect|@effect\/atom-react|storybook|@storybook\/[^/]+)(?:\/|$)/;
+  /^(?:@construct\/(?:runtime|core|react|device-catalogue)|react(?:-dom)?|effect|@effect\/atom-react|@testing-library\/(?:dom|user-event))(?:\/|$)/;
 const constructPackages = ['runtime', 'core', 'react', 'device-catalogue'];
 type FileEntries = { files: string[]; directories: string[] };
 type MatchFiles = (

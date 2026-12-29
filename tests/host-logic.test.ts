@@ -101,7 +101,9 @@ describe('view state and devices', () => {
     expect(storyFrameUrl('https://storybook-x.columbus.stormbird.xyz', 'a--b', v, true)).toBe(
       'https://storybook-x.columbus.stormbird.xyz/iframe.html?id=a--b&viewMode=story&sbr=1%7Eiphone18Pro%7El%7Enative',
     );
-    expect(storyFrameUrl('https://storybook-x.columbus.stormbird.xyz', 'a--b', v, false)).not.toContain('sbr');
+    expect(storyFrameUrl('https://site-x.columbus.stormbird.xyz', 'a--b', v, false, 'dark', 'phone')).toBe(
+      'https://site-x.columbus.stormbird.xyz/iframe.html?id=a--b&theme=dark&kind=phone&viewMode=story',
+    );
   });
 
   test('custom devices and fallback geometry', () => {

@@ -1,4 +1,4 @@
-import preview from '../.storybook/preview.ts';
+import preview from '../.construct/preview.ts';
 import { ToolbarView } from '../src/toolbar.view.tsx';
 
 const meta = preview.meta({ title: 'Toolbar', component: ToolbarView });

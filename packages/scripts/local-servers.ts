@@ -18,8 +18,8 @@ export async function startRenderer() {
   };
 }
 
-export async function startStorybook() {
-  const root = resolve('dist/storybook');
+export async function startSite() {
+  const root = resolve('dist/site');
   const mime: Record<string, string> = {
     '.html': 'text/html; charset=utf-8',
     '.js': 'text/javascript; charset=utf-8',

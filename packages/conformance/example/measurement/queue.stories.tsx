@@ -1,6 +1,6 @@
 import { scene, scriptPlay, seed, step } from '@construct/core';
-import type { StoryContext } from '@storybook/react';
-import preview, { after, before, loader } from '../../.storybook/preview';
+import type { StoryContext } from '@construct/react/story';
+import preview, { after, before, loader } from '../../.construct/preview';
 import { ScreenConnector } from '../task.connector';
 import { alternatives, failures, latency, MeasurementQueue } from '../task.fixtures';
 import { selection } from '../task.model';

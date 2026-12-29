@@ -4,13 +4,14 @@ description: Read before changing Construct's typed story annotations, Fixtures,
 
 # Construct format
 
-### req-cp1001: Typed CSF 4 authoring (req-cx0001)
+### req-cp1001: Typed CSF-shaped authoring (req-cx0001)
 
-Use standard addon typed annotations and `preview.type`, real `meta.story()` and `.extend()`. Legal literal Scene with Bar:
+Stories have the CSF 4 shape: `definePreview().type()`, `preview.meta()`, `meta.story()` and `.extend()` of `@construct/react/story`.
+No Storybook package is a dependency of Construct or of an adopter, and nothing builds or runs one. Story ids and names follow the CSF rules. Legal literal Scene with Bar:
 `meta.story({ ...scene({ fixtureName: "seeded", fixtures: Seeded, atoms, parameters: { construct: { bar: false } } }), args, render, play })`.
 `fixtures` type-required, `atoms` and `parameters` optional, native args/play contextual types intact. The Fixture/Scene helper combines
 its typed parameters with required `parameters.construct.fixtureName` (literal name from the helper), optional literal Bar array or
-false and loader closures. Other Storybook parameters may pass through; the Fixture name key is reserved to the helper.
+false and loader closures. Other parameters may pass through; the Fixture name key is reserved to the helper.
 Without a helper at a level use direct literal `parameters: { construct: { bar: ... } }`. With a helper, supply parameters inside
 its literal argument; no separate `parameters` property or ambiguous spread at that level (lint/AST reject, not silent overwrite).
 Preview -> meta -> story -> extend precedence merges the namespace: omitted bar inherits without writing undefined, false disables,
@@ -41,7 +42,7 @@ Apply the Frame's named override as a final slot selection, not an additional La
 acquisition; invalid/unknown/ambiguous selections leave the current state applied. A valid switch remounts after old teardown,
 acquires only selected providers, reports actual selection on ready. Preserve annotation-order composition between slots.
 
-A Script is typed reusable steps with stable selectors and bounded idle waits, composed into CSF 4 `play`. One per-Frame runner
+A Script is typed reusable steps with stable selectors and bounded idle waits, composed into `play`. One per-Frame runner
 tracks cursor/progress/errors; run executes remaining steps, step executes one, reset remounts at the start with current inputs
 (req-cp1005). No parallel Script format.
 - Verified-by: `check:verify`
@@ -68,7 +69,7 @@ Fixtures remain Layers; do not claim introspection of erased Layer types.
 `@construct/runtime` owns the production part of this contract: defineAppRuntime with seedLive, tracked, trackedStream, persistent,
 the FrameWork tag and the tagged runtime failures; its `/react` subpath owns useConstructResult and useScrollSurface
 with its context, which only a Frame provides; elsewhere the hook is inert. It depends only on Effect and, for
-`/react`, the atom binding and React; no schema, Storybook, capture-environment or source-tooling dependency. `@construct/core` and
+`/react`, the atom binding and React; no schema, Story-runtime, capture-environment or source-tooling dependency. `@construct/core` and
 `@construct/react` re-export these exact bindings, so tags, error classes and persistent annotations have one identity per installation.
 
 Dispose cancels/awaits both finite and persistent tracked evaluations, interrupts interruptible Layer construction, awaits Scope.close
@@ -106,20 +107,20 @@ references require zero differing pixels including antialiasing across fresh run
 
 Core has no framework code. React 19 uses effect/reactivity Atom and @effect/atom-react. A document session owns beforeAll setup/release
 once per document, independently of `mount(story, element, frame) -> { update(args), unmount() }`. One lifecycle hook and
-RegistryContext.Provider decorator own/bind each Frame. Actual composeStory uses factory .input/.meta.input without duplicating preview
-annotations. Compare native/portable preview/meta/story/extend, args/globals, loaders, beforeAll/beforeEach/afterEach, decorators,
-play and teardown, including native story switch. A Story renders with its native args, callbacks and elements included; the applied
+RegistryContext.Provider decorator own/bind each Frame. Core composes and runs a Story without framework code; the React adapter mounts it.
+An interactive Frame and a page of a built site use this one runtime. Compare both with the recorded CSF reference for preview/meta/story/extend, args/globals, loaders, beforeAll/beforeEach/afterEach, decorators,
+play and teardown. A run owns its cleanups and runs each once, in reverse, also after a failing one. The testing tools load only for a
+Story with play. A Story renders with its native args, callbacks and elements included; the applied
 state lists the args that are bounded JSON data, and an update cannot replace the others.
 
 `unmount()` is awaited/idempotent for its generation's story/Frame teardown: stop admission, abort supported loader/Script/update work, interrupt
-tracked evaluations/acquisition, await settlement, React unmount, remaining upstream cleanups (supported API or pinned/tested
-empty-story load drain) and acquisition Scope closure, exactly once. No late completion can mount/publish. Noncancellable work must
+tracked evaluations/acquisition, await settlement, React unmount, the remaining cleanups of the run and acquisition Scope closure, exactly once. No late completion can mount/publish. Noncancellable work must
 settle under the deadline or fail the slot; never reuse a failed session. Frame teardown leaves beforeAll active; same-document
 interactive remount retains document scope but gets fresh Frame generation/Registry/Scope. Awaited/idempotent `closeDocument()` disallows all new mounts,
 cancels/awaits pending mounts and document setup, awaits Frame teardown then beforeAll's returned async release exactly once (also with
 no active Frame), and environment cleanup. These are distinct protocol dispose scopes/ACKs; abrupt exit cannot guarantee finalizers.
 
-Normal mounts run CSF 4 play, if present, once in both consumers. In explicit Script-controlled Construct mounts the typed play
+Normal mounts run play, if present, once in both consumers. In explicit Script-controlled Construct mounts the typed play
 builder captures actual play context but executes zero steps; upstream lifecycle (including afterEach) runs once as usual.
 Run/step/reset use the same runner only in a ready controlled generation with a typed Script, no repeat loaders/hooks.
 Reject manual commands in normal mode and controlled mounts for arbitrary non-Script play. Reset remounts at cursor zero
@@ -199,7 +200,7 @@ neither, and only Connectors import the `/react` subpath. Annotation helpers com
 There is no Model-Model, Fixture-Fixture or Connector-Connector edge. A Model reads another feature's Service, a Connector reads
 several Models, stories and tests merge Fixtures, and a composition root or Scene render fills Connector slots. Diagnostics carry
 this as a hint outside their identity.
-A local import is judged by its resolved file, not its spelling. Leaving the root is a diagnostic, except `.storybook/` files, which
+A local import is judged by its resolved file, not its spelling. Leaving the root is a diagnostic, except `.construct/` files, which
 have the Story role and are not followed. Exclusions are explicit paths, always reported, and invalid when they match nothing.
 A Service key declared in more than one place under the root is a diagnostic naming both files, except between two test files, which
 share no program. Keys are read statically; a computed key is not compared but always listed. In a scoped Variant graph a
@@ -213,9 +214,9 @@ Matrix.
 
 ### req-cp1009: Knowledge and author skill (req-cx0007)
 
-Ship knowledge/effect (official v4 Effect, Layer, Schema, Atom, bindings, migration), knowledge/csf4 (official CSF 4, addon, Vitest and
+Ship knowledge/effect (official v4 Effect, Layer, Schema, Atom, bindings, migration), knowledge/csf4 (the CSF 4 shape and how its levels compose, testing-library and
 visual-test refs), knowledge/practice (layering, Connectors, Fixtures, Scripts, lint, examples). Gate every link; compile/render examples.
-construct-author teaches this style alongside official Storybook skills. Install knowledge/skill alongside the existing review skill.
+construct-author teaches this style. Install knowledge/skill alongside the existing review skill.
 - Verified-by: `check:verify`
 
 ### req-cp1010: External adopter packages (req-cx0001, req-cx0006)
@@ -223,7 +224,7 @@ construct-author teaches this style alongside official Storybook skills. Install
 One pack command produces runtime, core, react and device-catalogue tarballs and their SHA-256 list from the locked workspace. They
 contain compiled ESM and declarations, valid under strict adopter compiler options and Node's own loader, never raw TypeScript
 sources or `workspace:` ranges. Repeated runs with the pinned toolchain yield identical bytes; packing publishes nothing. Packages
-whose identity crosses adopter code (Effect, the atom binding, React, Storybook) are peers. Construct packages are exact-version
+whose identity crosses adopter code (Effect, the atom binding, React) are peers, and so is Vite, which builds the site. Construct packages are exact-version
 optional peers of each other, so tarballs installed by URL resolve to one copy without a registry lookup.
 
 Core ships the `construct-authoring` bin: the req-cp1008 checker for a given root and tsconfig, without the service, renderer or
@@ -231,7 +232,13 @@ network. An optional committed JSON baseline is a ratchet. Identity is file plus
 position. New diagnostics fail; fixed ones fail until the file shrinks. The explicit update only shrinks it unless growth is also
 explicitly allowed, and a refused update leaves the file unchanged. Usage and input errors are distinct from diagnostics.
 
-Core also ships the `construct-stories` bin. Given a built Storybook and a Chromium executable it renders every Story in its own
+React ships the `construct-build` bin: Vite alone builds the Stories of given directories to a static site with `iframe.html?id=<story>`,
+an `index.html` list, given directories of static files, and `construct.json`. That manifest has the Stories with their source files,
+the devices that Canvas documents declare for them, and a build id derived from every served byte, so readers never run the site to know
+its content. A page publishes the phase, end and problems of its Story in one global. The build reads no application Vite configuration. A preview
+without `reactLifecycle()` runs its Stories on the real clock, without Fixtures, idle or error boundary.
+
+Core also ships the `construct-stories` bin. Given such a site and a Chromium executable it renders every Story in its own
 browser context and fails on render, play, uncaught and console errors, failed reports, a missing Service (named with Story and
 reader), and an undeclared empty or wrongly declared Story. It applies the Canvas idle rule to
 animations: an endless CSS animation is accepted and listed. Given Canvas documents, it renders a Story once for every distinct
@@ -249,6 +256,6 @@ dependency. Protocol calls, Stories and the run have deadlines; unreached Storie
 and deletes only the one temporary directory it created, never a path derived from its contents.
 
 Gate a consumer outside the workspace that installs the served tarballs with a frozen lockfile, typechecks, builds a production
-bundle and a Storybook, and runs both bins. That bundle contains no Storybook, zod, fake-timer, TypeScript or non-runtime Construct module and stays
+bundle and a site, and runs every bin. That bundle contains no testing-library, zod, fake-timer, TypeScript or non-runtime Construct module and stays
 below 95 KiB gzip with React external.
 - Verified-by: `check:verify`

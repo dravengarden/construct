@@ -46,8 +46,8 @@ try {
     read('example/task.stories.tsx')
       .replace('import { emptyFixture,', 'import { bindAction, emptyFixture,')
       .replace(
-        "import type { StoryContext } from '@storybook/react';",
-        "import type { StoryContext } from '@storybook/react';\nimport { Effect } from 'effect';",
+        "import type { StoryContext } from '@construct/react/story';",
+        "import type { StoryContext } from '@construct/react/story';\nimport { Effect } from 'effect';",
       )
       .replace(
         '    parameters: { construct: { bar: false } },',

@@ -803,7 +803,7 @@ try {
     await republish();
     const reloaded = await waitFor(
       'reload after a new build',
-      () => evalIn<boolean>(`document.body.innerText.includes('Storybook updated')`),
+      () => evalIn<boolean>(`document.body.innerText.includes('Site updated')`),
       90_000,
     ).catch(() => false);
     const ready = await waitFor('bridge ready', async () => ((await hostState()).ready ? true : null), 60_000).catch(

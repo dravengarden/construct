@@ -72,11 +72,19 @@ function expectClean() {
   const pid = Number(readFileSync(join(scratch, 'pid'), 'utf8'));
   expect(() => process.kill(pid, 0)).toThrow(/ESRCH/);
 }
-function storybook(ids: readonly string[]) {
-  const directory = join(scratch, 'storybook');
+function site(ids: readonly string[]) {
+  const directory = join(scratch, 'site');
   mkdirSync(directory, { recursive: true });
-  const entries = Object.fromEntries(ids.map((id) => [id, { type: 'story', id, title: 'T', name: id, tags: [] }]));
-  writeFileSync(join(directory, 'index.json'), JSON.stringify({ v: 5, entries }));
+  const stories = ids.map((id) => ({
+    id,
+    title: 'T',
+    name: id,
+    file: 'a.stories.tsx',
+    exported: id,
+    tags: [],
+    devices: [],
+  }));
+  writeFileSync(join(directory, 'construct.json'), JSON.stringify({ version: 1, buildId: '0'.repeat(64), stories }));
   return directory;
 }
 
@@ -181,7 +189,7 @@ describe('checkStories', () => {
   it('bounds each story and the whole run when a page never answers', async () => {
     const started = performance.now();
     const report = await checkStories({
-      storybook: storybook(['a--1', 'a--2', 'a--3']),
+      site: site(['a--1', 'a--2', 'a--3']),
       chromium: fakeBrowser(mute),
       jobs: 1,
       storyTimeoutMs: 400,
@@ -218,7 +226,7 @@ function receive({ id, method, params, sessionId }) {
   const devices = (story: string, ...ids: DeviceId[]) => new Map([[story, ids.map(deviceWindow)]]);
   const run = (until: number, windows?: ReadonlyMap<string, readonly StoryWindow[]>) =>
     checkStories({
-      storybook: storybook(['a--1']),
+      site: site(['a--1']),
       chromium: fakeBrowser(responsive(until, join(scratch, 'log'))),
       jobs: 1,
       ...(windows ? { windows } : {}),
@@ -313,7 +321,7 @@ function receive({ id, method, params, sessionId }) {
     );
     const check = async (options: { idleTimeoutMs?: number }) => {
       rmSync(log, { force: true });
-      await checkStories({ storybook: storybook(['a--1']), chromium: fakeBrowser(body), jobs: 1, ...options });
+      await checkStories({ site: site(['a--1']), chromium: fakeBrowser(body), jobs: 1, ...options });
       return readFileSync(log, 'utf8');
     };
     expect(await check({})).not.toContain('__constructIdleLimitMs');
@@ -330,14 +338,14 @@ function receive({ id, method, params, sessionId }) {
         pictures: directory(),
         ...options,
         // Both write to a fixed place, so only one may be made.
-        storybook: options.storybook ?? storybook(['a--1']),
+        site: options.site ?? site(['a--1']),
         chromium: options.chromium ?? fakeBrowser(responsive(2000, join(scratch, 'log'))),
       });
 
     it('writes one per rendering, named after story, device and settings', async () => {
       const dark = frameWindow({ device: 'iphone18Pro', shell: 'pwa', theme: 'dark', textScale: 1.5 });
       const report = await pictures({
-        storybook: storybook(['a--1', 'a--2']),
+        site: site(['a--1', 'a--2']),
         windows: new Map([['a--1', [deviceWindow('iphone18Pro'), dark]]]),
       });
       const names = ['a--1@iphone18Pro.png', 'a--1@iphone18Pro@pwa@dark@text-1.5.png', 'a--2@default.png'];
@@ -358,9 +366,11 @@ function receive({ id, method, params, sessionId }) {
 
     it('never writes outside its directory', async () => {
       for (const id of ['../a--1', 'a/../../b', 'a\\b', '.a', 'a\u0000b'])
-        await expect(pictures({ storybook: storybook([id]) }), id).rejects.toThrow(/cannot name a picture/);
+        await expect(pictures({ site: site([id]) }), id).rejects.toThrow(
+          /cannot name a picture|unsupported construct\.json/,
+        );
       expect(existsSync(directory())).toBe(false);
-      await expect(pictures({ storybook: storybook(['A--1', 'a--1']) })).rejects.toThrow(/the same picture/);
+      await expect(pictures({ site: site(['A--1', 'a--1']) })).rejects.toThrow(/the same picture/);
 
       // A link with the name of a picture is replaced, not followed.
       const outside = join(scratch, 'outside.png');
@@ -396,7 +406,7 @@ function receive({ id, method, params, sessionId }) {
 
   it('counts each device against the total time, and reports the ones it did not reach', async () => {
     const report = await checkStories({
-      storybook: storybook(['a--1']),
+      site: site(['a--1']),
       chromium: fakeBrowser(mute),
       jobs: 1,
       storyTimeoutMs: 400,
@@ -412,7 +422,7 @@ function receive({ id, method, params, sessionId }) {
   it('stops the browser when the caller aborts', async () => {
     const abort = new AbortController();
     const run = checkStories({
-      storybook: storybook(['a--1']),
+      site: site(['a--1']),
       chromium: fakeBrowser(mute),
       signal: abort.signal,
     });
@@ -421,11 +431,11 @@ function receive({ id, method, params, sessionId }) {
     expectClean();
   });
 
-  it('rejects an empty Storybook, which would pass a gate without checking anything', async () => {
-    await expect(checkStories({ storybook: storybook([]), chromium: '/nonexistent' })).rejects.toBeInstanceOf(
+  it('rejects an empty site, which would pass a gate without checking anything', async () => {
+    await expect(checkStories({ site: site([]), chromium: '/nonexistent' })).rejects.toBeInstanceOf(
       StoryCheckInputError,
     );
-    await expect(readStories(scratch)).rejects.toThrow(/Not a built Storybook/);
+    await expect(readStories(scratch)).rejects.toThrow(/Not a site built by construct-build/);
   });
 });
 
@@ -437,14 +447,12 @@ export default c({ title: 'A', sections: [section('S', [${frames}]), section('T'
   function project(files: Record<string, string>) {
     const root = join(scratch, 'project');
     const story = (name: string) => ({
-      ...{ type: 'story', id: `a--${name.toLowerCase()}`, title: 'A', name, tags: [] },
-      ...{ importPath: './ui/a.stories.tsx', exportName: name },
+      ...{ id: `a--${name.toLowerCase()}`, title: 'A', name, tags: [], devices: [] },
+      ...{ file: 'ui/a.stories.tsx', exported: name },
     });
     mkdirSync(join(root, 'out'), { recursive: true });
-    writeFileSync(
-      join(root, 'out/index.json'),
-      JSON.stringify({ v: 5, entries: { 1: story('One'), 2: story('Two') } }),
-    );
+    const manifest = { version: 1, buildId: '0'.repeat(64), stories: [story('One'), story('Two')] };
+    writeFileSync(join(root, 'out/construct.json'), JSON.stringify(manifest));
     for (const [name, text] of Object.entries(files)) {
       mkdirSync(dirname(join(root, name)), { recursive: true });
       writeFileSync(join(root, name), text);
@@ -453,7 +461,10 @@ export default c({ title: 'A', sections: [section('S', [${frames}]), section('T'
   }
   const read = async (root: string, ...paths: string[]) =>
     Object.fromEntries(
-      [...(await declaredWindows(join(root, 'out'), paths, root))].map(([id, all]) => [id, all.map(windowName)]),
+      [...declaredWindows(await readStories(join(root, 'out')), paths, root)].map(([id, all]) => [
+        id,
+        all.map(windowName),
+      ]),
     );
 
   it('collects each device of a story once, in the order of its Frames', async () => {
@@ -486,7 +497,7 @@ export default c({ title: 'A', sections: [section('S', [${frames}]), section('T'
           .join(', '),
       ),
     });
-    const windows = (await declaredWindows(join(root, 'out'), ['ui'], root)).get('a--one')!;
+    const windows = declaredWindows(await readStories(join(root, 'out')), ['ui'], root).get('a--one')!;
     expect(windows.map(windowName)).toEqual([
       'iphone18Pro',
       'ipadMini',
@@ -504,7 +515,7 @@ export default c({ title: 'A', sections: [section('S', [${frames}]), section('T'
       'none/a.ts': '',
     });
     for (const [path, message] of [
-      ['ui', /ui\/a\.canvas\.ts:3: Frame "t" shows Two from \.\/gone\.stories, which is not in the Storybook/],
+      ['ui', /ui\/a\.canvas\.ts:3: Frame "t" shows Two from \.\/gone\.stories, which is not in the site/],
       ['bad', /bad\/a\.canvas\.ts:3:\d+: Unknown catalogue device/],
       ['none', /No Canvas document/],
       ['absent', /No Canvas document/],
@@ -532,7 +543,6 @@ describe('story problems', () => {
     expect(
       distinctProblems([
         { kind: 'render error', message: 'TypeError: x is undefined' },
-        { kind: 'console error', message: "Error rendering story 'a--b':" },
         { kind: 'console error', message: 'TypeError: x is undefined\n    at Story (a.js:1:2)' },
         { kind: 'console error', message: 'something else' },
       ]),
@@ -558,7 +568,7 @@ describe('story problems', () => {
   });
 
   it('names the options for a page that was not idle in time, and for nothing else', () => {
-    const message = 'IdleTimeout: not idle after 6006 ms, waiting for native Storybook a--1';
+    const message = 'IdleTimeout: not idle after 6006 ms, waiting for Story a--1';
     const problems = [
       { kind: 'play function', message },
       { kind: 'console error', message: 'something else' },

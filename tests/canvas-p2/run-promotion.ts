@@ -309,12 +309,12 @@ export function PanelFrame({ children }: { children: ReactNode }) {
     )
     .replace('    alternatives,\n    latency,', '    alternatives: { empty: alternatives.empty },\n    latency,')
     .replace("args: { title: 'Overview tasks' }", "args: { title: 'Materialized tasks' }");
-  const preview = mread('.storybook/preview.tsx')
+  const preview = mread('.construct/preview.tsx')
     .replaceAll(/from '\.\.\/([^']+)'/g, "from '~/$1'")
     .replaceAll(/import '\.\.\/([^']+)'/g, "import '~/$1'");
   const brief = 'example/drafts/materialized/winner';
   mput(`${brief}/example/task.stories.tsx`, story);
-  mput(`${brief}/.storybook/preview.tsx`, preview);
+  mput(`${brief}/.construct/preview.tsx`, preview);
   mput(
     draft('materialized'),
     descriptor({
@@ -322,7 +322,7 @@ export function PanelFrame({ children }: { children: ReactNode }) {
       fixture: 'huge',
       modules: [
         { from: '../../task.stories.tsx', to: './winner/example/task.stories.tsx' },
-        { from: '../../../.storybook/preview.tsx', to: './winner/.storybook/preview.tsx' },
+        { from: '../../../.construct/preview.tsx', to: './winner/.construct/preview.tsx' },
       ],
     }),
   );

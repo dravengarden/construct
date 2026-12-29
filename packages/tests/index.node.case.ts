@@ -126,7 +126,7 @@ it('compiled indexer never resolves, opens or executes adopter Story modules', (
 });
 
 const bar = `[{id:'root',type:'Bar',children:[]}]`;
-const previewSource = `import {definePreview as dp} from '@storybook/react-vite';
+const previewSource = `import {definePreview as dp} from '@construct/react/story';
 import {fixtureAnnotation as fx} from '@construct/core';
 export default dp({...fx({fixtureName:'preview',fixtures:OpaqueLayer,parameters:{construct:{bar:${bar}}}})}).type<{}>();`;
 const metaSource = `import preview from './preview';

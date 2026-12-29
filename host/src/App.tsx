@@ -70,7 +70,7 @@ const STATE_LABEL: Record<ReviewSummary['state'], string> = {
   ok: 'ok',
   invalid: 'file has errors',
   missing: 'file missing',
-  unreachable: 'Storybook unreachable',
+  unreachable: 'site unreachable',
   loading: 'loading',
 };
 
@@ -185,6 +185,7 @@ export function App() {
           fullBleed ? { ...view, shell: pwaHost ? 'pwa' : 'browser', orientation: 'portrait' } : view,
           reviewMode,
           hostScheme,
+          device.kind,
         )
       : null;
   const frameKey = `${frameUrl ?? ''}#${frameNonce}`;
@@ -234,7 +235,7 @@ export function App() {
         onReload: (frameId, reason) => {
           if (frameId !== activeFrameIdRef.current) return;
           setFrameNonce((n) => n + 1);
-          if (reason === 'source_build') notify('Storybook updated — reloaded in place');
+          if (reason === 'source_build') notify('Site updated — reloaded in place');
         },
         onToastChange: (toasts) => setFrameToasts(toasts),
         onTelemetry: (ev) => {
@@ -322,7 +323,7 @@ export function App() {
         const boardsChanged = JSON.stringify(d.boards) !== JSON.stringify(before.boards);
         if (buildChanged) {
           if (activeFrameIdRef.current) recovery.reportSourceUpdate(activeFrameIdRef.current, 'build');
-          else notify('Storybook updated — reloaded in place');
+          else notify('Site updated — reloaded in place');
         } else if (boardsChanged && activeFrameIdRef.current) {
           recovery.reportSourceUpdate(activeFrameIdRef.current, 'index');
         }
@@ -760,7 +761,7 @@ export function App() {
       ...reviews.map((r) => ({
         id: r.id,
         label: r.title,
-        detail: `${r.state === 'ok' ? '' : `${STATE_LABEL[r.state]} · `}${r.boardCount} boards${r.bridge || r.state !== 'ok' ? '' : ' · no bridge'} · ${r.path}`,
+        detail: `${r.state === 'ok' ? '' : `${STATE_LABEL[r.state]} · `}${r.boardCount} boards${r.bridge || r.site || r.state !== 'ok' ? '' : ' · no bridge'} · ${r.path}`,
         group: r.state === 'ok' ? 'Reviews' : 'Needs attention',
         badge: (
           <Box sx={{ display: 'flex', gap: 0.5 }}>
@@ -807,7 +808,7 @@ export function App() {
     stateActions && rv && rv.state !== 'ok' && rv.boards.length > 0 ? <ReviewStateBanner {...stateActions} /> : null;
   const banner =
     stateBanner ??
-    (rv && rv.state === 'ok' && (!rv.bridge || bridgeMissing) ? (
+    (rv && rv.state === 'ok' && ((!rv.bridge && !rv.site) || bridgeMissing) ? (
       <Alert severity="warning" sx={{ position: 'absolute', top: 12, left: 12, right: 12, zIndex: 10, py: 0 }}>
         {rv.bridge
           ? 'The story did not answer the review handshake; showing it in plain mode (no shims or controls).'

@@ -1,30 +1,30 @@
 #!/usr/bin/env node
-// Story render gate for adopters: a built Storybook and a Chromium executable
+// Story render gate for adopters: a built site and a Chromium executable
 // are the only inputs. No Construct service and no browser download.
 import { accessSync, constants, statSync } from 'node:fs';
 import { availableParallelism } from 'node:os';
 import { parseArgs } from 'node:util';
 import { BrowserError } from './browser';
-import { checkStories, StoryCheckInputError, type StoryResult, windowName } from './story-check';
+import { checkStories, readStories, StoryCheckInputError, type StoryResult, windowName } from './story-check';
 
-const USAGE = `Usage: construct-stories --storybook <dir> --chromium <file> [--story <id>]...
+const USAGE = `Usage: construct-stories --site <dir> --chromium <file> [--story <id>]...
                          [--canvas <path>]... [--pictures <dir>] [--jobs <n>] [--timeout <s>] [--settle <s>] [--total-timeout <s>]
                          [--idle-timeout <s>]
                          [--chromium-arg <arg>]... [--json]
 
-Renders every story of a built Storybook and fails on a render error, an
+Renders every story of a built site and fails on a render error, an
 uncaught error, a console error, a failed play function, a missing Service, or
 a story that shows nothing without the tag 'renders-nothing'. An endless CSS
 animation is accepted and listed; a finite one is waited for.
 
-  --storybook <dir>    output directory of "storybook build"
+  --site <dir>         output directory of construct-build
   --chromium <file>    Chromium or Chrome executable
   --story <id>         check only this story; repeatable
   --canvas <path>      Canvas document (*.canvas.ts), or a directory to search for
                        them; repeatable. A story is rendered on every device that
                        its Canvas Frames declare, instead of the default window of
                        1280x800, and must pass on each. Run it in the directory
-                       where the Storybook was built. The orientation, shell,
+                       where the site was built. The orientation, shell,
                        theme, textScale and reducedMotion of a Frame are applied
   --pictures <dir>     write one PNG per rendering into this directory, which is
                        created if needed: <story>@<device>[@<setting>]....png
@@ -55,7 +55,7 @@ function parse(args: string[]) {
       strict: true,
       allowPositionals: false,
       options: {
-        storybook: { type: 'string' },
+        site: { type: 'string' },
         chromium: { type: 'string' },
         story: { type: 'string', multiple: true },
         canvas: { type: 'string', multiple: true },
@@ -88,10 +88,9 @@ async function main(args: string[]): Promise<number> {
     console.log(USAGE);
     return 0;
   }
-  const { storybook, chromium } = values;
-  if (!storybook || !chromium) throw new UsageError('--storybook and --chromium are required');
-  if (!statSync(storybook, { throwIfNoEntry: false })?.isDirectory())
-    throw new UsageError(`Not a directory: ${storybook}`);
+  const { site, chromium } = values;
+  if (!site || !chromium) throw new UsageError('--site and --chromium are required');
+  if (!statSync(site, { throwIfNoEntry: false })?.isDirectory()) throw new UsageError(`Not a directory: ${site}`);
   try {
     if (!statSync(chromium).isFile()) throw new Error('not a file');
     accessSync(chromium, constants.X_OK);
@@ -116,10 +115,10 @@ async function main(args: string[]): Promise<number> {
   const started = performance.now();
   try {
     const windows = values.canvas
-      ? await (await import('./story-devices')).declaredWindows(storybook, values.canvas)
+      ? await (await import('./story-devices')).declaredWindows(await readStories(site), values.canvas)
       : undefined;
     const result = await checkStories({
-      storybook,
+      site,
       chromium,
       ...(windows ? { windows } : {}),
       ...(values.pictures ? { pictures: values.pictures } : {}),

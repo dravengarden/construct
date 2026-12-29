@@ -20,7 +20,7 @@ export const design = (
 ) => `import { canvas, section, frame, variants } from '@construct/core/canvas';
 import { Base } from './screen.stories';
 export default canvas({title:'Same title',sections:[section('Main',[${names.map((n) => `frame(${JSON.stringify(n)},Base,{device:'iphone18Pro'})`).join(',')}${variant ? ',variants(Base,"./drafts/brief/*.variant.tsx")' : ''}])]});`;
-export const preview = `import {definePreview} from '@storybook/react-vite';import type {ConstructParameters} from '@construct/core';export default definePreview({addons:[]}).type<{parameters:ConstructParameters}>();`;
+export const preview = `import {definePreview} from '@construct/react/story';import type {ConstructParameters} from '@construct/core';export default definePreview({}).type<{parameters:ConstructParameters}>();`;
 export const stories = `import preview from './preview';import {fixtureAnnotation,emptyFixture} from '@construct/core';
 function Pure({count}:{count:number}) {return <div>{count}</div>;}
 const meta=preview.meta({title:'Example',component:Pure,parameters:{construct:{bar:false}}});export default meta;

@@ -19,8 +19,8 @@ export const label=Atom.make('local');
 `,
   );
   put(
-    '.storybook/preview.tsx',
-    read('.storybook/preview.tsx')
+    '.construct/preview.tsx',
+    read('.construct/preview.tsx')
       .replace(
         'type ConstructParameters, fixtureAnnotation',
         'type ConstructParameters, bindSetting, fixtureAnnotation',

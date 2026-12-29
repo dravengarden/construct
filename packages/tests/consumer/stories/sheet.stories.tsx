@@ -1,6 +1,6 @@
 import { emptyFixture, scene } from '@construct/core';
-import type { StoryContext } from '@storybook/react';
-import preview from '../.storybook/preview.ts';
+import type { StoryContext } from '@construct/react/story';
+import preview from '../.construct/preview.ts';
 import { ItemsConnector } from '../src/items.connector.tsx';
 import { Sheet } from '../src/sheet.frame.tsx';
 import { Seeded } from './items.fixtures.ts';

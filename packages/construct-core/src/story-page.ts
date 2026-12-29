@@ -16,56 +16,9 @@ export interface StoryState {
 }
 export const STORY_STATE = '__constructStoryState';
 
-export function observeStory(stateKey: string, probeKey: string): void {
-  type Channel = { on(event: string, listener: (...args: never[]) => void): void };
-  type Failure = { name?: string; message?: string; title?: string; description?: string };
-  const problems: { kind: string; message: string }[] = [];
-  let finished = false;
-  let phase = 'loading the preview';
+export function observeStory(stateKey: string, probeKey: string, statusKey: string): void {
+  const caughtErrors: { kind: string; message: string }[] = [];
   let revision = 0;
-  const add = (kind: string, message: string) => problems.push({ kind, message: message.slice(0, 2000) });
-  const text = (error: Failure | undefined) =>
-    error?.title ?? (error?.message ? `${error.name ? `${error.name}: ` : ''}${error.message}` : 'unknown error');
-
-  const attached = new WeakSet<object>();
-  function attach(channel: Channel) {
-    if (attached.has(channel)) return;
-    attached.add(channel);
-    channel.on('storyRenderPhaseChanged', (event: { newPhase: string }) => {
-      phase = event.newPhase;
-    });
-    channel.on('storyErrored', (error: Failure) => add('render error', text(error)));
-    channel.on('storyThrewException', (error: Failure) => add('render error', text(error)));
-    channel.on('playFunctionThrewException', (error: Failure) => add('play function', text(error)));
-    channel.on('unhandledErrorsWhilePlaying', (errors: Failure[]) => {
-      for (const error of errors) add('uncaught error', text(error));
-    });
-    channel.on('storyMissing', () => {
-      add('render error', 'Storybook cannot load this story');
-      finished = true;
-    });
-    channel.on('configError', (error: Failure) => {
-      add('render error', `preview configuration: ${text(error)}`);
-      finished = true;
-    });
-    channel.on('storyFinished', (event: { status: string; reporters?: { type: string; status: string }[] }) => {
-      for (const report of event.reporters ?? [])
-        if (report.status === 'failed') add('story report', `${report.type} failed`);
-      if (event.status === 'error' && !problems.length) add('render error', 'Storybook reports a failed story');
-      finished = true;
-    });
-  }
-  // Storybook publishes its channel here before it renders anything.
-  let channel: Channel | undefined;
-  Object.defineProperty(globalThis, '__STORYBOOK_ADDONS_CHANNEL__', {
-    configurable: true,
-    enumerable: true,
-    get: () => channel,
-    set: (value: Channel) => {
-      channel = value;
-      if (value) attach(value);
-    },
-  });
   new MutationObserver(() => {
     revision++;
   }).observe(document, { childList: true, attributes: true, characterData: true, subtree: true });
@@ -114,13 +67,8 @@ export function observeStory(stateKey: string, probeKey: string): void {
       }
       return [...node.childNodes].some(visit);
     }
-    // Portals are siblings of the story root; Storybook's own panels are not
-    // part of the story.
-    for (const element of document.body?.children ?? []) {
-      if (/(?:^|\s)sb-/.test(element.getAttribute('class') ?? '')) continue;
-      if (element.id !== 'storybook-root' && element.id.startsWith('storybook-')) continue;
-      if (visit(element)) return 'content';
-    }
+    // Portals are siblings of the story root.
+    for (const element of document.body?.children ?? []) if (visit(element)) return 'content';
     return paint ? 'paint' : 'nothing';
   }
 
@@ -149,13 +97,17 @@ export function observeStory(stateKey: string, probeKey: string): void {
         else if (css) endless.add(name);
         else busy.push(`animation without an end: ${name}`);
       }
-      // The Frame's error boundary keeps a render error from Storybook.
+      // The Frame's error boundary shows an error that a later update caused.
       const caught = document.querySelector('[data-construct-render-error]')?.textContent;
-      if (caught && !problems.some((problem) => problem.message === caught)) add('render error', caught);
+      if (caught && !caughtErrors.some((problem) => problem.message === caught))
+        caughtErrors.push({ kind: 'render error', message: caught.slice(0, 2000) });
+      const status = Reflect.get(globalThis, statusKey) as
+        | { phase: string; finished: boolean; problems: { kind: string; message: string }[] }
+        | undefined;
       return {
-        finished,
-        phase,
-        problems,
+        finished: status?.finished ?? false,
+        phase: status?.phase ?? 'loading the preview',
+        problems: [...(status?.problems ?? []), ...caughtErrors],
         missing: probe?.missing() ?? [],
         busy,
         endless: [...endless],

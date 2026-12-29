@@ -25,7 +25,7 @@ sites. Proceed to P1 only with the explicit parent amendments below.
 
 ## Environment and reproduction
 
-Run `nix develop -c bash spike/s1/scripts/verify.sh` (see [README](README.md)).
+The spike itself is in the Git history, up to commit `3bdae62`; run `spike/s1/scripts/verify.sh` there.
 The experiment uses the actual published versions resolved on 2026-12-10:
 Effect and @effect/atom-react **4.2.1**, React/ReactDOM **19.3.1**,
 Storybook and @storybook/react-vite **11.0.4** (CSF4 factories),

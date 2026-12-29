@@ -1,5 +1,5 @@
 import { useEffect, useRef } from 'react';
-import preview from '../.storybook/preview.ts';
+import preview from '../.construct/preview.ts';
 
 const meta = preview.meta({ title: 'Settings' });
 export default meta;

@@ -115,15 +115,15 @@ Production modules import `defineAppRuntime`, `tracked`, `trackedStream`,
 import `useConstructResult` and `useScrollSurface` from
 `@construct/runtime/react`. That package carries only Effect and the React atom binding. `@construct/core` and
 `@construct/react` re-export the same bindings but also load schemas,
-Storybook and the capture environment, so import them only from Fixtures,
+the Story runtime and the capture environment, so import them only from Fixtures,
 Stories, Canvases and preview configuration. `useScrollSurface` names a
 scroll container for synchronized Variant comparison; outside a Construct
 Frame it does nothing.
 
 ## Real examples
 
-These files are type-checked and rendered through the same actual CSF 4
-exports in the native Storybook and portable adapter:
+These files are type-checked and rendered through the same
+exports in an interactive Frame and in a built site:
 
 - [Pure View](../../packages/conformance/example/task.view.tsx)
   and [pure story without Bar](../../packages/conformance/example/plain.stories.tsx).
@@ -174,7 +174,7 @@ Use `seed(atom, value)` separately for standalone UI atoms; the Frame
 retains seeds through async setup and resets them on remount.
 
 Use `scriptPlay` with typed steps and stable accessible selectors or test ids.
-Normal Storybook/Construct mounts execute play once; controlled Construct
+Normal mounts execute play once; controlled Construct
 mounts bind its context without executing steps. Run/step use that runner
 and await idle; reset/update remount with the current declared inputs,
 not transient state. Update is not an in-place render promise.
@@ -222,7 +222,7 @@ not block idle; finite child work still does. Idle observes tracked finite
 work, pending atoms, task/commit turns, fonts, images and supported animations.
 Capture requires fresh documents. Default CSS animations/transition end
 immediately; explicitly named finite CSS opt-ins are driven by virtual time.
-On a Canvas and in Storybook, idle waits for a finite animation but not for a
+On a Canvas and in a built site, idle waits for a finite animation but not for a
 CSS animation without an end, such as a spinner or the focus ripple of a
 component library: it has no settled state. An endless script animation
 (`element.animate`) blocks idle, and the `IdleTimeout` names it; use CSS or
@@ -259,17 +259,15 @@ an omitted one is not fetched for you:
 ```json
 {
   "dependencies": {
-    "@construct/runtime": "https://…/construct-runtime-0.3.1.tgz",
+    "@construct/runtime": "https://…/construct-runtime-0.4.0.tgz",
     "@effect/atom-react": "4.2.1",
     "effect": "4.2.1"
   },
   "devDependencies": {
-    "@construct/core": "https://…/construct-core-0.3.1.tgz",
-    "@construct/device-catalogue": "https://…/construct-device-catalogue-0.3.1.tgz",
-    "@construct/react": "https://…/construct-react-0.3.1.tgz",
-    "@storybook/react": "11.0.4",
-    "@storybook/react-vite": "11.0.4",
-    "storybook": "11.0.4"
+    "@construct/core": "https://…/construct-core-0.4.0.tgz",
+    "@construct/device-catalogue": "https://…/construct-device-catalogue-0.4.0.tgz",
+    "@construct/react": "https://…/construct-react-0.4.0.tgz",
+    "vite": "8.4.2"
   }
 }
 ```
@@ -290,7 +288,7 @@ Exit codes are 0 pass, 1 diagnostics or stale baseline, 2 usage or input error.
 
 A relative import and an alias of the same file are the same edge. Code outside
 `--root` cannot be checked, so importing it is a diagnostic, except that
-stories and tests may import Storybook's own configuration (`.storybook/`)
+stories and tests may import the preview configuration (`.construct/`)
 beside the root. Import the preview relatively in stories: the Canvas index
 reads that import literally and accepts no alias.
 
@@ -321,16 +319,39 @@ gone or has gained a layer. `--update` removes stale entries but never adds
 one, because only a person can give the reason. Record a component that you
 have not migrated yet the same way.
 
+### Build the site of a repository
+
+`construct-build` writes every Story as a page of a static site, which the
+check below and a Construct review read. It needs only Vite:
+
+```sh
+construct-build --stories src --out out/site --public out/stage:/app
+```
+
+- `--stories` is a directory with `*.stories.tsx` files and can be repeated.
+  `.construct/preview.ts(x)` below `--root` (the current directory) is the
+  preview. An optional `.construct/vite.config.ts` adds plugins and aliases; the
+  build does not read the configuration of your application.
+- `--public <from>:<at>` copies a directory of static files to a path of the site.
+- The site has `iframe.html?id=<story>`, a plain list in `index.html`, and
+  `construct.json`: the Stories, the devices that Canvas documents declare for
+  them, and a build id that changes exactly when a served byte changes. Nothing
+  has to run the site to know what is in it.
+- `--serve <port>` instead of `--out` serves the same pages from their sources on
+  127.0.0.1, and a change reloads them.
+- Every Story file is a chunk of its own, and the testing tools load only for a
+  Story with a `play` function.
+
 ### Check every story
 
 Two branches can each pass their gates and still break a story together: a
 Connector starts to read a Service that another feature's stories do not
 provide. Typecheck cannot see it, because a story erases the requirement. Build
-Storybook and render everything:
+the site and render everything:
 
 ```sh
-storybook build --output-dir storybook-static
-construct-stories --storybook storybook-static --chromium "$(command -v chromium)"
+construct-build --stories src --out out/site
+construct-stories --site out/site --chromium "$(command -v chromium)"
 ```
 
 ```text
@@ -356,7 +377,7 @@ narrow screens does not exist. Do not declare such a story empty. Give it a
 Canvas Frame with its device, and pass the Canvas documents:
 
 ```sh
-construct-stories --storybook storybook-static --chromium "$(command -v chromium)" --canvas src
+construct-stories --site out/site --chromium "$(command -v chromium)" --canvas src
 ```
 
 ```text
@@ -367,8 +388,8 @@ Rendered on: default window (39), iphone18Pro (3), desktop-1512 (1)
 ```
 
 - `--canvas` takes a `*.canvas.ts` file or a directory to search, and can be
-  repeated. Run it in the directory where the Storybook was built. A Frame whose
-  story is not in the Storybook is an error, never a silent fallback.
+  repeated. Run it in the directory where the site was built. A Frame whose
+  story is not in the site is an error, never a silent fallback.
 - A story is rendered once for **every** distinct combination of device and
   settings that its Frames declare, and must pass in each. It is then not rendered in the default window; declare
   a desktop device to keep a wide rendering. Other stories use the default.
@@ -417,9 +438,13 @@ interactive Canvas applies only `theme`: there the reviewer chooses the
 orientation and the shell, and text size and motion are those of their browser.
 
 - **Theme.** The check changes the media feature, nothing else. An environment
-  prelude that always passes `theme: 'light'` keeps `color-scheme: light`; read
-  the media feature there, as the
-  [consumer fixture](../../packages/tests/consumer/.storybook/environment.ts) does.
+  prelude that always passes `theme: 'light'` keeps `color-scheme: light`; pass
+  `pageTheme()` there, as the
+  [consumer fixture](../../packages/tests/consumer/.construct/environment.ts) does. A frame inside the review page cannot
+  set that feature for a story of another origin. The review page and its
+  pictures therefore open a story with `?theme=dark&kind=phone` as well; `pageTheme()`
+  takes the address before the media feature. `kind` is `phone`, `tablet` or
+  `desktop`, for an application that chooses its layout by the pointer.
 - **Text size.** `textScale: 1.5` is what a reader gets who sets the browser's
   default font size to 24 px. It scales `rem` and `em` sizes that start from the
   default, the keywords such as `medium`, form controls and unstyled text, and
@@ -463,7 +488,7 @@ interactive Canvas it has no safe area unless the story copies them.
 #### Pictures
 
 ```sh
-construct-stories --storybook storybook-static --chromium "$(command -v chromium)" \
+construct-stories --site out/site --chromium "$(command -v chromium)" \
   --canvas src --pictures out/pictures
 ```
 
@@ -494,14 +519,14 @@ review, or as input to a comparison of your own; the command compares nothing.
 `--timeout` limits one story and `--total-timeout` the run; stories that were
 not reached fail it.
 
-`--idle-timeout` is the real time that one page may take to become idle: to run its
-story, and at each step of a Script. The default of 6 seconds is enough for a
-single page. The same-origin pages of a story share one thread and start one after
+`--idle-timeout` is the real time that one page may take to become idle after each
+step of a Script. The work of a step itself is only limited by `--timeout`. The
+default of 6 seconds is enough for a single page. The same-origin pages of a story share one thread and start one after
 the other, so a board of 40 pages can need more, and all the more when other
 stories run at the same time:
 
 ```sh
-construct-stories --storybook storybook-static --chromium "$(command -v chromium)" \
+construct-stories --site out/site --chromium "$(command -v chromium)" \
   --idle-timeout 20
 ```
 
@@ -509,7 +534,7 @@ It applies to the story and to every page in it, and must be less than `--timeou
 (30 by default), which you may have to raise too. It is only a limit: a story that
 is ready earlier does not wait for it, and a page that never becomes idle fails
 after it, with the work it was waiting for. It does not change virtual time. The
-Storybook must be built with version 0.3.1 or later.
+site must be built with version 0.3.1 or later.
 
 The browser is any Chromium or Chrome; the command
 downloads nothing. In a container without sandbox support add

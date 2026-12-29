@@ -80,7 +80,7 @@ runCommand "construct-rename-compat" { nativeBuildInputs = [ git ]; } ''
     test -s "$format/$package/src/index.ts"
   done
   test -s "$format/dist/renderer/conformance/frame.html"
-  test -s "$format/dist/storybook/iframe.html"
+  test -s "$format/dist/site/iframe.html"
   test -x "$format/dist/index-canvas"
   "$format/dist/index-canvas" "$format/conformance/example/overview.canvas.ts" >index.json
   grep -F '"module": "./task.stories"' index.json

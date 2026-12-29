@@ -55,7 +55,7 @@ export interface VerifiedAuthoringFile {
 }
 const codeFile = /\.(?:[cm]?[jt]sx?|vue|svelte)$/;
 const framework =
-  /^(?:react(?:-dom)?(?:\/|$)|@effect\/atom-(?:react|vue|solid)(?:\/|$)|@mui\/|vue(?:\/|$)|svelte(?:\/|$)|solid-js(?:\/|$)|@construct\/react(?:\/|$)|@construct\/runtime\/react$|@storybook\/)/;
+  /^(?:react(?:-dom)?(?:\/|$)|@effect\/atom-(?:react|vue|solid)(?:\/|$)|@mui\/|vue(?:\/|$)|svelte(?:\/|$)|solid-js(?:\/|$)|@construct\/react(?:\/|$)|@construct\/runtime\/react$)/;
 const viewLibrary =
   /^(?:effect(?:\/|$)|@effect\/|@construct\/(?:core|runtime|react)(?:\/|$)|axios(?:\/|$)|ky(?:\/|$)|zustand(?:\/|$)|redux(?:\/|$)|@reduxjs\/)/;
 // @construct/core re-exports the runtime helpers; either entry is the same
@@ -144,7 +144,7 @@ export function roleOf(file: string, logicalDraft = false): Role {
   const name = file.split(sep).join('/');
   if (!logicalDraft && name.includes('/drafts/')) return 'draft';
   if (/\.(?:test|spec|case)\.[cm]?[jt]sx?$/.test(name) || name.includes('/tests/')) return 'test';
-  if (/\.stories\.[cm]?[jt]sx?$/.test(name) || name.includes('/.storybook/preview.')) return 'story';
+  if (/\.stories\.[cm]?[jt]sx?$/.test(name) || name.includes('/.construct/preview.')) return 'story';
   if (/\.canvas\.ts$/.test(name)) return 'canvas';
   if (/\/app-runtime\.[cm]?[jt]s$/.test(name)) return 'runtime';
   if (/(?:\/main\.|\.entry\.|\/app-entry\.)[cm]?[jt]sx?$/.test(name)) return 'entry';
@@ -238,11 +238,11 @@ export function inspectAuthoring(options: AuthoringOptions): AuthoringReport {
   // Classify by the path below the root: a checkout under some `tests/` or
   // `drafts/` directory must not change the role of every file in it.
   const pathRole = (file: string) => roleOf(`/${relative(root, file)}`);
-  // With `--root src`, Storybook's configuration is beside the root. It is the
+  // With `--root src`, the preview is beside the root. It is the
   // one local module outside it that stories and tests legitimately import.
-  const isStorybookConfig = (file: string) => dirname(file).split(sep).includes('.storybook');
+  const isPreviewConfig = (file: string) => dirname(file).split(sep).includes('.construct');
   const roleFor = (file: string) =>
-    options.verified?.get(file)?.role ?? (!within(file, root) && isStorybookConfig(file) ? 'story' : pathRole(file));
+    options.verified?.get(file)?.role ?? (!within(file, root) && isPreviewConfig(file) ? 'story' : pathRole(file));
   const compiler: ts.CompilerOptions = {
     moduleResolution: ts.ModuleResolutionKind.Bundler,
     module: ts.ModuleKind.ESNext,
@@ -320,7 +320,7 @@ export function inspectAuthoring(options: AuthoringOptions): AuthoringReport {
       // imports) reaches the same file as a relative path. A linked workspace
       // package is an external import, as any other package.
       if (!relativeImport && (installed || resolved?.isExternalLibraryImport)) return;
-      if (!installed && isStorybookConfig(path)) return path;
+      if (!installed && isPreviewConfig(path)) return path;
       report(from, node, `Local code import leaves checked authoring root: ${module}`);
       return;
     }
@@ -933,7 +933,7 @@ export function inspectAuthoring(options: AuthoringOptions): AuthoringReport {
         a.path.localeCompare(b.path) || a.line - b.line || a.column - b.column || a.message.localeCompare(b.message),
     ),
     unlayered: checkedFiles
-      .filter((file) => componentFile.test(file) && roleFor(file) === 'other' && !isStorybookConfig(file))
+      .filter((file) => componentFile.test(file) && roleFor(file) === 'other' && !isPreviewConfig(file))
       .map(shown),
     excluded: exclusions.map((path) => ({
       path: shown(path),

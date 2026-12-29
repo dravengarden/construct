@@ -1,5 +1,5 @@
 import { scene, scriptPlay, step } from '@construct/core';
-import preview from '../.storybook/preview.ts';
+import preview from '../.construct/preview.ts';
 import { ItemsConnector } from '../src/items.connector.tsx';
 import { Loading, Seeded } from './items.fixtures.ts';
 

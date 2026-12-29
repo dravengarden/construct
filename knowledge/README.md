@@ -2,13 +2,13 @@
 
 These notes accompany the Construct format and worktree Canvas. Start with the
 [authoring practice](practice/README.md), then use the current major-version
-references for [Effect 4](effect/README.md), [CSF 4](csf4/README.md), and
+references for [Effect 4](effect/README.md), [the CSF 4 shape](csf4/README.md), and
 [Avalonia WebAssembly (C#)](avalonia/README.md).
 
 The repository ships the [construct-author skill](../skills/construct-author/SKILL.md)
 alongside the [legacy review skill](../skills/construct/SKILL.md).
-P1 examples are real Stories and Scenes rendered both in Storybook and
-by the Construct adapter. The format gate
+P1 examples are real Stories and Scenes rendered both in an interactive
+Frame and in a built site. The format gate
 checks the links, types, layered examples, lifecycle and small immutable
 browser conformance references. This is not the P3 Snapshot product.
 

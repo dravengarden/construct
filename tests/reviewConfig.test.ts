@@ -58,11 +58,16 @@ describe('review config validation', () => {
     expect(formatErrors(r.errors, 'f.jsonc')).toContain('f.jsonc titel: unknown key "titel"');
   });
 
-  test('requires the bare Storybook origin and emits Matrix hints while accepting legacy cowboy-* publications', () => {
+  test('requires the bare origin under its new or former name, while accepting legacy cowboy-* publications', () => {
     const r = validateReviewConfig({ id: 'a', title: 'b', storybook: `${SB}/?path=/story/x` });
     expect('errors' in r && r.errors[0]?.hint).toBe(`use "${SB}"`);
+    expect(validateReviewConfig({ id: 'a', title: 'b', site: SB })).toEqual({
+      config: { id: 'a', title: 'b', storybook: SB },
+    });
+    const both = validateReviewConfig({ id: 'a', title: 'b', site: SB, storybook: SB });
+    expect('errors' in both && both.errors[0]?.path).toBe('storybook');
     const badUrl = validateReviewConfig({ id: 'a', title: 'b', storybook: 'not-a-url' });
-    expect('errors' in badUrl && badUrl.errors[0]?.hint).toContain('storybook-matrix-12-ab12cd34ef');
+    expect('errors' in badUrl && badUrl.errors[0]?.hint).toContain('matrix-boards');
     const legacy = validateReviewConfig({
       id: 'cowboy-composer',
       title: 'Legacy Cowboy review',

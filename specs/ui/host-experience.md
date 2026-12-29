@@ -26,7 +26,7 @@ leaving Focus immediately disposes `overviewMode: "thumbnail"` live Frames. Page
 emulates mobile device geometry for web Frames. Raw-story links open without review mode. Keep navigation and appearance
 stable through republish; live and snapshot schemes match the Host unless overridden by the app.
 
-The overview of a published Storybook review follows the same rules: static snapshots only, no iframe and no endless animation,
+The overview of a published review follows the same rules: static snapshots only, no iframe and no endless animation,
 frames mounted within one viewport of the screen, and pan and zoom outside React (req-vw0003). A frame without a snapshot shows a
 static placeholder that says whether it is waiting or has no preview; one status line reports the overall progress. Double-click,
 Enter or Full screen runs the app. There is no warm slot or Compare live for these reviews.

@@ -20,21 +20,15 @@ import { acceptsArg, argTargets } from '@construct/core/arg-targets';
 import type { CanvasMountAssignment } from '@construct/core/assignment';
 import type { CanvasRequest } from '@construct/core/canvas-bridge';
 import { canonicalJson } from '@construct/core/identity';
-import { composeStory, type Meta, type ReactRenderer } from '@storybook/react';
-import { createElement } from 'react';
-import type { Args, StoryAnnotationsOrFn } from 'storybook/internal/types';
-import { composeStory as composeCoreStory } from 'storybook/preview-api';
+import { runStory, type StoryRun } from '@construct/core/story';
 import type { RendererKeyboard } from './keyboard';
 import type { FrameBinding, ReactLifecycle } from './lifecycle';
 import type { ScrollPosition } from './scroll';
+import { composeReactStory, mountStory, type ReactStory, type StoryFactory } from './story';
 
 type Cleanup = () => unknown;
-export interface StoryFactory {
-  readonly input: unknown;
-  readonly meta: { readonly input: unknown };
-}
 type PreviewFactory = {
-  readonly composed: { readonly beforeAll?: () => unknown };
+  readonly input: { readonly beforeAll?: () => unknown };
 };
 export interface DocumentOptions {
   readonly documentId: string;
@@ -63,7 +57,6 @@ export interface MountedFrame {
   >;
   unmount(): Promise<void>;
 }
-type Composed = ReturnType<typeof composeStory>;
 type SessionRequest =
   | BridgeRequest
   | Extract<CanvasRequest, { type: 'mountFrame' | 'setSetting' | 'invokeAction' | 'setKeyboard' | 'setScroll' }>;
@@ -72,11 +65,11 @@ type Generation = {
   readonly assignment: CanvasMountAssignment;
   readonly controller: AbortController;
   status: 'loading' | 'ready' | 'retiring' | 'disposed' | 'failed';
-  composed: Composed;
+  composed: ReactStory;
   args: JsonRecord;
   globals: JsonRecord;
   binding?: FrameBinding;
-  rawRun?: Promise<void>;
+  run?: StoryRun;
   rawScript?: Promise<unknown>;
   mountWork?: Promise<void>;
   operation?: Promise<unknown>;
@@ -93,7 +86,7 @@ function aborted(g: Generation) {
     fail('Cancelled', 'Frame generation retired');
 }
 
-function validateArgs(story: Composed, current: JsonRecord, patch: JsonRecord) {
+function validateArgs(story: ReactStory, current: JsonRecord, patch: JsonRecord) {
   record(patch);
   for (const [key, value] of Object.entries(patch)) {
     if (!Object.hasOwn(current, key) && !Object.hasOwn(story.argTypes, key))
@@ -148,23 +141,22 @@ function validateArgs(story: Composed, current: JsonRecord, patch: JsonRecord) {
   return record({ ...current, ...patch });
 }
 
-// Storybook's own default globals include optional undefined fields (e.g.
-// backgrounds.value). Keep the actual lifecycle context intact; on the JSON
-// wire absence is represented by omitting undefined object properties.
+// Declared globals may hold optional undefined fields. Keep the lifecycle
+// context intact; on the JSON wire absence is an omitted property.
 function wireRecord(value: unknown): JsonRecord {
   return record(omitUndefined(value));
 }
 function omitUndefined(value: unknown): unknown {
   const stack = new Set<object>();
   function omit(v: unknown, depth: number): unknown {
-    if (depth > 16) fail('InvalidInput', 'Storybook metadata nesting exceeds protocol limit');
+    if (depth > 16) fail('InvalidInput', 'Story metadata nesting exceeds protocol limit');
     if (v === null || typeof v !== 'object') return v;
-    if (stack.has(v)) fail('InvalidInput', 'Cyclic Storybook metadata');
+    if (stack.has(v)) fail('InvalidInput', 'Cyclic Story metadata');
     stack.add(v);
     try {
       if (Array.isArray(v)) return v.map((item) => omit(item, depth + 1));
       if (Object.getPrototypeOf(v) !== Object.prototype && Object.getPrototypeOf(v) !== null)
-        fail('InvalidInput', 'Non-JSON Storybook metadata');
+        fail('InvalidInput', 'Non-JSON Story metadata');
       return Object.fromEntries(
         Object.entries(v)
           .filter(([, x]) => x !== undefined)
@@ -178,7 +170,7 @@ function omitUndefined(value: unknown): unknown {
 }
 // Native args may hold callbacks and elements. The Story renders with them;
 // the wire state lists the args that are bounded JSON data.
-function wireArgs(args: Args): JsonRecord {
+function wireArgs(args: Readonly<Record<string, unknown>>): JsonRecord {
   return record(
     Object.fromEntries(
       Object.entries(args).flatMap(([key, value]) => {
@@ -194,23 +186,9 @@ function wireArgs(args: Args): JsonRecord {
   );
 }
 
-// Storybook 11.0.4's public portable run() owns a document/module-scoped
-// cleanup list. Its load() drains the list, but there is no unmount handle.
-// Use an empty core story with no project/story hooks, never mount it.
-// Native vs portable conformance pins this temporary cleanup adapter.
-function cleanupAdapter() {
-  return composeCoreStory<ReactRenderer>(
-    { render: () => createElement('div') },
-    { title: 'Construct cleanup' },
-    {},
-    {},
-  );
-}
-
 export function createDocumentSession(options: DocumentOptions) {
   const { root, env, lifecycle, preview, stories, documentId } = options;
   const envelope = { protocol: BRIDGE_PROTOCOL, documentId };
-  const empty = cleanupAdapter();
   let beforeAllRaw: Promise<unknown> | undefined;
   let release: Cleanup | undefined;
   let next = 0;
@@ -223,7 +201,7 @@ export function createDocumentSession(options: DocumentOptions) {
 
   async function ensureDocument() {
     beforeAllRaw ??= Promise.resolve()
-      .then(() => preview.composed.beforeAll?.())
+      .then(() => preview.input.beforeAll?.())
       .then((value) => {
         if (typeof value === 'function') release = () => Reflect.apply(value, undefined, []);
         return value;
@@ -269,18 +247,10 @@ export function createDocumentSession(options: DocumentOptions) {
   function compose(assignment: CanvasMountAssignment) {
     const story = Object.hasOwn(stories, assignment.story) ? stories[assignment.story] : undefined;
     if (!story) fail('InvalidTarget', `Unknown Story: ${assignment.story}`);
-    // Use actual portable composition to determine whether play exists.
-    // In pinned CSF 4, story play takes precedence over component meta play.
-    const rawPlay = Reflect.get(story.input as object, 'play') ?? Reflect.get(story.meta.input as object, 'play');
-    const composed = composeStory(
-      story.input as StoryAnnotationsOrFn<ReactRenderer, Args>,
-      story.meta.input as Meta<Args>,
-      undefined,
-      assignment.story,
-    );
+    const composed = composeReactStory(story, assignment.story);
     if (options.flowRole) {
       if (!composed.tags.includes('scene')) fail('InvalidFlowScene', 'Flow member must be a Scene');
-      const length = scriptLength(rawPlay);
+      const length = scriptLength(composed.play);
       if (options.flowRole === 'nonterminal' && (!composed.play || length === null || length === 0))
         fail('InvalidFlowScript', 'Nonterminal Flow Scene requires a nonempty typed Script');
       if (options.flowRole === 'terminal' && composed.play && length === null)
@@ -290,7 +260,7 @@ export function createDocumentSession(options: DocumentOptions) {
       if (options.flowRole === 'terminal' && !composed.play && assignment.playMode === 'controlled')
         fail('FlowTerminalNoPlay', 'Terminal has no play; normal mount required');
     }
-    if (assignment.playMode === 'controlled' && !isScriptPlay(rawPlay))
+    if (assignment.playMode === 'controlled' && !isScriptPlay(composed.play))
       fail('InvalidMode', 'Script-controlled mount requires a typed Script play');
     return composed;
   }
@@ -336,13 +306,15 @@ export function createDocumentSession(options: DocumentOptions) {
         onError: (error) => renderError(g, error),
       });
       try {
-        g.rawRun = composed.run({
+        g.run = runStory(composed, {
           canvasElement: root,
           args: { ...composed.args, ...args },
           globals: actualGlobals,
           abortSignal: g.controller.signal,
+          mount: mountStory,
+          tools: async (element) => (await import('./testing')).storyTools(element),
         });
-        await env.drive(g.rawRun, 'portable lifecycle');
+        await env.drive(g.run.finished, 'Story run');
         aborted(g);
         await env.awaitIdle(root, () => g.binding?.frame, undefined, g.controller.signal);
         aborted(g);
@@ -383,9 +355,9 @@ export function createDocumentSession(options: DocumentOptions) {
           Promise.allSettled([g.mountWork, g.operation].filter((p): p is Promise<unknown> => p !== undefined)),
           'cancel generation work',
         );
-        if (g.rawRun) await env.drive(Promise.allSettled([g.rawRun]), 'settle raw lifecycle');
+        if (g.run) await env.drive(Promise.allSettled([g.run.finished]), 'settle Story run');
         if (g.rawScript) await env.drive(Promise.allSettled([g.rawScript]), 'settle raw Script');
-        await env.drive(empty.load(), 'portable story teardown');
+        if (g.run) await env.drive(g.run.dispose(), 'Story teardown');
         // Also handles a Frame created before a hook could register cleanup.
         if (g.binding) await env.drive(g.binding.frame.dispose(), 'Frame teardown');
         g.status = 'disposed';

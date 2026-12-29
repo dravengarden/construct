@@ -6,17 +6,17 @@ description: Read before changing repository ownership, publication delivery, th
 
 ### req-5bc001: Product and ownership boundary
 
-Construct reviews published stories and owns a typed CSF 4 extension, Canvas format (supporting both TypeScript
+Construct reviews published stories and owns its typed Story format and runtime, Canvas format (supporting both TypeScript
 `*.canvas.ts` and C# Avalonia `*.canvas.cs` WebAssembly Canvases), renderer libraries, `Construct.Avalonia` SDK/analyzers,
 and indexer. Agent chat owns design decisions and feedback; Construct owns no worktrees, publication or build orchestration.
 Repo owns Host, review service, CLI, desktop, format packages, `Construct.Avalonia`, and Nix packaging (including
 `packages.dotnet-wasm`); Columbus owns publisher, Apple-device addon, Hawk routing/activation; Cowboy its adoption.
 
-- Legacy Variants are stories; tweaks are args. The review file selects existing stories. New Canvases reference real CSF 4
+- Legacy Variants are stories; tweaks are args. The review file selects existing stories. New Canvases reference real
   Stories/Scenes and Variant globs (`*.canvas.ts`) or single-declaration C# Avalonia Scenes (`*.canvas.cs`, req-av0001),
   not a parallel story or mockup format.
 - Host/service do not spawn builds, `dotnet`, or dev servers or relay Host-to-story interaction; the service never executes
-  adopter code. Published/external Storybook delivery is unchanged. The owner-run per-worktree `construct dev` is the
+  adopter code. A review shows the static site that an adopter built with `construct-build` and published. The owner-run per-worktree `construct dev` is the
   new-format renderer process, not a service-owned build system; register it over the agent socket and frame only its
   verified route (req-cp2002).
 - Verified-by: `check:verify`
@@ -84,7 +84,7 @@ Keep the port until document ACK is sent; deadline/failure means failed slot, no
 
 The addon supplies the manifest and document build identity for legacy publications. The Host uses that build's device geometry.
 New-format Frame geometry comes from the shared Construct device catalogue, also used by the renderer and tests, not a separately
-maintained Host table. The service reads bounded Storybook metadata and captures previews through headless Chrome, not as a relay for
+maintained Host table. The service reads the bounded site manifest and captures previews through headless Chrome, not as a relay for
 interactive frames.
 
 The reserved Host is `construct.columbus.stormbird.xyz`, with HTTPS origin `https://construct.columbus.stormbird.xyz`. By default, the

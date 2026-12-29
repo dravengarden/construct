@@ -7,13 +7,14 @@ description: Read before changing review files, registration, validation, servic
 ### req-5bc006: Agent-owned review definition
 
 A JSONC file at an agent-chosen path defines a review with stable id, title,
-bare HTTPS Storybook origin, and optional description and boards. Boards
-select CSF files or titles, variants select stories in author order; omitted
+bare HTTPS origin of a built site (`site`), and optional description and boards. Boards
+select story files or titles, variants select stories in author order; omitted
 boards include all boards, drafts first. Validate syntax and shape with
 repairable line/column or JSON-path diagnostics and resolve references
-against the Storybook index. The published schema and CLI example must agree.
+against the manifest of the site. The published schema and CLI example must agree.
 The schema id is `construct/review.schema.json`, with the installed schema
-under `share/construct`. Existing review files need no content migration.
+under `share/construct`. `storybook` is accepted as the former name of
+`site`, and an origin without `construct.json` is still read as a Storybook until the last adopter has moved.
 
 Alongside legacy JSONC reviews, a Canvas is a real `*.canvas.ts` or `*.canvas.cs` document and optional sibling
 `*.canvas.layout.json`, identified by its canonical worktree-relative path (rejecting sibling `<Name>.canvas.ts` and
@@ -32,7 +33,7 @@ review manifest. Legacy schema/example and review id rules are unchanged.
 
 Register the absolute file path in the service's SQLite registry. Reject
 another active file claiming the same id or an id change in a registered
-file. Re-read review files and Storybook metadata; report ok, invalid,
+file. Re-read review files and site manifests; report ok, invalid,
 missing or unreachable without discarding the last good resolution.
 Unregister hides the review. Comments, pins and verdicts are not stored.
 
@@ -104,14 +105,17 @@ selection and the same fallback device table. Cache snapshots by capture key,
 story, device and appearance, and report source changes (including index
 changes without a new build id) so the Host can refresh in place.
 
-The capture key is the build id, or for a published Storybook without a build
-manifest a digest of its preview document and index. A dev server, whose
-document does not change with its stories, has no key and no snapshots.
-Capture in the background in at most two lanes: visible frames first, then
+The manifest of a site (req-cp1010) is the one source of its stories, their declared devices and the build id, which is
+the capture key. Reading it is one request; the service never runs a site to learn its content. For a former Storybook
+without a build manifest the key is a digest of its preview document and index, and a dev server has none.
+The Host and the captures open a story as `iframe.html?id=<id>&theme=<light|dark>&kind=<phone|tablet|desktop>`, because a
+frame of another origin cannot emulate a scheme or a pointer; captures also emulate both.
+Capture in the background in at most three lanes: visible frames first, then
 the rest of the appearance on screen, then everything else. Capture at twice
-the CSS resolution once fonts, images and finite animations are done, with
+the CSS resolution once the page reports its Story as finished and fonts, images, finite animations and pending work are
+done; a Story that still plays after six seconds is captured as it is, and one that never renders fails with its phase. Keep
 reduced copies of at most 512 and 1280 device pixels. Retry a failed capture
-once, then report it as failed rather than pending. `POST
+once unless the page itself reported what it waits for, then report it as failed rather than pending. `POST
 /api/reviews/:id/snapshots` takes the appearance and at most 256 visible names
 and answers with the ready and failed names without waiting for a capture.
 
@@ -131,6 +135,7 @@ change without losing navigation or unrelated last-good views. A render is evide
 
 - Verified-by: `test:tests/canvas.test.ts::canvas cells follow each variant`
 - Verified-by: `test:tests/service.test.ts::content key follows the preview document and index, and is absent for a dev server`
+- Verified-by: `test:tests/service.test.ts::a site is read from its manifest alone, with the devices of its canvases`
 - Verified-by: `test:tests/service.test.ts::captures by content, reports what is ready, and says when nothing will capture`
 - Verified-by: `test:tests/service.test.ts::visible frames are captured first, then the scheme on screen`
 - Verified-by: `test:tests/service.test.ts::pollStorybooks detects /index.json changes even when buildId stays constant`
