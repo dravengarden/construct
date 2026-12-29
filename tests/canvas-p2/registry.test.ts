@@ -569,7 +569,7 @@ describe('T2 real agent socket and fixed Host lookup', () => {
         csrfToken: 'token',
         events: f.events,
       });
-      const good = { 'sec-fetch-site': 'same-origin', 'x-sbr-csrf': 'token', origin: host };
+      const good = { 'sec-fetch-site': 'same-origin', 'x-construct-csrf': 'token', origin: host };
       expect(
         (
           await fetch(
@@ -578,7 +578,8 @@ describe('T2 real agent socket and fixed Host lookup', () => {
         ).status,
       ).toBe(403);
       expect(
-        (await fetch(new Request(`${host}/api/canvases`, { headers: { ...good, 'x-sbr-csrf': 'wrong' } }))).status,
+        (await fetch(new Request(`${host}/api/canvases`, { headers: { ...good, 'x-construct-csrf': 'wrong' } })))
+          .status,
       ).toBe(403);
       const res = await fetch(new Request(`${host}/api/canvases/${encodeURIComponent(detail.id)}`, { headers: good }));
       expect(res.status).toBe(200);
@@ -729,7 +730,7 @@ describe('owner-confirmed Canvas removal', () => {
       });
       const response = await http(
         new Request(`${host}/api/canvases/${encodeURIComponent(id)}`, {
-          headers: { origin: host, 'sec-fetch-site': 'same-origin', 'x-sbr-csrf': 'token' },
+          headers: { origin: host, 'sec-fetch-site': 'same-origin', 'x-construct-csrf': 'token' },
         }),
       );
       expect(response.status).toBe(404);
@@ -1004,7 +1005,7 @@ test('render state survives content-equivalent sessions, fences changed content 
       canvasRenders: renders,
       events: f.events,
     });
-    const headers = { 'sec-fetch-site': 'same-origin', origin: host, 'x-sbr-csrf': 'secret' };
+    const headers = { 'sec-fetch-site': 'same-origin', origin: host, 'x-construct-csrf': 'secret' };
     const batch = (body: unknown) =>
       handler(
         new Request(`${host}/api/canvases/${id}/renders`, { method: 'POST', headers, body: JSON.stringify(body) }),

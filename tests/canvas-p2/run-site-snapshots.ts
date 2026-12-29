@@ -4,7 +4,7 @@ import path from 'node:path';
 import { buildSite } from '../../packages/construct-react/src/build';
 import { SnapshotService } from '../../service/snapshots';
 import { canvasCells, SCHEMES } from '../../shared/canvas';
-import { FALLBACK_DEVICES } from '../../shared/devices';
+import { REVIEW_DEVICES } from '../../shared/devices';
 import { resolveBoards } from '../../shared/reviewConfig';
 import { fetchSite } from '../../shared/site';
 import type { ReviewDetail } from '../../shared/types';
@@ -33,14 +33,14 @@ const snapshots = new SnapshotService(path.join(dir, 'snapshots'), browser.cdpUr
 });
 try {
   const site = (await fetchSite(origin))!;
-  assert(Object.keys(site.declared).length, 'no declared device');
-  const { boards } = resolveBoards({ id: 'site', title: 'Site', storybook: origin }, site.index);
-  const detail = {
-    ...{ id: 'site', state: 'ok', storybook: origin, captureKey: site.buildId, devices: [] },
-    boards: boards.map((b) => ({ ...b, stories: b.stories.map((s) => ({ ...s, devices: site.declared[s.id] })) })),
-  } as unknown as ReviewDetail;
+  const { boards } = resolveBoards({ id: 'site', title: 'Site', site: origin }, site.stories);
+  assert(
+    boards.some((b) => b.stories.some((s) => s.devices)),
+    'no declared device',
+  );
+  const detail = { id: 'site', state: 'ok', site: origin, buildId: site.buildId, boards } as unknown as ReviewDetail;
   const started = performance.now();
-  const total = canvasCells(detail.boards, FALLBACK_DEVICES).length;
+  const total = canvasCells(detail.boards, REVIEW_DEVICES).length;
   for (;;) {
     const states = SCHEMES.map((scheme) => snapshots.request(detail, scheme, []));
     const ready = states.flatMap((s) => s.ready);

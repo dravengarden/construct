@@ -19,14 +19,6 @@ describe('documented artifacts', () => {
     };
     expect(schema.$id).toBe('construct/review.schema.json');
     expect(schema.title).toBe('Construct file');
-    expect(Object.keys(schema.properties).sort()).toEqual([
-      '$schema',
-      'boards',
-      'description',
-      'id',
-      'site',
-      'storybook',
-      'title',
-    ]);
+    expect(Object.keys(schema.properties).sort()).toEqual(['$schema', 'boards', 'description', 'id', 'site', 'title']);
   });
 });

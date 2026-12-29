@@ -7,11 +7,11 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { canvasCells, SCHEMES, type Scheme, snapshotFile, snapshotName } from '../shared/canvas';
-import { FALLBACK_DEVICES, geometryFor, resolveDevice } from '../shared/devices';
+import { geometryFor, REVIEW_DEVICES, resolveDevice } from '../shared/devices';
 import { sitePage } from '../shared/site';
 import type { ManifestDevice, ReviewDetail, ServerEvent, SnapshotState } from '../shared/types';
 import { CaptureLane } from './capture-lane';
-import { Cdp } from './cdp';
+import type { Cdp } from './cdp';
 import { captureImages } from './render-images';
 import type { Telemetry } from './telemetry';
 
@@ -26,14 +26,13 @@ const FAILED_MS = 5 * 60_000;
 
 export interface SnapshotJob {
   review: string;
-  captureKey: string;
-  storybook: string;
+  buildId: string;
+  site: string;
   storyId: string;
   device: string;
   width: number;
   height: number;
   kind: ManifestDevice['kind'];
-  spec: string;
   scheme: Scheme;
   name: string;
   file: string;
@@ -75,14 +74,10 @@ const SETTLED = `(async () => {
   watch.disconnect();
 })()`;
 
-/** The failure that a page of a site reports, or Storybook's error display. */
-const ERROR_DISPLAY = `(() => {
-  const status = globalThis.__constructStoryStatus;
-  if (status) return status.problems.length ? { msg: status.problems[0].kind + ': ' + status.problems[0].message, stack: '' } : null;
-  if (!document.body?.classList.contains('sb-show-errordisplay')) return null;
-  const msg = (document.querySelector('#error-message')?.textContent ?? '').trim();
-  const stack = (document.querySelector('#error-stack')?.textContent ?? '').trim();
-  return { msg: msg || stack.split('\\n')[0] || 'render error', stack: stack.slice(0, 2000) };
+/** The failure that the page reports. */
+const PROBLEM = `(() => {
+  const problem = globalThis.__constructStoryStatus?.problems[0];
+  return problem ? problem.kind + ': ' + problem.message : null;
 })()`;
 
 /** The page answers and says what its story waits for: another try would wait for the same. */
@@ -118,94 +113,38 @@ export class SnapshotService {
     return Boolean(this.cdpUrl);
   }
 
-  /**
-   * Devices each story declares (`parameters.review.devices`, else
-   * `parameters.appleDevice.defaults.device`), read once per build from the
-   * Storybook preview in a disposable context. Ids are returned as declared;
-   * `storyDevices()` maps them onto the manifest.
-   */
-  async declaredDevices(storybook: string): Promise<Record<string, string[]>> {
-    if (!this.cdpUrl) return {};
-    const cdp = await Cdp.connect(this.cdpUrl);
-    const { browserContextId } = (await cdp.send('Target.createBrowserContext', { disposeOnDetach: true })) as {
-      browserContextId: string;
-    };
-    try {
-      const { targetId } = (await cdp.send('Target.createTarget', { url: 'about:blank', browserContextId })) as {
-        targetId: string;
-      };
-      const { sessionId } = (await cdp.send('Target.attachToTarget', { targetId, flatten: true })) as {
-        sessionId: string;
-      };
-      await cdp.send('Page.navigate', { url: new URL('/iframe.html?viewMode=story', storybook).toString() }, sessionId);
-      const deadline = Date.now() + RENDER_TIMEOUT_MS * 2;
-      for (;;) {
-        const r = (await cdp.send(
-          'Runtime.evaluate',
-          {
-            expression: `(async () => {
-              const p = window.__STORYBOOK_PREVIEW__;
-              const store = p && (p.storyStoreValue ?? p.storyStore);
-              if (!store || typeof store.cacheAllCSFFiles !== 'function') return null;
-              await store.cacheAllCSFFiles();
-              const out = {};
-              for (const [id, s] of Object.entries(store.extract())) {
-                const review = s.parameters?.review?.devices;
-                const apple = s.parameters?.appleDevice?.defaults?.device;
-                const list = Array.isArray(review) ? review.filter((d) => typeof d === 'string') : typeof apple === 'string' ? [apple] : [];
-                if (list.length) out[id] = list.slice(0, 4);
-              }
-              return out;
-            })()`,
-            awaitPromise: true,
-            returnByValue: true,
-          },
-          sessionId,
-        )) as { result?: { value?: Record<string, string[]> | null } };
-        if (r.result?.value) return r.result.value;
-        if (Date.now() > deadline) throw new Error('Storybook preview did not load');
-        await sleep(400);
-      }
-    } finally {
-      await cdp.send('Target.disposeBrowserContext', { browserContextId }).catch(() => undefined);
-      cdp.close();
-    }
-  }
-
   /** Absolute path of a stored snapshot, or null when the name is invalid. */
-  file(review: string, captureKey: string, name: string): string | null {
+  file(review: string, buildId: string, name: string): string | null {
     if (
       !/^[a-z0-9][a-z0-9-]{0,62}$/.test(review) ||
-      !/^[a-z0-9-]{1,64}$/.test(captureKey) ||
+      !/^[a-z0-9-]{1,64}$/.test(buildId) ||
       !/^[A-Za-z0-9:._@-]{1,600}\.(png|webp)$/.test(name)
     ) {
       return null;
     }
-    return path.join(this.dir, review, captureKey, name);
+    return path.join(this.dir, review, buildId, name);
   }
 
   private jobs(r: ReviewDetail): SnapshotJob[] {
-    if (!r.captureKey || !r.storybook) return [];
-    const devices = r.devices.length ? r.devices : FALLBACK_DEVICES;
+    if (!r.buildId || !r.site) return [];
     const jobs = new Map<string, SnapshotJob>();
-    for (const cell of canvasCells(r.boards, devices)) {
-      const dev = resolveDevice(cell.device, devices);
+    for (const cell of canvasCells(r.boards, REVIEW_DEVICES)) {
+      const dev = resolveDevice(cell.device, REVIEW_DEVICES);
       if (!dev) continue;
-      const { width, height } = geometryFor(dev, cell.orientation, cell.shell).viewport;
+      const { width, height } = geometryFor(dev, cell.orientation).viewport;
       for (const scheme of SCHEMES) {
         const name = snapshotName(cell.storyId, cell.device, scheme);
-        const file = name && this.file(r.id, r.captureKey, name);
+        const file = name && this.file(r.id, r.buildId, name);
         if (!name || !file) continue;
         jobs.set(name, {
           review: r.id,
-          captureKey: r.captureKey,
-          storybook: r.storybook,
+          buildId: r.buildId,
+          site: r.site,
           storyId: cell.storyId,
           device: cell.device,
           width,
           height,
           kind: dev.kind,
-          spec: ['1', cell.device, 'p', cell.shell, scheme === 'dark' ? 'd' : 'l'].join('~'),
           scheme,
           name,
           file,
@@ -230,16 +169,16 @@ export class SnapshotService {
 
   /** Queue missing snapshots for a review's current content; drop older content. */
   enqueue(r: ReviewDetail): void {
-    if (!this.cdpUrl || r.state !== 'ok' || !r.captureKey || !r.storybook) return;
+    if (!this.cdpUrl || r.state !== 'ok' || !r.buildId || !r.site) return;
     const reviewDir = path.join(this.dir, r.id);
     try {
       for (const d of fs.readdirSync(reviewDir))
-        if (d !== r.captureKey) fs.rmSync(path.join(reviewDir, d), { recursive: true, force: true });
+        if (d !== r.buildId) fs.rmSync(path.join(reviewDir, d), { recursive: true, force: true });
     } catch {
       /* none yet */
     }
     this.queue = this.queue.filter((j) => {
-      const keep = j.review !== r.id || j.captureKey === r.captureKey;
+      const keep = j.review !== r.id || j.buildId === r.buildId;
       if (!keep) this.queued.delete(j.file);
       return keep;
     });
@@ -255,7 +194,7 @@ export class SnapshotService {
   request(r: ReviewDetail, scheme: Scheme, visible: string[]): SnapshotState {
     this.enqueue(r);
     this.queue = prioritize(this.queue, r.id, scheme, visible);
-    const state: SnapshotState = { captureKey: r.captureKey, ready: [], failed: [] };
+    const state: SnapshotState = { buildId: r.buildId, ready: [], failed: [] };
     for (const job of this.jobs(r)) {
       if (job.scheme !== scheme) continue;
       if (this.done(job.file)) state.ready.push(job.name);
@@ -282,7 +221,7 @@ export class SnapshotService {
     const t0 = performance.now();
     const event = {
       review: job.review,
-      captureKey: job.captureKey,
+      buildId: job.buildId,
       storyId: job.storyId,
       device: job.device,
       scheme: job.scheme,
@@ -290,10 +229,10 @@ export class SnapshotService {
     try {
       await lane.run(
         {
-          url: job.storybook,
+          url: job.site,
           config: {
-            origin: job.storybook,
-            identity: { sessionId: job.captureKey },
+            origin: job.site,
+            identity: { sessionId: job.buildId },
             deadlineMs: RENDER_TIMEOUT_MS,
             mode: 'snapshot',
           },
@@ -350,17 +289,14 @@ export class SnapshotService {
       { enabled: touch, ...(touch && { maxTouchPoints: 5 }) },
       sessionId,
     );
-    // CSS media queries too, not only the shimmed matchMedia.
     await cdp.send(
       'Emulation.setEmulatedMedia',
       { features: [{ name: 'prefers-color-scheme', value: job.scheme }] },
       sessionId,
     );
-    const url = sitePage(job.storybook, job.storyId, { theme: job.scheme, kind });
-    url.searchParams.set('viewMode', 'story');
-    url.searchParams.set('sbr', job.spec);
+    const url = sitePage(job.site, job.storyId, { theme: job.scheme, kind });
     // Every capture doubles as an integration check: exceptions, console
-    // errors/warnings, and Storybook's error display are recorded.
+    // errors/warnings, and the problems of the page are recorded.
     const problems: Array<{ level: 'warning' | 'error'; event: string; msg: string; stack?: string }> = [];
     const seen = new Set<string>();
     const note = (level: 'warning' | 'error', event: string, msg: string, stack?: string) => {
@@ -391,15 +327,15 @@ export class SnapshotService {
         const r = (await cdp.send(
           'Runtime.evaluate',
           {
-            expression: `({ ok: globalThis.__constructStoryStatus ? globalThis.__constructStoryStatus.finished || (${Date.now() - started >= PLAY_MS} && ['playing', 'finishing'].includes(globalThis.__constructStoryStatus.phase)) : !!document.body?.classList.contains('sb-show-main') && !!(document.querySelector('#storybook-root')?.childNodes.length || document.body.querySelector(':scope > :not(#storybook-root, #storybook-docs, .sb-wrapper, script)')), err: ${ERROR_DISPLAY}, phase: globalThis.__constructStoryStatus?.phase })`,
+            expression: `(() => { const s = globalThis.__constructStoryStatus; return { ok: !!s && (s.finished || (${Date.now() - started >= PLAY_MS} && ['playing', 'finishing'].includes(s.phase))), problem: ${PROBLEM}, phase: s?.phase }; })()`,
             returnByValue: true,
           },
           sessionId,
-        )) as { result?: { value?: { ok: boolean; phase?: string; err: { msg: string; stack: string } | null } } };
+        )) as { result?: { value?: { ok: boolean; phase?: string; problem: string | null } } };
         const v = r.result?.value;
-        if (v?.err) {
-          note('error', 'server.story_render_error', v.err.msg, v.err.stack);
-          break; // capture the error display: it is what the reviewer sees
+        if (v?.problem) {
+          note('error', 'server.story_render_error', v.problem);
+          break; // capture the page with its error: it is what the reviewer sees
         }
         if (v?.ok) break;
         if (Date.now() > deadline) {
@@ -409,15 +345,10 @@ export class SnapshotService {
         await sleep(50);
       }
       await cdp.send('Runtime.evaluate', { expression: SETTLED, awaitPromise: true }, sessionId);
-      const late = (await cdp.send(
-        'Runtime.evaluate',
-        { expression: ERROR_DISPLAY, returnByValue: true },
-        sessionId,
-      )) as {
-        result?: { value?: { msg: string; stack: string } | null };
+      const late = (await cdp.send('Runtime.evaluate', { expression: PROBLEM, returnByValue: true }, sessionId)) as {
+        result?: { value?: string | null };
       };
-      if (late.result?.value)
-        note('error', 'server.story_render_error', late.result.value.msg, late.result.value.stack);
+      if (late.result?.value) note('error', 'server.story_render_error', late.result.value);
     } finally {
       unlisten();
       for (const pr of problems)

@@ -13,16 +13,15 @@ boards include all boards, drafts first. Validate syntax and shape with
 repairable line/column or JSON-path diagnostics and resolve references
 against the manifest of the site. The published schema and CLI example must agree.
 The schema id is `construct/review.schema.json`, with the installed schema
-under `share/construct`. `storybook` is accepted as the former name of
-`site`, and an origin without `construct.json` is still read as a Storybook until the last adopter has moved.
+under `share/construct`. An origin without `construct.json` is not a site and is reported as unreachable.
 
-Alongside legacy JSONC reviews, a Canvas is a real `*.canvas.ts` or `*.canvas.cs` document and optional sibling
+Alongside JSONC reviews, a Canvas is a real `*.canvas.ts` or `*.canvas.cs` document and optional sibling
 `*.canvas.layout.json`, identified by its canonical worktree-relative path (rejecting sibling `<Name>.canvas.ts` and
 `<Name>.canvas.cs` basename collisions). For `*.canvas.ts`, Sections/Frames and literal Variant/Flow membership are semantic
 code (req-cp1006); for `*.canvas.cs`, Sections and Frames are declared once in C# via `[ConstructCanvas]`/`[ConstructScene]`
 and projected by the Roslyn source generator (req-av0001). Layout positions are separate committed data. Use the safe
 consuming CLI resolver and bounded diagnostics (req-cp2001/3), not service execution of adopter code or a second mutable
-review manifest. Legacy schema/example and review id rules are unchanged.
+review manifest.
 
 - Verified-by: `test:tests/reviewConfig.test.ts::resolves titles, files, variant order, and notes; drafts first when omitted`
 - Verified-by: `test:tests/reviewConfig.test.ts::gives AI-repairable errors: paths, unknown keys with suggestions, and hints`
@@ -34,7 +33,7 @@ review manifest. Legacy schema/example and review id rules are unchanged.
 Register the absolute file path in the service's SQLite registry. Reject
 another active file claiming the same id or an id change in a registered
 file. Re-read review files and site manifests; report ok, invalid,
-missing or unreachable without discarding the last good resolution.
+missing or unreachable without discarding the last good resolution, unless that was not resolved against a site.
 Unregister hides the review. Comments, pins and verdicts are not stored.
 
 Keep Canvas/dev sources in the service-owned registry alongside, not replacing, reviews. Give each canonical owner/worktree and
@@ -49,7 +48,8 @@ source is invalid, missing, offline or unreachable, with explicit status; withou
 Restart never treats a saved origin as a live lease; re-registration is required. No worktree database or design verdict storage.
 
 - Verified-by: `test:tests/service.test.ts::rejects a second file claiming a registered id`
-- Verified-by: `test:tests/service.test.ts::an unreachable Storybook is reported; a new build reloads`
+- Verified-by: `test:tests/service.test.ts::a version that was resolved without a site is not shown`
+- Verified-by: `test:tests/service.test.ts::an unreachable site is reported; a new build reloads`
 - Verified-by: `check:verify`
 
 ### req-5bc008: Separate reviewer and agent surfaces
@@ -63,8 +63,7 @@ URL and a `construct://` deep link and can navigate already-open Hosts.
 Keep validation failures machine-readable.
 
 The default agent socket is `/run/construct/agent.sock`.
-`CONSTRUCT_SOCKET` overrides this path, with `STORYBOOK_CANVAS_SOCKET`
-honored as a fallback.
+`CONSTRUCT_SOCKET` overrides this path.
 
 P2 adds closed dev-register/dev-renew/dev-unregister and dev-authorize-layout-commit agent-socket operations with
 peer-uid/session authorization (req-cp2002/3); commit authorization does not write files.
@@ -101,13 +100,11 @@ The service is neither writer nor relay for layout, interactive commands or prom
 
 Use per-variant explicit device choices, then story declarations, then
 board defaults. Snapshot capture and canvas layout use the same device
-selection and the same fallback device table. Cache snapshots by capture key,
-story, device and appearance, and report source changes (including index
-changes without a new build id) so the Host can refresh in place.
+selection and the same device table: the sizes of the shared catalogue. Cache snapshots by build id,
+story, device and appearance, and report another build so the Host can refresh in place.
 
-The manifest of a site (req-cp1010) is the one source of its stories, their declared devices and the build id, which is
-the capture key. Reading it is one request; the service never runs a site to learn its content. For a former Storybook
-without a build manifest the key is a digest of its preview document and index, and a dev server has none.
+The manifest of a site (req-cp1010) is the one source of its stories, their declared devices and the build id.
+Reading it is one request; the service never runs a site to learn its content.
 The Host and the captures open a story as `iframe.html?id=<id>&theme=<light|dark>&kind=<phone|tablet|desktop>`, because a
 frame of another origin cannot emulate a scheme or a pointer; captures also emulate both.
 Capture in the background in at most three lanes: visible frames first, then
@@ -134,11 +131,9 @@ as current for a different identity; a prior image may remain explicitly stale. 
 change without losing navigation or unrelated last-good views. A render is evidence of appearance, not a verification verdict.
 
 - Verified-by: `test:tests/canvas.test.ts::canvas cells follow each variant`
-- Verified-by: `test:tests/service.test.ts::content key follows the preview document and index, and is absent for a dev server`
-- Verified-by: `test:tests/service.test.ts::a site is read from its manifest alone, with the devices of its canvases`
-- Verified-by: `test:tests/service.test.ts::captures by content, reports what is ready, and says when nothing will capture`
+- Verified-by: `test:tests/service.test.ts::one request reads a site, with the devices of its Canvas documents`
+- Verified-by: `test:tests/service.test.ts::captures by build, reports what is ready, and says when nothing will capture`
 - Verified-by: `test:tests/service.test.ts::visible frames are captured first, then the scheme on screen`
-- Verified-by: `test:tests/service.test.ts::pollStorybooks detects /index.json changes even when buildId stays constant`
 - Verified-by: `check:verify`
 
 ### req-5bc00a: Review diagnostics

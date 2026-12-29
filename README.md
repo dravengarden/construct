@@ -1,9 +1,8 @@
 # Construct
 
-Desktop-first review tool for Storybooks. Agents register a review file; the
-reviewer sees every design variant on a canvas of emulated devices (with a
-virtual keyboard and story-owned controls) and answers in the agent
-chat.
+Desktop-first review tool for Stories. Construct builds and runs them itself, in
+the shape of CSF 4. Agents register a review file; the reviewer sees every design
+variant on a canvas of device frames and answers in the agent chat.
 
 The canonical contract is the [Living Specs map](specs/README.md). See the
 [documentation index](docs/INDEX.md) for historical design records.
@@ -17,7 +16,7 @@ origin is `https://construct.columbus.stormbird.xyz`.
 ## Using it (agents)
 
 ```bash
-construct example > construct.jsonc   # edit: id, title, storybook, boards
+construct example > construct.jsonc   # edit: id, title, site, boards
 construct check construct.jsonc
 construct register construct.jsonc
 construct open <id>                 # URL for the reviewer; switches an open Host
@@ -26,10 +25,8 @@ construct unregister <id>
 
 See [the Construct skill](skills/construct/SKILL.md).
 
-The former `storybook-canvas` CLI is a deprecated compatibility wrapper
-until P1. The agent socket is `/run/construct/agent.sock`; use
-`CONSTRUCT_SOCKET` to override it (`STORYBOOK_CANVAS_SOCKET` is the legacy
-fallback). The NixOS module is `services.construct`.
+The agent socket is `/run/construct/agent.sock`; use `CONSTRUCT_SOCKET` to
+override it. The NixOS module is `services.construct`.
 
 ## License
 

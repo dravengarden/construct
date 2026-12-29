@@ -5,7 +5,7 @@ import { canonicalJson } from '../../../packages/construct-core/src/identity';
 import { type IndexedMember, isAvaloniaMember } from '../../../packages/construct-core/src/registry-contract';
 import { DockButton } from '../Dock';
 import { StoryBar, StoryDropdown } from '../StoryBar';
-import { LegacyEditor } from '../Widget';
+import { ControlList } from '../Widget';
 import { CanvasBarModel, type CanvasControlTarget, canvasDefaultBar, canvasWidgetItems } from './bar-model';
 import type { CanvasPool, PoolSlotSnapshot } from './pool';
 
@@ -121,15 +121,15 @@ export function useStageControls({
         phone={compact}
         onPopupChange={setPopup}
         onNaturalWidth={inDock ? setWidth : undefined}
-        legacy={
+        panel={
           declared ? undefined : (
-            <LegacyEditor
+            <ControlList
               items={widgetItems.map((item) =>
                 item.kind === 'arg' && argsLocked ? { ...item, disabled: true } : item,
               )}
               enabled={!!target}
               actionsPending={target.busy || model.settingPending}
-              onSet={(item, value) => model.legacy(item.kind === 'arg' ? 'args' : 'settings', item.key, value)}
+              onSet={(item, value) => model.set(item.kind === 'arg' ? 'args' : 'settings', item.key, value)}
               onAction={(item) => model.action(item.key)}
             />
           )

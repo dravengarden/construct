@@ -1,5 +1,5 @@
 ---
-description: Read before changing repository ownership, publication delivery, the Host bridge, or release boundaries.
+description: Read before changing repository ownership, publication delivery, the Frame bridge, or release boundaries.
 ---
 
 # Review system
@@ -10,9 +10,9 @@ Construct reviews published stories and owns its typed Story format and runtime,
 `*.canvas.ts` and C# Avalonia `*.canvas.cs` WebAssembly Canvases), renderer libraries, `Construct.Avalonia` SDK/analyzers,
 and indexer. Agent chat owns design decisions and feedback; Construct owns no worktrees, publication or build orchestration.
 Repo owns Host, review service, CLI, desktop, format packages, `Construct.Avalonia`, and Nix packaging (including
-`packages.dotnet-wasm`); Columbus owns publisher, Apple-device addon, Hawk routing/activation; Cowboy its adoption.
+`packages.dotnet-wasm`); Columbus owns Hawk routing/activation; each adopter owns its Stories, build and publication.
 
-- Legacy Variants are stories; tweaks are args. The review file selects existing stories. New Canvases reference real
+- Variants are stories; tweaks are args. The review file selects existing stories. New Canvases reference real
   Stories/Scenes and Variant globs (`*.canvas.ts`) or single-declaration C# Avalonia Scenes (`*.canvas.cs`, req-av0001),
   not a parallel story or mockup format.
 - Host/service do not spawn builds, `dotnet`, or dev servers or relay Host-to-story interaction; the service never executes
@@ -23,12 +23,11 @@ Repo owns Host, review service, CLI, desktop, format packages, `Construct.Avalon
 
 ### req-5bc002: Per-document bridge
 
-The Host embeds the story document in a sandboxed iframe. Each load starts a fresh MessageChannel addressed to the exact
-renderer/Storybook origin. Ignore stale ports and validate against the source's shared protocol. Legacy v1 waits for compatible ready
-before state patches; settings/args are replayable, one-shot actions are not. Show applied values; unbridged publications remain
-viewable in plain mode with a republish hint. Keep `shared/protocol.ts` v1 byte-identical to the addon, never send v2 to v1.
+A review Host only shows a story: it opens the page of a site in a sandboxed iframe, exchanges no message with it, and the page
+reports its own errors. Interaction with a Frame belongs to Canvas documents. There each load starts a fresh MessageChannel
+addressed to the exact renderer origin; ignore stale ports and validate both directions.
 
-New-format frames use the explicit versioned `BRIDGE_PROTOCOL = 2` module: `updateArgs`, `setFixture`, `setLatency`, `injectFailure`,
+Canvas frames use the explicit versioned `BRIDGE_PROTOCOL = 2` module: `updateArgs`, `setFixture`, `setLatency`, `injectFailure`,
 `runScript`, `stepScript`, `resetScript`, `awaitIdle`, `freeze`, structured render/Effect Cause errors and `dispose`. Closed bounded
 JSON schemas validate both directions (retain the 64 KiB message bound), exact origin/source, document identity, request correlation
 and Frame generation; reject unknown/malformed/oversized messages. Causes are bounded data, not live Layer/service/atom objects.
@@ -42,7 +41,7 @@ entry before ready and admit only reported features; ready also matches the actu
 uses the same admission client at the configured Host origin, never an alternate accepted renderer parent (req-cp2006).
 A new index/layout revision alone
 does not retire an unchanged member source/graph assignment. The local P1 harness still
-exercises the base protocol; no new-format traffic to v1 and no implicit fallback to unbridged live Canvas controls.
+exercises the base protocol; there is no implicit fallback to unbridged live Canvas controls.
 
 P2 adds correlated generation-scoped commands `setSetting { key, value }` (validated scalar), `invokeAction { action }` (one-shot,
 no arbitrary payload), `setKeyboard { layout, heightOverride }` (catalogue layout, null or bounded CSS px), and
@@ -76,21 +75,18 @@ generation. Dispose supersedes in-flight work/cancels pending successor mounts a
 that generation's story/Frame cleanup; document ACK also covers beforeAll's async release and document cleanup. Only document ACK
 permits clean navigation/removal. Repeated disposal of the same scope/identity joins/returns its result, never disposes a successor.
 Keep the port until document ACK is sent; deadline/failure means failed slot, not successful cleanup or safe reuse.
-- Verified-by: `test:tests/host-logic.test.ts::posts init to the exact publication origin and queues args until ready`
-- Verified-by: `test:tests/host-logic.test.ts::a reload creates a new channel, closes the old port, and ignores it`
 - Verified-by: `check:verify`
 
 ### req-5bc003: Publication identity and routing
 
-The addon supplies the manifest and document build identity for legacy publications. The Host uses that build's device geometry.
+A site identifies itself with the build id of its manifest. A review shows the sizes of the shared device catalogue; safe
+areas, browser chrome and the software keyboard belong to Canvas documents.
 New-format Frame geometry comes from the shared Construct device catalogue, also used by the renderer and tests, not a separately
 maintained Host table. The service reads the bounded site manifest and captures previews through headless Chrome, not as a relay for
 interactive frames.
 
-The reserved Host is `construct.columbus.stormbird.xyz`, with HTTPS origin `https://construct.columbus.stormbird.xyz`. By default, the
-two former origins, `https://storybook-canvas.columbus.stormbird.xyz` and `https://storybook-review.columbus.stormbird.xyz`, are
-legacyOrigins that redirect to the reserved Host, preserving the request path and query. The legacy external routing contract permits framing
-only the static preview's iframe.html by this Host. The P2 dev route is separately bound to an active registered owner process
+The reserved Host is `construct.columbus.stormbird.xyz`, with HTTPS origin `https://construct.columbus.stormbird.xyz`. The external
+routing contract permits framing only the published site's iframe.html by this Host. The P2 dev route is separately bound to an active registered owner process
 and fixed renderer/index/layout endpoints; permit framing the renderer only by this Host and only required direct layout traffic.
 X1 is a prerequisite Columbus contract change: today's Add replaces by hostname and Remove deletes by hostname, neither is safe
 for P2. Conditional create requires current owner/incarnation authority and expected absent host or idempotent retry of the same
@@ -101,14 +97,14 @@ revocation. T2/T3a fake adapters model these semantics, not the current hostname
 Serve a distinct Canvas Host document on the same fixed origin (GET with opaque canvas id), with response CSP snapshot of its
 verified active dev origin: exact `frame-src <that origin>` and `connect-src 'self' <that origin>`, or
 `frame-src 'none'; connect-src 'self'` when offline.
-Keep the existing legacy review/home CSP and behavior (legacy wildcard frame-src and connect-src self); never apply that wildcard
+Keep the review/home CSP and behavior (wildcard frame-src and connect-src self); never apply that wildcard
 to Canvas admission. An already-loaded document cannot widen response CSP on a registry event. Home open before dev registration
-can receive metadata but cannot admit new-format frames even if legacy wildcard would allow loading. Selecting a Canvas/new origin
+can receive metadata but cannot admit new-format frames even if that wildcard would allow loading. Selecting a Canvas/new origin
 requires a fresh same-Host document response, not dynamic CSP mutation. On switching Canvas/origin, incarnation replacement
 (even same hostname) or revocation, block admissions/writes and discard capabilities immediately; await all retiring v2
 document ACKs (or mark failed/unreachable slots and discard without claiming cleanup) before the same-Host navigation. Revoked
 source reloads a read-only document with no old dev origin; successor uses new policy/identity. No adopter top navigation.
-Unrelated index/layout change with the same origin/session/graph does not force teardown. Legacy v1 navigation is unchanged.
+Unrelated index/layout change with the same origin/session/graph does not force teardown.
 Routing activation and the X1 external change require separate explicit owner authorization, not local gate actions.
 - Verified-by: `check:verify`
 
@@ -118,13 +114,12 @@ The macOS shell is Construct, with Tauri identifier
 `xyz.stormbird.construct`. It hosts the remote Host on its fixed origin
 `https://construct.columbus.stormbird.xyz`, opens other destinations
 externally, maps supported `construct://` deep links to the Host, and grants
-no remote IPC. Continue accepting `storybook-canvas://` deep links through
-the same mapping and parameter allowlist. Keep native menus from taking
+no remote IPC. Keep native menus from taking
 app shortcuts unnecessarily. Build and sign only on the Mac.
 
 For new-format open links, extend the same bounded allowlist with the opaque `canvas` id and optional `frame` id and existing
-device/orientation/shell fields. Both schemes map only to the fixed Host; no dev origin, filesystem path, arbitrary redirect, action,
-or credential in a deep link. Preserve legacy query mappings and external navigation policy; no new desktop renderer or IPC.
+device/orientation/shell fields. The scheme maps only to the fixed Host; no dev origin, filesystem path, arbitrary redirect, action,
+or credential in a deep link. Preserve external navigation policy; no new desktop renderer or IPC.
 - Verified-by: `check:verify`
 
 ### req-5bc005: Reproducible delivery
@@ -142,20 +137,15 @@ deployment builds run on Hawk, never OVH. Native desktop acceptance is separate 
   does not pull the Emscripten/WASM SDK closure, while offline `checks.x86_64-linux.avalonia-wasm` proves pure Nix sandbox
   compilation with verified native SkiaSharp relinking (`libSkiaSharp.a`/`libHarfBuzzSharp.a`), `/nix/store` ELF tool smoke
   checks, and a headless Skia render check without host `nix-ld`.
-- The canonical binary is `construct`. Also ship a `storybook-canvas` compatibility wrapper (retained in P2) that prints one deprecation
-  line to stderr and execs Construct with the original arguments.
-- Keep `nixosModules.default`. The NixOS module uses `services.construct` with the same option set, with a renamed-option module from
-  `services.storybook-canvas` to `services.construct`. The systemd unit is `construct.service`; StateDirectory and RuntimeDirectory are
+- The binary is `construct`.
+- Keep `nixosModules.default`. The NixOS module uses `services.construct`. The systemd unit is `construct.service`; StateDirectory and RuntimeDirectory are
   both `construct`.
-- Before service start, copy prior state from `/var/lib/storybook-canvas` into an empty `/var/lib/construct` as in the previous
-  migration. Preserve migration from `/var/lib/storybook-review` when there is no Canvas state to copy. Never overwrite nonempty
-  destination state; retain the old directories for rollback.
 - Verify the locked format packages, builds, lint/import graph, native and portable conformance, deterministic browser references and
   knowledge gate in `just verify`; retain `verify-format`, `verify-canvas`, and add `verify-avalonia` for `Construct.Avalonia`,
   C# conformance, and Avalonia dev/bridge/overview integration. Ship the locked P2 dev/renderer/index/CLI assets and check
   installed layout; keep Nix package builds reproducible/offline.
 - `construct-design` teaches brief -> parallel private drafts -> check/dev Canvas -> feedback/selection in chat -> explicit promote
-  plan/apply -> recheck, alongside `construct-author` (covering both TS/React and C# Avalonia) and official Storybook skills.
+  plan/apply -> recheck, alongside `construct-author` (covering both TS/React and C# Avalonia).
   Gate its links and executable examples. No automatic winner, external route activation, adoption, product Snapshot or
   recording workflow.
 - Verified-by: `check:verify`

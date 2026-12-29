@@ -16,10 +16,9 @@ import {
 } from '../shared/canvasNavigation';
 import { CanvasInputError } from '../shared/canvasPaths';
 import { LIMITS } from '../shared/limits';
-import { isReviewId, readReviewConfig } from '../shared/reviewConfig';
-import { fetchStorybookJson } from '../shared/storybookFetch';
+import { isReviewId } from '../shared/reviewConfig';
 import type { ServerEvent } from '../shared/types';
-import { hostUrl, type NavigateTarget, type Shell } from '../shared/types';
+import { hostUrl, type NavigateTarget } from '../shared/types';
 import { type CanvasRegistry, CanvasRegistryError } from './canvas-registry';
 import type { CanvasRenders } from './canvas-renders';
 import type { CanvasVerifier } from './canvas-verifier';
@@ -54,8 +53,6 @@ type Reply =
 function fail(code: string, message: string, errors?: unknown[]): Reply {
   return { ok: false, error: errors?.length ? { code, message, errors } : { code, message } };
 }
-
-const SHELLS = new Set(['browser', 'pwa', 'native']);
 
 export async function handleAgentRequest(deps: SocketDeps, actor: string, req: unknown): Promise<Reply> {
   if (typeof req !== 'object' || req === null) return fail('invalid', 'request must be an object');
@@ -126,25 +123,6 @@ export async function handleAgentRequest(deps: SocketDeps, actor: string, req: u
     return { ok: true, result: { url, deepLink: `construct://open${new URL(url).search}`, state: canvas.status } };
   }
   switch (r.op) {
-    case 'bars': {
-      const config = readReviewConfig(JSON.stringify({ id: 'bar-check', title: 'Bar check', storybook: r.storybook }));
-      if (!('config' in config)) return fail('invalid', 'Storybook HTTPS origin required');
-      if (!registry.bars) return { ok: true, result: { checked: false } };
-      const origin = config.config.storybook;
-      try {
-        const manifest = (await fetchStorybookJson(origin, '/sbr-build.json')) as { buildId?: unknown } | null;
-        const buildId = manifest?.buildId;
-        if (typeof buildId !== 'string' || !/^[a-z0-9-]{1,64}$/.test(buildId))
-          return { ok: true, result: { checked: false } };
-        const bars = await registry.bars.check(origin, buildId);
-        return {
-          ok: true,
-          result: bars ? { checked: true, buildId, bars: bars.stories, truncated: bars.truncated } : { checked: false },
-        };
-      } catch {
-        return { ok: true, result: { checked: false } };
-      }
-    }
     case 'info':
       return { ok: true, result: { hostOrigin: deps.hostOrigin, actor } };
     case 'list':
@@ -177,7 +155,7 @@ export async function handleAgentRequest(deps: SocketDeps, actor: string, req: u
       if (!d) return fail('not_found', `review "${id}" is not registered`);
       const target: NavigateTarget = { review: id };
       if (typeof r.board === 'string') {
-        const b = d.boards.find((x) => x.key === r.board || x.importPath === r.board || x.title === r.board);
+        const b = d.boards.find((x) => x.key === r.board || x.title === r.board);
         if (!b)
           return fail(
             'not_found',
@@ -198,7 +176,6 @@ export async function handleAgentRequest(deps: SocketDeps, actor: string, req: u
       }
       if (typeof r.device === 'string' && /^[A-Za-z0-9:._-]{1,64}$/.test(r.device)) target.device = r.device;
       if (r.orientation === 'landscape') target.o = 'l';
-      if (typeof r.shell === 'string' && SHELLS.has(r.shell)) target.shell = r.shell as Shell;
       const url = hostUrl(deps.hostOrigin, target);
       // Switch any open Host to this view; harmless when none is open.
       if (r.navigate !== false) {
@@ -207,7 +184,7 @@ export async function handleAgentRequest(deps: SocketDeps, actor: string, req: u
       }
       return {
         ok: true,
-        result: { url, deepLink: `construct://open${new URL(url).search}`, state: d.state, bridge: d.bridge || d.site },
+        result: { url, deepLink: `construct://open${new URL(url).search}`, state: d.state },
       };
     }
     case 'telemetry': {

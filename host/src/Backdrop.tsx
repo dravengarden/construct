@@ -211,7 +211,7 @@ function asLight(r: number, g: number, b: number): [number, number, number] {
 
 /** CSS colour for an ambient glow (the theme's when the story has none). */
 export function glowColor(glow: [number, number, number] | null, alpha = 0.42): string {
-  return glow ? `rgba(${glow[0]}, ${glow[1]}, ${glow[2]}, ${alpha})` : 'var(--sbr-glow)';
+  return glow ? `rgba(${glow[0]}, ${glow[1]}, ${glow[2]}, ${alpha})` : 'var(--construct-glow)';
 }
 
 /** Full-bleed dotted backdrop with a soft glow behind its centred content. */

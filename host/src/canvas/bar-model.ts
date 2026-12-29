@@ -224,7 +224,7 @@ export class CanvasBarModel {
     }
     if (this.valid(group, key, applied)) this.submit({ group, key, value: applied, item: binding });
   }
-  legacy(group: ValueGroup, key: string, value: unknown) {
+  set(group: ValueGroup, key: string, value: unknown) {
     if (this.valid(group, key, value)) this.submit({ group, key, value });
   }
   private submit(write: Write) {

@@ -5,14 +5,13 @@
  * Vite HMR edit), the Host suppresses the toast and remounts the frame once
  * after a short debounce (~1.5 s). The error is surfaced only if it persists
  * after the automatic retry, and auto-dismisses as soon as the frame renders
- * cleanly again. Subsequent source updates (static `/sbr-build.json` buildId
- * change, `/index.json` change, or a new Vite HMR error signature) trigger
+ * cleanly again. Later source updates (another build, or a new Vite HMR error signature) trigger
  * bounded-backoff retries under a strict per-frame per-minute hard cap so the
  * Host can never enter a reload loop.
  */
 
 export type FramePhase = 'healthy' | 'pending_retry' | 'retrying' | 'failed';
-export type RetryReason = 'error_debounce' | 'hmr_error' | 'source_build' | 'source_index' | 'source_hmr';
+export type RetryReason = 'error_debounce' | 'hmr_error' | 'source_build';
 
 export interface FrameErrorInput {
   frameId: string;
@@ -381,44 +380,31 @@ export class FrameRecoveryController {
     }
   }
 
-  /**
-   * Notify that the frame's source signalled an update:
-   * - `'build'`: static `/sbr-build.json` generation changed (reloads even healthy frames).
-   * - `'index'`: Storybook `/index.json` changed (reloads failed/retrying frames with backoff).
-   * - `'hmr'`: Vite/Storybook HMR update observed (reloads failed/retrying frames with backoff).
-   */
-  reportSourceUpdate(frameId: string, kind: 'build' | 'index' | 'hmr'): boolean {
+  /** Another build of the frame's source is there: it reloads healthy frames too. */
+  reportSourceUpdate(frameId: string): boolean {
     const rec = this.record(frameId);
     const t = this.now();
-    const reason: RetryReason = kind === 'build' ? 'source_build' : kind === 'index' ? 'source_index' : 'source_hmr';
-
-    if (kind === 'build') {
-      this.cancelTimer(rec);
-      rec.consecutiveFailures = 0;
-      rec.capped = false;
-      if (rec.phase === 'healthy' && !rec.toast) {
-        if (!this.canAutoReload(rec, t)) {
-          this.opts.onTelemetry?.({
-            level: 'warning',
-            event: 'host.frame_retry_capped',
-            attrs: { kind: 'build', reason, reloads: rec.reloads.length },
-          });
-          return false;
-        }
-        rec.reloads.push(t);
-        this.opts.onTelemetry?.({
-          level: 'info',
-          event: 'host.frame_source_reload',
-          attrs: { reason, reloads: rec.reloads.length },
-        });
-        this.opts.onReload(frameId, reason);
-        return true;
-      }
-      return this.executeReload(rec, reason);
+    const reason: RetryReason = 'source_build';
+    this.cancelTimer(rec);
+    rec.consecutiveFailures = 0;
+    rec.capped = false;
+    if (rec.phase !== 'healthy' || rec.toast) return this.executeReload(rec, reason);
+    if (!this.canAutoReload(rec, t)) {
+      this.opts.onTelemetry?.({
+        level: 'warning',
+        event: 'host.frame_retry_capped',
+        attrs: { kind: 'build', reason, reloads: rec.reloads.length },
+      });
+      return false;
     }
-
-    if (rec.phase === 'healthy' && !rec.toast) return false;
-    return this.scheduleRetry(rec, this.backoffDelay(rec.consecutiveFailures), reason, Boolean(rec.toast));
+    rec.reloads.push(t);
+    this.opts.onTelemetry?.({
+      level: 'info',
+      event: 'host.frame_source_reload',
+      attrs: { reason, reloads: rec.reloads.length },
+    });
+    this.opts.onReload(frameId, reason);
+    return true;
   }
 
   /** Report that the frame rendered successfully (`ready` / recovery). Auto-dismisses any error toast. */

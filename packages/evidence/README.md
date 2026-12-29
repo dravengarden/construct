@@ -38,7 +38,7 @@ Chromium and builds both consumers. No live adopter service is needed.
 | T4 | [index.node.case.ts](../tests/index.node.case.ts) (5 tests, including compiled sentinel that must not execute or resolve); `bun run build:index`; [ast-parity.ts](../scripts/ast-parity.ts) (native, portable and AST names/Bar plus evaluated Canvas). |
 | T5 | [device.node.case.ts](../tests/device.node.case.ts) (2 tests, read-only source receipt, all 84 geometries, invalid ids, keyboard overlap); actual renderer viewport/safe area in bridge browser case. Legacy compatibility remains in the root gate. |
 | T6 | [authoring.node.case.ts](../tests/authoring.node.case.ts) (5 positive/negative tests); `bun scripts/check-authoring.ts`; `../node_modules/.bin/biome lint --config-path biome.authoring.json conformance/example`. |
-| T7 | [knowledge.node.case.ts](../tests/knowledge.node.case.ts) (2 tests including broken links); `bun scripts/check-knowledge.ts`; `bun run build:renderer` / `bun run build:storybook`; pure View/async Connector/full Scene DOM parity in AST harness, three strict screenshot runs in browser gate, locked offline build and [installed package checks](../../nix/rename-check.nix). |
+| T7 | [knowledge.node.case.ts](../tests/knowledge.node.case.ts) (2 tests including broken links); `bun scripts/check-knowledge.ts`; `bun run build:renderer` / `bun run build:storybook`; pure View/async Connector/full Scene DOM parity in AST harness, three strict screenshot runs in browser gate, locked offline build and [installed package checks](../../nix/installed-check.nix). |
 
 ## Recorded artifacts
 

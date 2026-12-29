@@ -1,4 +1,4 @@
-//! Construct desktop shell (plan §9).
+//! Construct desktop shell.
 //!
 //! - One window that loads only the Host origin; navigation anywhere else
 //!   opens in the default browser.
@@ -6,8 +6,7 @@
 //!   from the reviewed app (Close Window ⌘W, Reload ⌘R, history, zoom).
 //!   It keeps the app menu (Quit) and the Edit menu (copy/paste).
 //! - `construct://open?…` deep links map to Host URL parameters on the
-//!   fixed origin; unknown parameters are dropped. Legacy
-//!   `storybook-canvas://` links use the same mapping.
+//!   fixed origin; unknown parameters are dropped.
 //! - No IPC capabilities for the remote origin; no notifications.
 
 use tauri::menu::{Menu, MenuItemKind, PredefinedMenuItem, Submenu};
@@ -16,9 +15,8 @@ use url::Url;
 
 pub const HOST_ORIGIN: &str = "https://construct.columbus.stormbird.xyz";
 pub const DEEP_LINK_SCHEME: &str = "construct";
-pub const LEGACY_DEEP_LINK_SCHEME: &str = "storybook-canvas";
 /// Host view parameters a deep link may carry (see the Host's `viewState.ts`).
-pub const ALLOWED_PARAMS: &[&str] = &["pub", "board", "story", "device", "o", "shell", "kb", "canvas", "frame"];
+pub const ALLOWED_PARAMS: &[&str] = &["review", "mode", "board", "story", "device", "o", "shell", "canvas", "frame"];
 const MAIN: &str = "main";
 
 fn opaque_id(value: &str, prefixes: &[&str]) -> bool {
@@ -28,12 +26,12 @@ fn opaque_id(value: &str, prefixes: &[&str]) -> bool {
     })
 }
 
-/// Map `construct://open?pub=…&board=…` to a Host URL on the fixed
-/// origin, also accepting the legacy scheme. Returns `None` for any other
+/// Map `construct://open?review=…&board=…` to a Host URL on the fixed
+/// origin. Returns `None` for any other
 /// scheme, host, or action.
 pub fn deep_link_to_host(link: &str) -> Option<Url> {
     let parsed = Url::parse(link).ok()?;
-    if parsed.scheme() != DEEP_LINK_SCHEME && parsed.scheme() != LEGACY_DEEP_LINK_SCHEME {
+    if parsed.scheme() != DEEP_LINK_SCHEME {
         return None;
     }
     // `construct://open?…` parses with host "open"; accept the
@@ -214,7 +212,8 @@ mod tests {
     fn canvas_deep_links_accept_only_opaque_ids_on_fixed_host() {
         let canvas = format!("canvas:{}", "a".repeat(64));
         let frame = format!("comparison:{}", "b".repeat(64));
-        for scheme in [DEEP_LINK_SCHEME, LEGACY_DEEP_LINK_SCHEME] {
+        {
+            let scheme = DEEP_LINK_SCHEME;
             let link = format!("{scheme}://open?canvas={canvas}&frame={frame}&device=iphone18Pro&origin=https://example.test&path=/tmp/x");
             let mapped = deep_link_to_host(&link).unwrap();
             assert_eq!(mapped.origin().ascii_serialization(), HOST_ORIGIN);
@@ -229,26 +228,21 @@ mod tests {
 
     #[test]
     fn deep_links_map_to_the_fixed_host_and_drop_unknown_params() {
-        for scheme in ["construct", "storybook-canvas"] {
-            let u = deep_link_to_host(&format!("{scheme}://open?pub=storybook-matrix-1-abc&board=matrix%3Asrc%2Fx.tsx&evil=1&story=a--b")).unwrap();
-            assert_eq!(u.origin().ascii_serialization(), HOST_ORIGIN);
-            assert_eq!(u.as_str(), "https://construct.columbus.stormbird.xyz/?pub=storybook-matrix-1-abc&board=matrix%3Asrc%2Fx.tsx&story=a--b");
-            let legacy = deep_link_to_host(&format!("{scheme}://open?pub=storybook-cowboy-1-abc&board=cowboy%3Asrc%2Fx.tsx&evil=1&story=a--b")).unwrap();
-            assert_eq!(legacy.as_str(), "https://construct.columbus.stormbird.xyz/?pub=storybook-cowboy-1-abc&board=cowboy%3Asrc%2Fx.tsx&story=a--b");
-            assert!(deep_link_to_host(&format!("{scheme}://evil?pub=x")).is_none());
-            assert_eq!(deep_link_to_host(&format!("{scheme}://open")).unwrap().as_str(), "https://construct.columbus.stormbird.xyz/");
-            assert_eq!(deep_link_to_host(&format!("{scheme}:open?pub=x")).unwrap().as_str(), "https://construct.columbus.stormbird.xyz/?pub=x");
-        }
-        assert!(deep_link_to_host("https://evil.example/open?pub=x").is_none());
+        let u = deep_link_to_host("construct://open?review=matrix-boards&board=src%2Fx.tsx&evil=1&story=a--b").unwrap();
+        assert_eq!(u.origin().ascii_serialization(), HOST_ORIGIN);
+        assert_eq!(u.as_str(), "https://construct.columbus.stormbird.xyz/?review=matrix-boards&board=src%2Fx.tsx&story=a--b");
+        assert!(deep_link_to_host("construct://evil?review=x").is_none());
+        assert_eq!(deep_link_to_host("construct://open").unwrap().as_str(), "https://construct.columbus.stormbird.xyz/");
+        assert_eq!(deep_link_to_host("construct:open?review=x").unwrap().as_str(), "https://construct.columbus.stormbird.xyz/?review=x");
+        assert!(deep_link_to_host("https://evil.example/open?review=x").is_none());
     }
 
     #[test]
     fn navigation_stays_on_the_host_origin() {
-        assert!(is_host_origin(&Url::parse("https://construct.columbus.stormbird.xyz/?pub=x").unwrap()));
+        assert!(is_host_origin(&Url::parse("https://construct.columbus.stormbird.xyz/?review=x").unwrap()));
         assert!(!is_host_origin(&Url::parse("http://construct.columbus.stormbird.xyz/").unwrap()));
         assert!(!is_host_origin(&Url::parse("https://construct.columbus.stormbird.xyz:8443/").unwrap()));
-        assert!(!is_host_origin(&Url::parse("https://storybook-x.columbus.stormbird.xyz/").unwrap()));
-        assert!(!is_host_origin(&Url::parse("https://storybook-canvas.columbus.stormbird.xyz/").unwrap()));
+        assert!(!is_host_origin(&Url::parse("https://matrix-boards.columbus.stormbird.xyz/").unwrap()));
         assert!(!is_host_origin(&Url::parse("https://construct.columbus.stormbird.xyz.evil.example/").unwrap()));
     }
 }

@@ -17,10 +17,9 @@ records and guides.
 - `just verify` (typecheck, lint, unit tests, Host build, `nix build`,
   `nix flake check`, Vasco spec and documentation checks) must pass before every commit.
 - Work in a task worktree, never in the stable checkout under
-  `~/columbus/projects/construct` (or its pre-rename
-  `~/columbus/projects/storybook-canvas` path).
+  `~/columbus/projects/construct`.
 - This repository owns the Host, service, CLI, desktop shell, Nix packaging,
-  and the shipped skill. Publisher, addon, `hawk-routes`, Hawk service
+  and the shipped skill. `hawk-routes`, Hawk service
   enablement, and skill installation belong in Columbus; adoption changes
   in Matrix. Follow each repository's own `AGENTS.md` there.
 - Build Hawk artifacts on Hawk; build and sign the desktop shell only on the

@@ -31,7 +31,6 @@ jq -nc '
   row(64; 2; "perf.pan_frame"; {duration_ms:22,frames:30}; false),
   row(65; 2; "perf.pan_frame"; {duration_ms:33,frames:20}; false),
   row(66; 2; "perf.frame_load"; {duration_ms:400}; false),
-  row(67; 2; "perf.bridge_ready"; {duration_ms:100}; false),
   http(121; 502; 1200), http(122; 503; 800),
   row(123,124; 1; "server.snapshot_failed"; {}; true),
   row(125,126; 2; "host.story_error"; {}; true),
@@ -43,7 +42,7 @@ jq -nc '
 chmod 600 "$file"
 
 "$VELA" schema --dir "$stream" --json |
-  jq -e '.coverage == "complete" and .paths.event_name.present == 18'
+  jq -e '.coverage == "complete" and .paths.event_name.present == 17'
 check_plan() {
   local plan="$plans/$1.toml"
   "$VELA" plan check --file "$plan" --json | jq -e '.ok'
@@ -55,9 +54,9 @@ check_plan http 'group(["/api/reviews"]) | .requests == 4 and .client_errors == 
   .server_errors == 2 and .error_rate == 0.75 and .peak_ms == 1200 and .latency.counts == [1,1,0,1,1,0]'
 check_plan performance 'group(["perf.navigation"]).peak_dom_ms == 320 and
   group(["perf.host_boot"]).peak_boards == 8 and group(["perf.pan_frame"]).total_frames == 50 and
-  group(["perf.frame_load"]).peak_ms == 400 and group(["perf.bridge_ready"]).peak_ms == 100 and
+  group(["perf.frame_load"]).peak_ms == 400 and
   group(["perf.snapshot_capture"]).peak_ms == 650'
-check_plan failures 'group([]) | .errors == 4 and .error_rate == (4/18) and
+check_plan failures 'group([]) | .errors == 4 and .error_rate == (4/17) and
   .story_errors == 2 and .toast_rate == 0.5 and .cdp_failure_rate == 0.5'
 
 "$VELA" rule check --config "$plans/replay.toml" --json | jq -e '.ok'

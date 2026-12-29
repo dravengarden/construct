@@ -78,7 +78,7 @@ function localVelaEnv(): NodeJS.ProcessEnv {
 
 /** Prefer explicit env, then the host's current system profile binary, then PATH. */
 export function defaultVelaBin(): string {
-  if (process.env.SBR_VELA_BIN) return process.env.SBR_VELA_BIN;
+  if (process.env.CONSTRUCT_VELA_BIN) return process.env.CONSTRUCT_VELA_BIN;
   if (process.env.VELA_BIN) return process.env.VELA_BIN;
   if (fs.existsSync('/run/current-system/sw/bin/vela')) return '/run/current-system/sw/bin/vela';
   return 'vela';

@@ -99,7 +99,7 @@ export function exposeFormatDependencies() {
         fs.unlinkSync(link);
   }
   try {
-    for (const name of ['effect', '@effect', '@sinonjs', '@storybook', 'storybook']) {
+    for (const name of ['effect', '@effect', '@sinonjs']) {
       const link = path.join('node_modules', name);
       const target = `../packages/node_modules/${name}`;
       const locked = fs.realpathSync(path.resolve(path.dirname(link), target));

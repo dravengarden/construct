@@ -1,38 +1,36 @@
 import { afterEach, describe, expect, test } from 'bun:test';
 import fs from 'node:fs';
 import path from 'node:path';
-import { agentRequest, DEFAULT_SOCKET, parseArgs, parseServeOptions, runCli } from '../cli/main';
+import { agentRequest, DEFAULT_SOCKET, parseServeOptions, runCli } from '../cli/main';
 import { createFetchHandler, EventHub } from '../service/http';
-import { contentKey, ReviewRegistry } from '../service/reviews';
+import { ReviewRegistry } from '../service/reviews';
 import { prioritize, type SnapshotJob, SnapshotService } from '../service/snapshots';
 import { startAgentSocket } from '../service/socket';
 import { ReviewStore } from '../service/store';
-import { BRIDGE_PROTOCOL } from '../shared/protocol';
 import type { ServerEvent } from '../shared/types';
-import { BOARD_KEY, fakeStorybook, REVIEW, REVIEW_FILE, SB, tmpdir, writeReview } from './fixtures';
+import { BOARD_KEY, fakeSite, REVIEW, REVIEW_FILE, SITE, STORIES, tmpdir, writeReview } from './fixtures';
 
 const ORIGIN = 'https://construct.columbus.stormbird.xyz';
-const LEGACY_ORIGINS = [
-  'https://storybook-canvas.columbus.stormbird.xyz',
-  'https://storybook-review.columbus.stormbird.xyz',
-];
 const CSRF = 'test-token-1234567890';
 
 async function setup() {
-  const dir = tmpdir('sbr-svc-');
+  const dir = tmpdir('construct-svc-');
   const hostDir = path.join(dir, 'host');
   fs.mkdirSync(path.join(hostDir, 'assets'), { recursive: true });
-  fs.writeFileSync(path.join(hostDir, 'index.html'), '<html><head><meta name="sbr-csrf" content=""></head></html>');
+  fs.writeFileSync(
+    path.join(hostDir, 'index.html'),
+    '<html><head><meta name="construct-csrf" content=""></head></html>',
+  );
   const store = new ReviewStore(path.join(dir, 'f.sqlite'));
   const events = new EventHub();
   const seen: ServerEvent[] = [];
   events.subscribe((e) => seen.push(e));
-  const sb = fakeStorybook();
-  const registry = new ReviewRegistry(store, (e) => events.emit(e), sb.fetcher);
+  const site = fakeSite();
+  const registry = new ReviewRegistry(store, (e) => events.emit(e), site.fetcher);
   const file = writeReview(dir);
   await registry.register(file, 'agent:1000');
   const fetch = createFetchHandler({ registry, hostDir, hostOrigin: ORIGIN, csrfToken: CSRF, events });
-  return { dir, store, events, seen, sb, registry, file, fetch };
+  return { dir, store, events, seen, site, registry, file, fetch };
 }
 
 function apiReq(p: string, init: RequestInit = {}, hdr: Record<string, string> = {}) {
@@ -41,7 +39,7 @@ function apiReq(p: string, init: RequestInit = {}, hdr: Record<string, string> =
     headers: {
       Origin: ORIGIN,
       'Sec-Fetch-Site': 'same-origin',
-      'X-SBR-CSRF': CSRF,
+      'X-Construct-CSRF': CSRF,
       'Content-Type': 'application/json',
       ...hdr,
     },
@@ -49,20 +47,18 @@ function apiReq(p: string, init: RequestInit = {}, hdr: Record<string, string> =
 }
 
 describe('review registry', () => {
-  test('registers a file and resolves boards from the Storybook', async () => {
+  test('registers a file and resolves boards from the site', async () => {
     const { registry } = await setup();
     const d = registry.detail(REVIEW)!;
     expect(d.state).toBe('ok');
-    expect(d.storybook).toBe(SB);
-    expect(d.buildId).toBe('b1-aaaa');
-    expect(d.bridge).toBe(true);
+    expect(d.site).toBe(SITE);
+    expect(d.buildId).toBe('a'.repeat(64));
     expect(d.boards.map((b) => b.key)).toEqual([BOARD_KEY, 'src/stories/App/MatrixLiveApp.stories.tsx']);
-    expect(d.devices[0]?.id).toBe('iphone18Pro');
   });
 
   test('refuses invalid files at registration with repairable errors', async () => {
     const { registry, dir } = await setup();
-    const bad = writeReview(dir, '{ "id": "x", "titel": "y", "storybook": "https://a.example" }', 'bad.jsonc');
+    const bad = writeReview(dir, '{ "id": "x", "titel": "y", "site": "https://a.example" }', 'bad.jsonc');
     await expect(registry.register(bad, 'agent:1000')).rejects.toMatchObject({ code: 'invalid' });
     await expect(registry.register(path.join(dir, 'nope.jsonc'), 'agent:1000')).rejects.toMatchObject({
       code: 'not_found',
@@ -109,87 +105,39 @@ describe('review registry', () => {
     expect(registry.detail(REVIEW)!.errors[0]?.path).toBe('id');
   });
 
-  test('an unreachable Storybook is reported; a new build reloads', async () => {
-    const { registry, sb, seen } = await setup();
-    sb.state.up = false;
-    await registry.pollStorybooks();
+  test('an unreachable site is reported; a new build reloads', async () => {
+    const { registry, site, seen } = await setup();
+    site.state.up = false;
+    await registry.pollSites();
     expect(registry.detail(REVIEW)!.state).toBe('unreachable');
     expect(registry.detail(REVIEW)!.message).toContain('republish');
-    sb.state.up = true;
-    sb.state.buildId = 'b2-bbbb';
+    site.state.up = true;
+    site.state.buildId = 'b'.repeat(64);
     seen.length = 0;
-    await registry.pollStorybooks();
+    await registry.pollSites();
     expect(registry.detail(REVIEW)!.state).toBe('ok');
-    expect(registry.detail(REVIEW)!.buildId).toBe('b2-bbbb');
+    expect(registry.detail(REVIEW)!.buildId).toBe('b'.repeat(64));
     expect(seen.some((e) => e.type === 'review-changed')).toBe(true);
   });
 
-  test('pollStorybooks detects /index.json changes even when buildId stays constant', async () => {
-    const dir = tmpdir('sbr-idx-');
-    const store = new ReviewStore(path.join(dir, 'f.sqlite'));
-    const events = new EventHub();
-    const seen: ServerEvent[] = [];
-    events.subscribe((e) => seen.push(e));
-    const sb = fakeStorybook();
-    let variantTitle = 'A · Unified';
-    const fetcher = async (origin: string, pathname: string) => {
-      const res = await sb.fetcher(origin, pathname);
-      if (pathname === '/index.json' && res && typeof res === 'object') {
-        const clone = structuredClone(res) as { entries: Record<string, { name: string }> };
-        clone.entries['drafts-prompt-composer--a-unified']!.name = variantTitle;
-        return clone;
-      }
-      return res;
-    };
-    const registry = new ReviewRegistry(store, (e) => events.emit(e), fetcher);
-    const file = writeReview(dir);
-    await registry.register(file, 'agent:1000');
+  test('one request reads a site, with the devices of its Canvas documents', async () => {
+    const { registry, site, seen } = await setup();
+    expect(site.state.asked).toEqual(['/construct.json']);
     seen.length = 0;
-
-    // No change -> no event.
-    await registry.pollStorybooks();
+    await registry.pollSites();
     expect(seen).toHaveLength(0);
-
-    // Story name updates in /index.json without changing /sbr-build.json buildId.
-    variantTitle = 'A · Unified (v2)';
-    await registry.pollStorybooks();
-    expect(seen.some((e) => e.type === 'review-changed')).toBe(true);
-    expect(registry.detail(REVIEW)!.boards[0]?.stories[0]?.name).toBe('A · Unified (v2)');
+    site.state.stories = STORIES.map((s, i) => (i ? s : { ...s, devices: ['ipadPro13'] }));
+    site.state.buildId = 'b'.repeat(64);
+    await registry.pollSites();
+    expect(registry.detail(REVIEW)!.boards[0]!.stories.map((s) => s.devices)).toEqual([['ipadPro13'], undefined]);
   });
 
-  test('a site is read from its manifest alone, with the devices of its canvases', async () => {
-    const dir = tmpdir('sbr-site-');
-    const asked: string[] = [];
-    let buildId = 'a'.repeat(64);
-    const story = (name: string, devices: string[]) => ({
-      ...{
-        id: `shell--${name}`,
-        title: 'Shell',
-        name,
-        file: 'src/shell.stories.tsx',
-        exported: name,
-        tags: [],
-        devices,
-      },
-    });
-    const registry = new ReviewRegistry(
-      new ReviewStore(path.join(dir, 'f.sqlite')),
-      () => undefined,
-      async (_, pathname) => {
-        asked.push(pathname);
-        return { version: 1, buildId, stories: [story('one', ['iphone18Pro']), story('two', [])] };
-      },
-    );
-    const text = `{ "id": "${REVIEW}", "title": "Shell", "site": "https://shell.example" }`;
-    const detail = await registry.register(writeReview(dir, text), 'agent:1000');
-    expect(detail).toMatchObject({ state: 'ok', site: true, bridge: false, buildId, captureKey: buildId });
-    expect(detail.boards).toMatchObject([
-      { key: 'src/shell.stories.tsx', stories: [{ id: 'shell--one', devices: ['iphone18Pro'] }, { id: 'shell--two' }] },
-    ]);
-    expect(asked).toEqual(['/construct.json']);
-    buildId = 'b'.repeat(64);
-    await registry.pollStorybooks();
-    expect(registry.detail(REVIEW)!.captureKey).toBe(buildId);
+  test('a version that was resolved without a site is not shown', async () => {
+    const { registry, store, file } = await setup();
+    store.saveLastGood(REVIEW, JSON.stringify({ config: { id: REVIEW, storybook: SITE }, boards: [{}], build: {} }));
+    fs.rmSync(file);
+    await registry.pollFiles();
+    expect(registry.detail(REVIEW)).toMatchObject({ state: 'missing', site: null, buildId: null, boards: [] });
   });
 
   test('unregister hides the review', async () => {
@@ -230,44 +178,23 @@ describe('canvas snapshots', () => {
   });
 });
 
-describe('snapshots of a plain Storybook', () => {
-  const page = (hash: string) => `<script type="module" src="./assets/iframe-${hash}.js"></script>`;
-
-  test('content key follows the preview document and index, and is absent for a dev server', () => {
-    const key = contentKey(page('Du-bybOc'), { v: 5 });
-    expect(key).toMatch(/^c-[0-9a-f]{32}$/);
-    expect(contentKey(page('Du-bybOc'), { v: 5 })).toBe(key);
-    expect(contentKey(page('C8KKd4SC'), { v: 5 })).not.toBe(key);
-    expect(contentKey(page('Du-bybOc'), { v: 6 })).not.toBe(key);
-    expect(contentKey('<script src="/@vite/client"></script>', { v: 5 })).toBeNull();
-    expect(contentKey(null, { v: 5 })).toBeNull();
-  });
-
-  test('captures by content, reports what is ready, and says when nothing will capture', async () => {
-    const dir = tmpdir('sbr-plain-');
-    const sb = fakeStorybook();
-    sb.state.bridge = false;
-    let hash = 'Du-bybOc';
-    const registry = new ReviewRegistry(
-      new ReviewStore(path.join(dir, 'f.sqlite')),
-      () => undefined,
-      sb.fetcher,
-      async () => page(hash),
-    );
+describe('snapshots of a review', () => {
+  test('captures by build, reports what is ready, and says when nothing will capture', async () => {
+    const dir = tmpdir('construct-plain-');
+    const site = fakeSite();
+    const registry = new ReviewRegistry(new ReviewStore(path.join(dir, 'f.sqlite')), () => undefined, site.fetcher);
     await registry.register(writeReview(dir), 'agent:1000');
     const detail = registry.detail(REVIEW)!;
-    expect(detail.buildId).toBeNull();
     const snapshots = new SnapshotService(path.join(dir, 'snapshots'), null, () => undefined);
     const before = snapshots.request(detail, 'dark', []);
-    expect(before.captureKey).toBe(detail.captureKey);
+    expect(before.buildId).toBe(detail.buildId);
     expect(before.ready).toEqual([]);
-    // The fallback device table applies, so phones are captured too.
     expect(before.failed.some((n) => n.includes('@desktop-1512@dark'))).toBe(true);
     expect(before.failed.some((n) => n.includes('@iphone18Pro@dark'))).toBe(true);
     expect(before.failed.some((n) => n.includes('@light'))).toBe(false);
 
     const name = before.failed[0]!;
-    const file = snapshots.file(REVIEW, detail.captureKey!, name)!;
+    const file = snapshots.file(REVIEW, detail.buildId!, name)!;
     fs.mkdirSync(path.dirname(file), { recursive: true });
     fs.writeFileSync(file, 'png');
     expect(snapshots.request(detail, 'dark', []).ready).toEqual([]);
@@ -289,15 +216,15 @@ describe('snapshots of a plain Storybook', () => {
     expect((await post({ scheme: 'dark', visible: Array(257).fill('x') })).status).toBe(400);
     const small = await api(
       new Request(
-        `${ORIGIN}/api/snapshots/${REVIEW}/${detail.captureKey}/${encodeURIComponent(name.replace('.png', '.s.webp'))}`,
+        `${ORIGIN}/api/snapshots/${REVIEW}/${detail.buildId}/${encodeURIComponent(name.replace('.png', '.s.webp'))}`,
         { headers: { 'Sec-Fetch-Site': 'same-origin' } },
       ),
     );
     expect(small.headers.get('content-type')).toBe('image/webp');
 
-    hash = 'C8KKd4SC';
-    await registry.pollStorybooks();
-    expect(registry.detail(REVIEW)!.captureKey).not.toBe(detail.captureKey);
+    site.state.buildId = 'b'.repeat(64);
+    await registry.pollSites();
+    expect(registry.detail(REVIEW)!.buildId).not.toBe(detail.buildId);
   });
 
   test('visible frames are captured first, then the scheme on screen', () => {
@@ -331,11 +258,11 @@ describe('HTTPS API', () => {
     const { fetch } = await setup();
     expect((await fetch(apiReq('/api/reviews', {}, { Origin: 'https://evil.example' }))).status).toBe(403);
     expect((await fetch(apiReq('/api/reviews', {}, { 'Sec-Fetch-Site': 'cross-site' }))).status).toBe(403);
-    expect((await fetch(apiReq('/api/reviews', {}, { 'X-SBR-CSRF': 'nope' }))).status).toBe(403);
+    expect((await fetch(apiReq('/api/reviews', {}, { 'X-Construct-CSRF': 'nope' }))).status).toBe(403);
     const noOrigin = new Request(`${ORIGIN}/api/reviews/${REVIEW}/hidden`, {
       method: 'PUT',
       body: '{"hidden":true}',
-      headers: { 'Sec-Fetch-Site': 'same-origin', 'X-SBR-CSRF': CSRF },
+      headers: { 'Sec-Fetch-Site': 'same-origin', 'X-Construct-CSRF': CSRF },
     });
     expect((await fetch(noOrigin)).status).toBe(403);
     const ok = await fetch(apiReq('/api/reviews'));
@@ -364,7 +291,6 @@ const servers: Array<{ close(): void }> = [];
 afterEach(() => {
   for (const s of servers.splice(0)) s.close();
   delete process.env.CONSTRUCT_SOCKET;
-  delete process.env.STORYBOOK_CANVAS_SOCKET;
 });
 
 async function socketSetup(allowedUids?: number[]) {
@@ -393,43 +319,6 @@ describe('agent socket and CLI', () => {
   test('rejects peers outside the uid allowlist', async () => {
     const { sockPath } = await socketSetup([process.getuid!() + 4242]);
     await expect(agentRequest(sockPath, { op: 'info' })).rejects.toThrow(/forbidden/);
-  });
-
-  test('CONSTRUCT_SOCKET takes precedence and STORYBOOK_CANVAS_SOCKET remains a fallback', async () => {
-    const { dir, sockPath } = await socketSetup();
-    expect(DEFAULT_SOCKET).toBe('/run/construct/agent.sock');
-    const out: string[] = [];
-    const io = { out: (line: string) => out.push(line), cwd: dir };
-
-    process.env.CONSTRUCT_SOCKET = sockPath;
-    process.env.STORYBOOK_CANVAS_SOCKET = path.join(dir, 'unused.sock');
-    expect(await runCli(['list', '--json'], io)).toBe(0);
-    expect(JSON.parse(out[0]!)[0]).toMatchObject({ id: REVIEW, state: 'ok' });
-
-    delete process.env.CONSTRUCT_SOCKET;
-    process.env.STORYBOOK_CANVAS_SOCKET = sockPath;
-    out.length = 0;
-    expect(await runCli(['list', '--json'], io)).toBe(0);
-    expect(JSON.parse(out[0]!)[0]).toMatchObject({ id: REVIEW, state: 'ok' });
-
-    // Empty overrides follow the same fallback rule.
-    process.env.CONSTRUCT_SOCKET = '';
-    expect(await runCli(['list', '--json'], io)).toBe(0);
-  });
-
-  test('existing review filenames, legacy cowboy-* publications, and schema references still register', async () => {
-    const { dir, sockPath, registry } = await socketSetup();
-    process.env.CONSTRUCT_SOCKET = sockPath;
-    const text = REVIEW_FILE.replace(`"id": "${REVIEW}"`, '"id": "cowboy-legacy-review"')
-      .replace(SB, 'https://storybook-cowboy-12-ab12cd34ef.columbus.stormbird.xyz')
-      .replace('{', '{ "$schema": "/run/current-system/sw/share/storybook-canvas/review.schema.json",');
-    const file = writeReview(dir, text, 'storybook-canvas.jsonc');
-    expect(await runCli(['register', file, '--json'], { out: () => undefined, cwd: dir })).toBe(0);
-    expect(registry.detail('cowboy-legacy-review')).toMatchObject({
-      path: file,
-      state: 'ok',
-      storybook: 'https://storybook-cowboy-12-ab12cd34ef.columbus.stormbird.xyz',
-    });
   });
 
   test('CLI: check, register, list, show, open (navigates), unregister', async () => {
@@ -474,55 +363,13 @@ describe('agent socket and CLI', () => {
   });
 });
 
-describe('protocol copy', () => {
-  test('matches the addon protocol byte-for-byte when the Columbus addon is available', () => {
-    // Set SBR_ADDON_PROTOCOL to the addon's src/review/protocol.ts to pin the copy.
-    const found = process.env.SBR_ADDON_PROTOCOL;
-    expect(BRIDGE_PROTOCOL).toBe(1);
-    if (!found) return;
-    const ours = fs.readFileSync(path.join(import.meta.dir, '../shared/protocol.ts'), 'utf8');
-    expect(fs.readFileSync(found, 'utf8')).toBe(ours);
-  });
-});
-
-describe('rename', () => {
-  test('serve defaults use the Construct origin, runtime and state directories', () => {
-    expect(parseServeOptions(new Map(), {})).toMatchObject({
-      hostOrigin: ORIGIN,
-      stateDir: '/var/lib/construct',
-      runtimeDir: '/run/construct',
-      legacyOrigins: LEGACY_ORIGINS,
-      port: 47621,
-    });
-    const { flags } = parseArgs(['--legacy-origins=']);
-    expect(parseServeOptions(flags, {})).toMatchObject({ legacyOrigins: [] });
-    // A custom Host equal to a former origin must not redirect to itself.
-    expect(parseServeOptions(new Map(), { SBR_HOST_ORIGIN: LEGACY_ORIGINS[0] })).toMatchObject({
-      hostOrigin: LEGACY_ORIGINS[0],
-      legacyOrigins: [LEGACY_ORIGINS[1]],
-    });
-  });
-
-  test('legacy origins redirect to the Host origin', async () => {
-    const { registry, events, dir } = await setup();
-    const { hostOrigin, legacyOrigins } = parseServeOptions(new Map(), {});
-    const fetch = createFetchHandler({
-      registry,
-      hostDir: path.join(dir, 'host'),
-      hostOrigin,
-      legacyOrigins,
-      csrfToken: CSRF,
-      events,
-    });
-    const route = '/review/path?review=x&mode=page';
-    for (const old of LEGACY_ORIGINS) {
-      const res = await fetch(new Request(`${old}${route}`));
-      expect(res.status).toBe(308);
-      expect(res.headers.get('location')).toBe(`${ORIGIN}${route}`);
-      expect(res.headers.get('cache-control')).toBe('no-store');
-    }
-    expect((await fetch(new Request(`${ORIGIN}/?review=x&mode=page`))).status).toBe(200);
-    expect((await fetch(new Request(`${ORIGIN}/healthz`))).status).toBe(200);
+test('serve defaults use the Construct origin, runtime and state directories', () => {
+  expect(DEFAULT_SOCKET).toBe('/run/construct/agent.sock');
+  expect(parseServeOptions(new Map(), {})).toMatchObject({
+    hostOrigin: ORIGIN,
+    stateDir: '/var/lib/construct',
+    runtimeDir: '/run/construct',
+    port: 47621,
   });
 });
 
@@ -543,9 +390,9 @@ describe('telemetry intake', () => {
     const body = JSON.stringify({
       events: [{ t: Date.now(), level: 'error', event: 'host.window_error', msg: 'boom' }],
     });
-    expect((await handler(apiReq('/api/telemetry', { method: 'POST', body }, { 'X-SBR-CSRF': 'nope' }))).status).toBe(
-      403,
-    );
+    expect(
+      (await handler(apiReq('/api/telemetry', { method: 'POST', body }, { 'X-Construct-CSRF': 'nope' }))).status,
+    ).toBe(403);
     const ok = await handler(apiReq('/api/telemetry', { method: 'POST', body }));
     expect(await ok.json()).toEqual({ accepted: 1, rejected: 0 });
     telemetry.flush();

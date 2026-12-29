@@ -2,7 +2,7 @@
  * Canvas layout shared by the Host (rendering) and the service (snapshots):
  * one row per board, one group per variant, one frame per device.
  */
-import type { Board, ManifestDevice, Orientation, Shell } from './types';
+import type { Board, ManifestDevice, Orientation } from './types';
 
 /** Devices shown per variant when a board does not list its own. */
 export const DEFAULT_CANVAS_DEVICES = ['desktop-1512', 'iphone18Pro'];
@@ -12,12 +12,6 @@ export interface CanvasCell {
   storyId: string;
   device: string;
   orientation: Orientation;
-  shell: Shell;
-}
-
-/** Canvas shell per device kind: desktop browser; phones/tablets as installed web apps. */
-export function canvasShell(kind: ManifestDevice['kind'] | undefined): Shell {
-  return kind === 'desktop' || kind === undefined ? 'browser' : 'pwa';
 }
 
 export function boardDevices(board: Board, devices: ManifestDevice[]): string[] {
@@ -26,12 +20,11 @@ export function boardDevices(board: Board, devices: ManifestDevice[]): string[] 
     (id) => known.has(id) || id.startsWith('custom:'),
   );
   if (wanted.length) return wanted.slice(0, 4);
-  // Plain-mode Storybooks (no device table): one desktop frame.
   return devices.length ? [devices[0]!.id] : ['desktop-1512'];
 }
 
 /**
- * Map a story's declared device to the manifest's id: exact ids pass,
+ * Map a story's declared device to the id of the table: exact ids pass,
  * kebab-case Apple ids (`iphone-18-pro`) become camelCase (`iphone18Pro`),
  * and `desktop` means the board's desktop devices (or the default desktop).
  */
@@ -64,7 +57,6 @@ export function storyDevices(board: Board, story: Board['stories'][number], devi
 }
 
 export function canvasCells(boards: Board[], devices: ManifestDevice[]): CanvasCell[] {
-  const kinds = new Map(devices.map((d) => [d.id, d.kind]));
   const out: CanvasCell[] = [];
   for (const b of boards) {
     for (const s of b.stories) {
@@ -74,7 +66,6 @@ export function canvasCells(boards: Board[], devices: ManifestDevice[]): CanvasC
           storyId: s.id,
           device,
           orientation: 'portrait',
-          shell: canvasShell(kinds.get(device)),
         });
       }
     }
@@ -90,7 +81,7 @@ export const SCHEMES: readonly Scheme[] = ['dark', 'light'];
 /**
  * Snapshot file name for a cell in one colour scheme (story ids and device
  * ids are already restricted). Snapshots are captured per scheme so they match
- * live frames, which receive the Host's scheme in their view spec.
+ * live frames, which receive the Host's scheme in their URL.
  */
 export function snapshotName(storyId: string, device: string, scheme: Scheme): string | null {
   if (!SAFE.test(storyId) || !SAFE.test(device)) return null;

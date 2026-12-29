@@ -56,7 +56,7 @@ try {
   assert.equal(names.length, STORIES * 2);
   names.forEach((name, i) => {
     if (i % 2) return;
-    const target = snapshots.file(REVIEW, detail.captureKey!, name)!;
+    const target = snapshots.file(REVIEW, detail.buildId!, name)!;
     fs.mkdirSync(path.dirname(target), { recursive: true });
     // Chromium sniffs image bytes, so one PNG serves every tier here.
     for (const tier of ['l', 'm', 's'] as const) fs.writeFileSync(snapshotFile(target, tier), image);

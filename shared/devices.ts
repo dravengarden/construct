@@ -1,17 +1,17 @@
 /**
- * Device table fallback and geometry, shared by the Host (layout) and the
- * service (captures) so both use the same frames for a plain Storybook.
+ * Device table and geometry of reviews, shared by the Host (layout) and the
+ * service (captures) so both use the same frames.
  */
 import { DEVICES } from '../packages/device-catalogue/src';
-import type { DeviceGeometry, ManifestDevice, Orientation, Shell } from './types';
+import type { DeviceGeometry, ManifestDevice, Orientation } from './types';
 
 const ZERO = { top: 0, right: 0, bottom: 0, left: 0 };
 
 /**
- * The catalogue as a plain page can show it: sizes only, no safe areas, cutouts
- * or shims. A Storybook with a build manifest brings its own table.
+ * The catalogue as a page of a site shows it: sizes only. Safe areas, browser
+ * chrome and the software keyboard belong to Canvas documents.
  */
-export const FALLBACK_DEVICES: ManifestDevice[] = [
+export const REVIEW_DEVICES: ManifestDevice[] = [
   // The default desktop first; the rest in the order of the catalogue.
   ...DEVICES.filter((d) => d.id === 'desktop-1512'),
   ...DEVICES.filter((d) => d.id !== 'desktop-1512'),
@@ -47,10 +47,8 @@ export function resolveDevice(id: string, table: ManifestDevice[]): ManifestDevi
   };
 }
 
-/** Geometry from the manifest; custom and plain-mode devices use the full screen. */
-export function geometryFor(device: ManifestDevice, orientation: Orientation, shell: Shell): DeviceGeometry {
-  const g = device.geometry[`${orientation}:${shell}`];
-  if (g) return g;
+/** The page fills the whole screen of the device. */
+export function geometryFor(device: ManifestDevice, orientation: Orientation): DeviceGeometry {
   const landscape = orientation === 'landscape';
   const screen = landscape
     ? { width: device.height, height: device.width }
@@ -61,6 +59,6 @@ export function geometryFor(device: ManifestDevice, orientation: Orientation, sh
     chrome: { top: 0, bottom: 0 },
     safe: ZERO,
     screen,
-    keyboardHeight: device.kind === 'desktop' ? 0 : landscape ? 216 : device.kind === 'tablet' ? 313 : 301,
+    keyboardHeight: 0,
   };
 }

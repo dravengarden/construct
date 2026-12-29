@@ -177,7 +177,7 @@ try {
             })),
             text: document.body.textContent.slice(0, 3000),
             capacity: document.querySelector('[data-testid="canvas-pool"]')?.getAttribute('data-capacity'),
-            tier: document.documentElement.dataset.sbrTier,
+            tier: document.documentElement.dataset.constructTier,
           })),
         ),
       );

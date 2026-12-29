@@ -41,7 +41,7 @@ export function installMeter(config: MeasureConfig) {
     const pool = document.querySelector<HTMLElement>('[data-testid="canvas-pool"]');
     const host = document.querySelector<HTMLElement>('[data-testid="construct-canvas-document"]');
     return {
-      tier: document.documentElement?.dataset.sbrTier ?? null,
+      tier: document.documentElement?.dataset.constructTier ?? null,
       capacity: Number(pool?.dataset.capacity ?? 0),
       slots: Number(pool?.dataset.slotCount ?? 0),
       gesture: pool?.dataset.gesture === 'true',
@@ -128,7 +128,7 @@ export function installMeter(config: MeasureConfig) {
       'data-graph-revision',
       'data-gesture',
       'data-capacity',
-      'data-sbr-tier',
+      'data-construct-tier',
       'data-policy-session',
       'data-layout-revision',
     ],
@@ -162,7 +162,7 @@ export function installMeter(config: MeasureConfig) {
   }
   async function upload(label: string) {
     if (!/^[a-zA-Z0-9-]{1,48}$/.test(label)) throw new Error('Use a short measurement run label');
-    const csrf = document.querySelector<HTMLMetaElement>('meta[name="sbr-csrf"]')?.content;
+    const csrf = document.querySelector<HTMLMetaElement>('meta[name="construct-csrf"]')?.content;
     if (!csrf) throw new Error('Construct Canvas CSRF marker missing');
     const run = crypto.randomUUID();
     let text = JSON.stringify({ label, run, ...read() });
@@ -197,7 +197,7 @@ export function installMeter(config: MeasureConfig) {
       }));
       const result = await fetch('/api/telemetry', {
         method: 'POST',
-        headers: { 'content-type': 'application/json', 'x-sbr-csrf': csrf },
+        headers: { 'content-type': 'application/json', 'x-construct-csrf': csrf },
         body: JSON.stringify({ events }),
         redirect: 'error',
         signal: AbortSignal.timeout(10_000),

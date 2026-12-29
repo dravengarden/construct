@@ -313,7 +313,7 @@ export async function devHarness(options?: {
       const res = await hostFetch(
         new Request(`${effectiveHostOrigin}/api/canvases/${encodeURIComponent(id)}/layout-capability`, {
           method: 'POST',
-          headers: { origin: effectiveHostOrigin, 'sec-fetch-site': 'same-origin', 'x-sbr-csrf': 'test-csrf' },
+          headers: { origin: effectiveHostOrigin, 'sec-fetch-site': 'same-origin', 'x-construct-csrf': 'test-csrf' },
         }),
       );
       if (!res.ok) throw new Error(`Capability failed: ${res.status} ${await res.text()}`);

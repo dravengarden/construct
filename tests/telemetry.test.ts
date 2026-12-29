@@ -43,7 +43,7 @@ describe('telemetry', () => {
   });
 
   test('records land in a Vela format-2 stream and summarise into error groups and percentiles', () => {
-    const dir = path.join(tmpdir('sbr-tel-'), 'stream');
+    const dir = path.join(tmpdir('construct-tel-'), 'stream');
     const t = new Telemetry(dir, { velaBin: null });
     for (const ms of [100, 200, 300, 400, 1000])
       t.record({ level: 'info', source: 'host', event: 'perf.frame_load', attrs: { duration_ms: ms, kind: 'phone' } });
@@ -163,8 +163,8 @@ describe('telemetry', () => {
     expect(summarize(dir, 0, Date.now(), VELA).records).toBe(2000);
   });
 
-  test('sealed Vela segments with pre-rename service names are read too', async () => {
-    const dir = path.join(tmpdir('sbr-tel-'), 'stream');
+  test('sealed Vela segments with other service names are read too', async () => {
+    const dir = path.join(tmpdir('construct-tel-'), 'stream');
     const t = new Telemetry(dir, { velaBin: VELA });
     fs.writeFileSync(path.join(dir, 'policy.json'), JSON.stringify({ ...POLICY, segment_bytes: 4096 }), {
       mode: 0o600,
@@ -172,7 +172,7 @@ describe('telemetry', () => {
     t.record({
       level: 'warning',
       source: 'host',
-      event: 'host.bridge_missing',
+      event: 'host.sse_short',
       msg: 'x'.repeat(4200),
       attrs: { kind: 'phone' },
     });
@@ -180,14 +180,14 @@ describe('telemetry', () => {
     const active = path.join(dir, 'active-00000000000000000001.jsonl');
     const legacy = fs
       .readFileSync(active, 'utf8')
-      .replace('"service.name":"construct"', '"service.name":"storybook-canvas"')
-      .replace('"service.name":"construct-host"', '"service.name":"storybook-canvas-host"');
+      .replace('"service.name":"construct"', '"service.name":"other"')
+      .replace('"service.name":"construct-host"', '"service.name":"other-host"');
     fs.writeFileSync(active, legacy, { mode: 0o600 });
     await t.maintain();
     expect(fs.existsSync(path.join(dir, 'seg-00000000000000000001.col'))).toBe(true);
     const s = summarize(dir, 0, Date.now(), VELA);
     expect(s.partial).toBe(false);
-    expect(s.warnings[0]).toMatchObject({ event: 'host.bridge_missing', count: 1, sample: { kind: 'phone' } });
+    expect(s.warnings[0]).toMatchObject({ event: 'host.sse_short', count: 1, sample: { kind: 'phone' } });
     // Without velaBin, sealed .col segments cannot be decoded and must report partial.
     expect(summarize(dir, 0, Date.now(), null).partial).toBe(true);
   });

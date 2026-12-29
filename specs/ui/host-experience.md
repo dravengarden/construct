@@ -22,8 +22,8 @@ or state and settles; never sacrifice stability for flourish.
 
 Canvas provides a pannable/zoomable overview of crisp static renders for every Frame and renderer. Select highlights a Frame and
 warms it; double-click or Enter opens it live; Compare live is an explicit action on a Variant group (req-vw0001, req-vw0002). Focus stages the chosen device below the controls and mounts the live Frame on demand (including WebAssembly);
-leaving Focus immediately disposes `overviewMode: "thumbnail"` live Frames. Page mode fills desktop tabs in review mode and
-emulates mobile device geometry for web Frames. Raw-story links open without review mode. Keep navigation and appearance
+leaving Focus immediately disposes `overviewMode: "thumbnail"` live Frames. Page mode fills desktop tabs and
+emulates mobile device geometry for web Frames. Raw-story links open the page of the story alone. Keep navigation and appearance
 stable through republish; live and snapshot schemes match the Host unless overridden by the app.
 
 The overview of a published review follows the same rules: static snapshots only, no iframe and no endless animation,
@@ -32,11 +32,11 @@ static placeholder that says whether it is waiting or has no preview; one status
 Enter or Full screen runs the app. There is no warm slot or Compare live for these reviews.
 
 Phones and tablets support touch navigation, static overview without warming and a compact phone dock for web Frames. Use real
-input on touch hosts, rather than emulating a keyboard or finger. Keep the reviewed app responsive during pan and zoom. Legacy
-device emulation uses addon geometry and applied keyboard overlap, not competing layout rules. Support orientation, safe areas
-and browser/PWA/native shell modes. The legacy virtual keyboard follows editable focus or the reviewer's explicit mode; draw
-bridge-applied overlap, with native shell geometry resizing the frame. New-format web stages use the shared catalogue and live
-focus/keyboard/applied overlap (req-cp1007); `avalonia-wasm` stages in v1 enforce desktop catalogue devices, portrait
+input on touch hosts, rather than emulating a keyboard or finger. Keep the reviewed app responsive during pan and zoom.
+A review stage is the plain size of a device in either orientation: a page of another origin cannot be told safe areas, a shell
+or a keyboard, so none is drawn. Canvas stages support them all with the shared catalogue: safe areas, browser/PWA/native shell
+modes, and a virtual keyboard that follows editable focus or the reviewer's explicit mode, drawn with the applied overlap
+(req-cp1007), with native shell geometry resizing the frame. `avalonia-wasm` stages in v1 enforce desktop catalogue devices, portrait
 orientation, browser shell, and Light/Dark appearance across URL/storage restoration and controls.
 
 Open registered Canvas documents in the existing dotted/glass Host, with semantic Sections/Frames, committed positions and
@@ -45,13 +45,13 @@ Every new-format live Frame is an iframe; use the bounded pool, renders, off-ges
 (req-cp2006/8). Keep focus/page navigation and selected appearance/device stable across revisions; use explicit comparison and
 Flow controls (req-cp2007) where supported, not a new design surface or another feedback tool.
 
-Source: `host/src/Canvas.tsx`, `host/src/DeviceStage.tsx`, `host/src/keyboard.ts`, `host/src/capability.ts`,
+Source: `host/src/Canvas.tsx`, `host/src/DeviceStage.tsx`, `host/src/canvas/device-controls.tsx`, `host/src/capability.ts`,
 `host/src/canvas/CanvasDocument.tsx`, `host/src/canvas/view.ts`, `host/src/canvas/previews.tsx`.
 - Verified-by: `check:verify`
 
 ### req-5bc00g: Unified Story Bar and dock
 
-Show story controls only in bridged focus/page views. Focus uses a separate
+Show story controls only in the focus/page views of a Canvas; a review has none. Focus uses a separate
 top-centre capsule; desktop/tablet page mode attaches an inline bar to the
 single draggable dock. Both dock rows share persisted position, collapse,
 opacity and shadow. Compact phones and stories with only overflow controls
@@ -63,17 +63,15 @@ Overflow presents full labels and confirmation for confirmed actions;
 danger actions stay menu-only. Anchored pickers close on outside press,
 including the iframe; the frame is inert while a picker is open.
 Absent declarations retain up to two compatible runtime settings inline
-and the full legacy editor; false disables the bar.
+and the full control list; false disables the bar.
 
-New-format uses the same bridged focus/page story-owned Bar layout and compatibility behavior, joined to v2 live targets
-(req-5bc00b/c). Absent retains up to two compatible runtime settings and full editor; false disables the story-owned business Bar
-and compatibility editor. Construct-owned Frame controls (Fixture/preset/device, Script/Flow progress and run/step/reset) remain
+The Bar is joined to live targets (req-5bc00b/c). False disables the story-owned business Bar and the control list. Construct-owned Frame controls (Fixture/preset/device, Script/Flow progress and run/step/reset) remain
 available when supported, in the same existing chrome/dock/overflow, not a competing bar. Expose only valid reported fixture slot
 choices and typed Script state; pending/mixed/failed values are explicit, not optimistic applied controls. Preserve overflow
-priority, danger confirmation, inert frame during anchored picker, compact touch dock and legacy false/absence semantics.
+priority, danger confirmation, inert frame during anchored picker, compact touch dock and false/absence semantics.
 
 - Verified-by: `test:tests/story-bar.test.ts::layout reserves overflow and admits visible pinned controls before priority`
-- Verified-by: `test:tests/story-bar.test.ts::default bar uses two compatible settings and the inline renderer mounts`
+- Verified-by: `test:tests/story-bar.test.ts::the inline renderer mounts, alone and inside a dock`
 - Verified-by: `check:verify`
 
 ### req-5bc00h: Resilient rendering
@@ -85,13 +83,13 @@ labels legible within safe bounds. Reserve spinners for pending work, one per vi
 Show offline sources in pickers and explain how to restart `construct dev`
 while keeping last-good previews visibly stale and read-only.
 
-Coalesce initial render errors
+A review reloads the open frame when another build is published. In a Canvas, coalesce initial render errors
 and retry with bounded backoff on source changes; enforce a sliding cap
 of four automatic reloads per frame per minute. Persistent errors use a
 compact bottom-right card with summary, expandable details and reload;
 dismiss on successful rendering. Never obscure the stage centre.
 
-- Verified-by: `test:tests/frame-resilience.test.ts::retries with bounded backoff on HMR and index updates, and enforces per-minute hard cap`
+- Verified-by: `test:tests/frame-resilience.test.ts::retries with bounded backoff on HMR errors, and enforces per-minute hard cap`
 - Verified-by: `test:tests/frame-resilience.test.ts::surfaces compact deduplicated toast when error persists after retry, and auto-dismisses on recovery`
 
 ### req-5bc00j: Brand

@@ -1,80 +1,32 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import type { SiteStory } from '../packages/construct-core/src/site';
 
-export const SB = 'https://storybook-matrix-12-ab12cd34ef.columbus.stormbird.xyz';
+export const SITE = 'https://matrix-boards.columbus.stormbird.xyz';
 export const REVIEW = 'matrix-composer';
 
 export function tmpdir(prefix: string): string {
   return fs.mkdtempSync(path.join(process.env.TMPDIR ?? os.tmpdir(), prefix));
 }
 
-export const INDEX = {
-  v: 5,
-  entries: {
-    'drafts-prompt-composer--a-unified': {
-      id: 'drafts-prompt-composer--a-unified',
-      title: 'Drafts/Prompt Composer',
-      name: 'A · Unified',
-      importPath: './src/stories/Drafts/PromptComposer.stories.tsx',
-      type: 'story',
-    },
-    'drafts-prompt-composer--b-split': {
-      id: 'drafts-prompt-composer--b-split',
-      title: 'Drafts/Prompt Composer',
-      name: 'B · Split',
-      importPath: './src/stories/Drafts/PromptComposer.stories.tsx',
-      type: 'story',
-    },
-    'drafts-prompt-composer--docs': {
-      id: 'drafts-prompt-composer--docs',
-      title: 'Drafts/Prompt Composer',
-      name: 'Docs',
-      importPath: './src/stories/Drafts/PromptComposer.stories.tsx',
-      type: 'docs',
-    },
-    'app-matrix-live--live': {
-      id: 'app-matrix-live--live',
-      title: 'App/Matrix Live',
-      name: 'Live',
-      importPath: './src/stories/App/MatrixLiveApp.stories.tsx',
-      type: 'story',
-    },
-  },
-};
+const story = (id: string, title: string, name: string, file: string): SiteStory => ({
+  ...{ id, title, name, file, exported: name.replace(/\W/g, ''), tags: [], devices: [] },
+});
+const composer = ['Drafts/Prompt Composer', 'src/stories/Drafts/PromptComposer.stories.tsx'] as const;
+export const STORIES: SiteStory[] = [
+  story('drafts-prompt-composer--a-unified', composer[0], 'A · Unified', composer[1]),
+  story('drafts-prompt-composer--b-split', composer[0], 'B · Split', composer[1]),
+  story('app-matrix-live--live', 'App/Matrix Live', 'Live', 'src/stories/App/MatrixLiveApp.stories.tsx'),
+];
 
-export function manifest(buildId = 'b1-aaaa') {
-  return {
-    schema: 1,
-    buildId,
-    builtAt: '2026-12-04T00:00:00Z',
-    addonVersion: '0.1.0+abc',
-    bridgeProtocol: 1,
-    devices: [
-      {
-        id: 'iphone18Pro',
-        name: 'iPhone 18 Pro',
-        kind: 'phone',
-        platform: 'ios',
-        width: 402,
-        height: 874,
-        cornerRadius: 55,
-        topCutout: 'dynamic-island-compact',
-        hasHomeIndicator: true,
-        geometry: {},
-      },
-    ],
-  };
-}
-
-/** A fake Storybook: mutable build id and reachability. */
-export function fakeStorybook() {
-  const state = { buildId: 'b1-aaaa', up: true, bridge: true };
+/** A published site: mutable build and reachability. */
+export function fakeSite() {
+  const state = { buildId: 'a'.repeat(64), up: true, stories: STORIES, asked: [] as string[] };
   const fetcher = async (_origin: string, pathname: string): Promise<unknown | null> => {
     if (!state.up) throw new Error('connection refused');
-    if (pathname === '/index.json') return INDEX;
-    if (pathname === '/sbr-build.json') return state.bridge ? manifest(state.buildId) : null;
-    return null;
+    state.asked.push(pathname);
+    return pathname === '/construct.json' ? { version: 1, buildId: state.buildId, stories: state.stories } : null;
   };
   return { state, fetcher };
 }
@@ -83,7 +35,7 @@ export const REVIEW_FILE = `// review
 {
   "id": "${REVIEW}",
   "title": "Prompt composer",
-  "storybook": "${SB}",
+  "site": "${SITE}",
   "boards": [
     {
       "title": "Drafts/Prompt Composer",

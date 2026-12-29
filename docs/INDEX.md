@@ -21,8 +21,4 @@ references. Living Specs take precedence for normative requirements.
 
 ## Historical design records
 
-- [Implementation plan](plan.md) — original plan, review record, amendments
-  and acceptance history.
-- [Story Bar design](story-bar.md) — original declaration example and design
-  details.
 - [Design language](design-language.md) — original Host visual reference.

@@ -2,9 +2,9 @@ version = 1
 profile = "cel-v1"
 select = """event == 'perf.navigation' || event == 'perf.host_boot' ||
 event == 'perf.pan_frame' || event == 'perf.frame_load' ||
-event == 'perf.bridge_ready' || event == 'perf.snapshot_capture'"""
+event == 'perf.snapshot_capture'"""
 group_by = ["event"]
-max_groups = 6
+max_groups = 5
 
 [fields]
 event = { attr = "event_name", type = "string" }

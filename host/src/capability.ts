@@ -35,8 +35,8 @@ export interface Profile {
   reasons: string[];
 }
 
-const PENALTY_KEY = 'sbr-tier-penalty';
-const RUN_KEY = 'sbr-run';
+const PENALTY_KEY = 'construct-tier-penalty';
+const RUN_KEY = 'construct-run';
 const WEEK = 7 * 24 * 3600 * 1000;
 
 function mq(q: string): boolean {
@@ -100,11 +100,11 @@ const listeners = new Set<() => void>();
 
 function apply(p: Profile): void {
   const root = document.documentElement;
-  root.dataset.sbrTier = p.tier;
-  root.dataset.sbrTouch = p.touch ? '1' : '0';
+  root.dataset.constructTier = p.tier;
+  root.dataset.constructTouch = p.touch ? '1' : '0';
   // Glass surfaces read these; opaque glass replaces blur on `lite`.
-  root.style.setProperty('--sbr-glass-filter', p.blur ? 'blur(22px) saturate(150%)' : 'none');
-  root.style.setProperty('--sbr-glass-bg', p.blur ? 'var(--sbr-glass)' : 'var(--sbr-glass-solid)');
+  root.style.setProperty('--construct-glass-filter', p.blur ? 'blur(22px) saturate(150%)' : 'none');
+  root.style.setProperty('--construct-glass-bg', p.blur ? 'var(--construct-glass)' : 'var(--construct-glass-solid)');
 }
 
 function set(p: Profile): void {

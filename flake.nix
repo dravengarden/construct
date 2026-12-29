@@ -1,5 +1,5 @@
 {
-  description = "Construct — device review Host, feedback service, and CLI for published Storybooks";
+  description = "Construct — device review Host, feedback service, and CLI for published story sites";
 
   # Match the NixOS release used by Hawk.
   inputs.nixpkgs.url = "github:NixOS/nixpkgs/nixos-26.05";
@@ -39,10 +39,7 @@
         user = "draven";
         agentUids = [ 1000 ];
       };
-      canonicalConfig = moduleConfig { construct = serviceOptions; };
-      legacyConfig = moduleConfig {
-        storybook-canvas = serviceOptions // { port = 47622; };
-      };
+      serviceConfig = moduleConfig { construct = serviceOptions; };
     in
     {
       packages.${system} = {
@@ -84,9 +81,9 @@
 
       checks.${system} = {
         package = construct;
-        module-eval = canonicalConfig.system.build.toplevel;
-        rename-compat = pkgs.callPackage ./nix/rename-check.nix {
-          inherit construct canonicalConfig legacyConfig;
+        module-eval = serviceConfig.system.build.toplevel;
+        installed = pkgs.callPackage ./nix/installed-check.nix {
+          inherit construct serviceConfig;
         };
         avalonia-wasm = pkgs.callPackage ./nix/avalonia-wasm-check.nix {
           inherit dotnet-wasm;

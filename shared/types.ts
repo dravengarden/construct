@@ -41,12 +41,12 @@ import type { ConfigError, ResolvedBoard } from './reviewConfig';
 
 /**
  * Review state:
- * - `ok`: file valid, Storybook reachable, boards resolved.
+ * - `ok`: file valid, site reachable, boards resolved.
  * - `invalid`: the file (or its boards/stories) has errors; the last good
  *   version keeps rendering.
  * - `missing`: the registered file no longer exists (e.g. the worktree was
  *   cleaned up).
- * - `unreachable`: the Storybook does not answer (e.g. the preview expired).
+ * - `unreachable`: the site does not answer (e.g. the preview expired).
  * - `loading`: not read yet.
  */
 export type ReviewState = 'ok' | 'invalid' | 'missing' | 'unreachable' | 'loading';
@@ -59,20 +59,10 @@ export interface ReviewSummary {
   /** Human/AI readable reason for a non-ok state. */
   message: string | null;
   errors: ConfigError[];
-  storybook: string | null;
+  /** Origin of the site under review. */
+  site: string | null;
+  /** The published build; snapshots belong to it. */
   buildId: string | null;
-  /**
-   * Identity of the published content that snapshots belong to: the build id,
-   * or a digest of the preview document and index for a plain Storybook.
-   * Null when content changes cannot be detected (a dev server).
-   */
-  captureKey: string | null;
-  /** True for a site of `construct-build`, which has a manifest and no bridge. */
-  site: boolean;
-  /** True when the Storybook serves the review bridge (`/sbr-build.json`). */
-  bridge: boolean;
-  bridgeProtocol: number | null;
-  addonVersion: string | null;
   boardCount: number;
   registeredAt: string;
   lastReadAt: string | null;
@@ -82,12 +72,8 @@ export interface ReviewSummary {
 
 export interface ReviewDetail extends ReviewSummary {
   description: string | null;
-  devices: ManifestDevice[];
   boards: ResolvedBoard[];
 }
-
-export type KeyboardMode = 'auto' | 'pinned' | 'off';
-export type KeyboardLayout = 'ios-en' | 'ios-zh' | 'ipad-docked' | 'ipad-floating' | 'hardware' | 'none';
 
 export interface NavigateTarget {
   review: string;
@@ -95,7 +81,6 @@ export interface NavigateTarget {
   story?: string;
   device?: string;
   o?: 'p' | 'l';
-  shell?: Shell;
 }
 
 export type ServerEvent =
@@ -108,7 +93,7 @@ export type ServerEvent =
   | {
       type: 'snapshot-ready' | 'snapshot-failed';
       review: string;
-      captureKey: string;
+      buildId: string;
       storyId: string;
       device: string;
       scheme: 'light' | 'dark';
@@ -116,20 +101,10 @@ export type ServerEvent =
 
 /** Which snapshots of one scheme the Host can show now; the rest are queued. */
 export interface SnapshotState {
-  captureKey: string | null;
+  buildId: string | null;
   ready: string[];
   failed: string[];
 }
-
-export const HOST_PARAMS = {
-  review: 'review',
-  board: 'board',
-  story: 'story',
-  device: 'device',
-  orientation: 'o',
-  shell: 'shell',
-  keyboard: 'kb',
-} as const;
 
 /** Build a Host URL from view parameters (unknown keys are never emitted). */
 export function hostUrl(
@@ -140,8 +115,6 @@ export function hostUrl(
     story: string;
     device: string;
     o: 'p' | 'l';
-    shell: Shell;
-    kb: KeyboardMode;
   }>,
 ): string {
   const url = new URL('/', origin);

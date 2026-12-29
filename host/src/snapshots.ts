@@ -22,8 +22,8 @@ const BATCH_MS = 120;
 const NONE: ReadonlyMap<string, ShotStatus> = new Map();
 
 export function useSnapshots(review: ReviewDetail, scheme: Scheme, moving: { readonly current: boolean }) {
-  const { id, captureKey } = review;
-  const identity = `${id}|${captureKey}|${scheme}`;
+  const { id, buildId } = review;
+  const identity = `${id}|${buildId}|${scheme}`;
   const [state, setState] = useState({ identity, status: NONE });
   const pending = useRef(new Map<string, ShotStatus>());
   const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
@@ -50,7 +50,7 @@ export function useSnapshots(review: ReviewDetail, scheme: Scheme, moving: { rea
         setAsked((n) => n + 1);
         return;
       }
-      if (e.review !== id || e.captureKey !== captureKey || e.scheme !== scheme) return;
+      if (e.review !== id || e.buildId !== buildId || e.scheme !== scheme) return;
       const name = snapshotName(e.storyId, e.device, e.scheme);
       if (!name) return;
       pending.current.set(name, e.type === 'snapshot-ready' ? 'ready' : 'failed');
@@ -62,15 +62,15 @@ export function useSnapshots(review: ReviewDetail, scheme: Scheme, moving: { rea
       clearTimeout(timer.current);
       timer.current = undefined;
     };
-  }, [id, captureKey, scheme, flush]);
+  }, [id, buildId, scheme, flush]);
 
   // biome-ignore lint/correctness/useExhaustiveDependencies: `asked` requests a resync; `review` covers changed boards.
   useEffect(() => {
     let current = true;
-    if (!captureKey) return;
+    if (!buildId) return;
     api.snapshots(id, scheme, visible.current).then(
       (r) => {
-        if (!current || r.captureKey !== captureKey) return;
+        if (!current || r.buildId !== buildId) return;
         const status = new Map<string, ShotStatus>();
         for (const name of r.failed) status.set(name, 'failed');
         for (const name of r.ready) status.set(name, 'ready');
@@ -81,7 +81,7 @@ export function useSnapshots(review: ReviewDetail, scheme: Scheme, moving: { rea
     return () => {
       current = false;
     };
-  }, [review, id, captureKey, scheme, identity, asked]);
+  }, [review, id, buildId, scheme, identity, asked]);
 
   const status = state.identity === identity ? state.status : NONE;
   const statusRef = useRef(status);

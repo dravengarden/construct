@@ -149,7 +149,7 @@ function CatalogItem({ element, children, bindings, emit }: ComponentRenderProps
             ? 'Waiting for settings to apply'
             : model.enabled
               ? 'not provided by this build'
-              : 'Waiting for the story bridge'
+              : 'Waiting for the story'
       }
     >
       <Box component="span" sx={{ display: panel ? 'block' : 'inline-flex' }}>
@@ -323,7 +323,7 @@ const registry: ComponentRegistry = {
 export function StoryBar({
   bar,
   model,
-  legacy,
+  panel,
   anchor,
   setAnchor,
   phone,
@@ -335,7 +335,7 @@ export function StoryBar({
 }: {
   bar: Bar;
   model: StoryBarViewModel;
-  legacy?: ReactNode;
+  panel?: ReactNode;
   anchor: HTMLElement | null;
   setAnchor: (anchor: HTMLElement | null) => void;
   phone: boolean;
@@ -613,7 +613,7 @@ export function StoryBar({
         </Box>
       )}
       <StoryDropdown anchor={anchor} onClose={close} phone={phone}>
-        {legacy ?? render('panel', <Renderer spec={overflow} registry={registry} />)}
+        {panel ?? render('panel', <Renderer spec={overflow} registry={registry} />)}
         {warnings?.map((warning) => (
           <Typography key={warning} component="p" variant="caption" color="text.secondary">
             {warning}

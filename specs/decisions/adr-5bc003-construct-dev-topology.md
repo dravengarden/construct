@@ -19,7 +19,7 @@ measurements to future changes.
 
 ## Context
 
-Legacy reviews render published or externally served Storybooks. P1
+Reviews render published sites. P1
 established the new typed format and portable renderer without changing
 that delivery topology. P2 needs a live worktree Canvas without making
 the Host or service an adopter build or execution system.

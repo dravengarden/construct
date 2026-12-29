@@ -98,4 +98,4 @@ Follow rules `A1`–`A8` in the
    `devShells.x86_64-linux.avalonia`) and validate with
    `construct check <file.canvas.cs> --json`.
 
-Existing legacy reviews remain compatible.
+

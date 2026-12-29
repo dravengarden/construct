@@ -11,7 +11,7 @@ import type { ReviewDetail, ReviewSummary, ServerEvent, SnapshotState } from '..
 import { record } from './telemetry';
 
 function csrf(): string {
-  return document.querySelector('meta[name="sbr-csrf"]')?.getAttribute('content') ?? '';
+  return document.querySelector('meta[name="construct-csrf"]')?.getAttribute('content') ?? '';
 }
 
 /** Closed route label (review ids collapse). */
@@ -19,8 +19,7 @@ const routeOf = (path: string) =>
   path
     .split('?')[0]!
     .replace(/^\/api\/reviews\/[^/]+/, '/api/reviews/:id')
-    .replace(/^\/api\/canvases\/[^/]+/, '/api/canvases/:id')
-    .replace(/^\/api\/bars\/.+/, '/api/bars/*');
+    .replace(/^\/api\/canvases\/[^/]+/, '/api/canvases/:id');
 
 export class ApiError extends Error {
   constructor(
@@ -37,7 +36,7 @@ async function call<T>(path: string, init: RequestInit = {}): Promise<T> {
     res = await fetch(path, {
       ...init,
       credentials: 'same-origin',
-      headers: { 'Content-Type': 'application/json', 'X-SBR-CSRF': csrf(), ...(init.headers ?? {}) },
+      headers: { 'Content-Type': 'application/json', 'X-Construct-CSRF': csrf(), ...(init.headers ?? {}) },
     });
   } catch (e) {
     if (init.signal?.aborted) throw e;
@@ -88,10 +87,6 @@ export const api = {
       body: JSON.stringify(request),
       signal,
     }).then((result) => renderResultSchema.array().parse(result)),
-  bar: (review: string, build: string, story: string, signal: AbortSignal) =>
-    call<{ state: string; bar?: unknown }>(`/api/bars/${[review, build, story].map(encodeURIComponent).join('/')}`, {
-      signal,
-    }),
   reviews: (all = false) =>
     call<{ reviews: ReviewSummary[] }>(`/api/reviews${all ? '?all=1' : ''}`).then((r) => r.reviews),
   review: (id: string) =>
@@ -129,7 +124,7 @@ export function subscribeEvents(onEvent: (e: ServerEvent) => void, onConnect?: (
       ctrl = new AbortController();
       try {
         const res = await fetch('/api/events', {
-          headers: { 'X-SBR-CSRF': csrf() },
+          headers: { 'X-Construct-CSRF': csrf() },
           signal: ctrl.signal,
           credentials: 'same-origin',
         });

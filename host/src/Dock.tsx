@@ -16,7 +16,7 @@ import { glassSx, tokens } from './tokens';
 const DEFAULT_OPACITY = 0.7;
 const DEFAULT_SHADOW = 0.5;
 
-const KEY = 'sbr-dock';
+const KEY = 'construct-dock';
 const MARGIN = 12;
 // 44 px touch targets on touch screens (Apple HIG), 36 px for a mouse.
 const HANDLE = typeof window !== 'undefined' && profile().touch ? 44 : 36;

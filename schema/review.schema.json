@@ -5,8 +5,7 @@
   "description": "One review: a site built with construct-build and the boards/variants to review. JSONC: comments and trailing commas are allowed. `construct check <file>` is authoritative.",
   "type": "object",
   "additionalProperties": false,
-  "required": ["id", "title"],
-  "oneOf": [{ "required": ["site"] }, { "required": ["storybook"] }],
+  "required": ["id", "title", "site"],
   "properties": {
     "$schema": { "type": "string" },
     "id": {
@@ -21,12 +20,6 @@
       "pattern": "^https://[^/?#]+/?$",
       "description": "Origin that serves the output of construct-build."
     },
-    "storybook": {
-      "type": "string",
-      "deprecated": true,
-      "pattern": "^https://[^/?#]+/?$",
-      "description": "Former name of site."
-    },
     "boards": {
       "type": "array",
       "maxItems": 64,
@@ -35,10 +28,13 @@
         "type": "object",
         "additionalProperties": false,
         "properties": {
-          "title": { "type": "string", "description": "Storybook title, e.g. \"Drafts/Prompt Composer\"." },
+          "title": {
+            "type": "string",
+            "description": "Title of the meta of a story file, e.g. \"Drafts/Prompt Composer\"."
+          },
           "file": {
             "type": "string",
-            "description": "CSF path as Storybook reports it, e.g. \"src/stories/Drafts/Composer.stories.tsx\"."
+            "description": "Path of the story file in the site's manifest, e.g. \"src/stories/Drafts/Composer.stories.tsx\"."
           },
           "question": { "type": "string", "maxLength": 4000 },
           "devices": { "type": "array", "maxItems": 16, "items": { "type": "string" } },

@@ -1,9 +1,8 @@
 /** `construct serve`: wire the projection, store, HTTPS surface, SSE, and agent socket. */
-import { createHash, createHmac, randomBytes } from 'node:crypto';
+import { createHmac, randomBytes } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { LIMITS } from '../shared/limits';
-import { BarJobs } from './bars';
 import type { DevFetcher } from './canvas-index';
 import { CanvasRegistry } from './canvas-registry';
 import { CanvasRenders } from './canvas-renders';
@@ -27,8 +26,6 @@ export interface ServeOptions {
   cdpUrl: string | null;
   /** Agent socket peer uid allowlist (SO_PEERCRED). */
   agentUids: number[];
-  /** Former Host origins; requests for them are redirected to hostOrigin. */
-  legacyOrigins?: string[];
   /** `vela` binary that compresses and retains the telemetry stream; null prunes raw files. */
   velaBin?: string | null;
   /** Independent route reader; production remains disabled until G-route. */
@@ -49,24 +46,13 @@ export function csrfTokenFor(stateDir: string): string {
     secret = randomBytes(32);
     fs.writeFileSync(file, secret, { mode: 0o600 });
   }
-  // Keep the original derivation label so migrated secrets yield the same token.
-  return createHmac('sha256', secret).update('storybook-canvas csrf v1').digest('base64url');
-}
-
-/** Before the Storybook Review rename the registry lived in `feedback.sqlite` (it once held comments). */
-function migrateLegacyDb(stateDir: string, dbFile: string): void {
-  const legacy = path.join(stateDir, 'feedback.sqlite');
-  if (fs.existsSync(dbFile) || !fs.existsSync(legacy)) return;
-  for (const suffix of ['', '-wal', '-shm']) {
-    if (fs.existsSync(legacy + suffix)) fs.renameSync(legacy + suffix, dbFile + suffix);
-  }
+  return createHmac('sha256', secret).update('construct csrf v1').digest('base64url');
 }
 
 export function serve(opts: ServeOptions): { stop(): void } {
   fs.mkdirSync(opts.stateDir, { recursive: true, mode: 0o700 });
   fs.mkdirSync(opts.runtimeDir, { recursive: true });
   const dbFile = path.join(opts.stateDir, 'registry.sqlite');
-  migrateLegacyDb(opts.stateDir, dbFile);
   const store = new ReviewStore(dbFile);
   const events = new EventHub();
   let renders: CanvasRenders;
@@ -124,31 +110,13 @@ export function serve(opts: ServeOptions): { stop(): void } {
   // The callback only runs after construction, so it may refer to `registry`.
   const registry: ReviewRegistry = new ReviewRegistry(store, (e) => {
     events.emit(e);
-    // A review that (re)resolved may have a new build: learn the devices its
-    // stories declare, then capture its canvas.
     if (e.type === 'review-changed')
       for (const id of e.ids) {
         noteState(id);
-        prepare(id);
         const detail = registry.detail(id);
-        if (detail?.state === 'ok' && !detail.site && detail.storybook && detail.buildId)
-          void bars.check(detail.storybook, detail.buildId);
+        if (detail) snapshots.enqueue(detail);
       }
   });
-  const bars = new BarJobs(path.join(opts.stateDir, 'bars'), opts.cdpUrl, (origin, build) => {
-    const ids = registry
-      .list(true)
-      .filter((r) => r.storybook === origin && r.buildId === build)
-      .map((r) => r.id);
-    if (ids.length) events.emit({ type: 'review_updated', ids });
-  });
-  registry.bars = bars;
-  const prepareBars = () => {
-    for (const r of registry.list(true))
-      if (r.state === 'ok' && !r.site && r.storybook && r.buildId) void bars.check(r.storybook, r.buildId);
-  };
-  const barPoll = setInterval(prepareBars, 5000);
-  const declaring = new Set<string>();
   // Review state transitions (invalid/missing/unreachable) are warnings worth analysing.
   const lastState = new Map<string, string>();
   const noteState = (id: string) => {
@@ -164,78 +132,6 @@ export function serve(opts: ServeOptions): { stop(): void } {
         attrs: { review: id, state: d.state, errors: d.errors.length },
       });
   };
-  // Declared devices are cached per build on disk, so a restart does not
-  // re-read them and shift every open canvas once they arrive.
-  const declaredDir = path.join(opts.stateDir, 'declared');
-  fs.mkdirSync(declaredDir, { recursive: true });
-  const declaredFile = (key: string) =>
-    path.join(declaredDir, `${createHash('sha256').update(key).digest('hex').slice(0, 32)}.json`);
-  const loadDeclared = (key: string): Record<string, string[]> | null => {
-    try {
-      return JSON.parse(fs.readFileSync(declaredFile(key), 'utf8')) as Record<string, string[]>;
-    } catch {
-      return null;
-    }
-  };
-  const prepare = (id: string) => {
-    const d = registry.detail(id);
-    if (!d) return;
-    const { storybook, captureKey } = d;
-    if (!storybook || d.site || d.state !== 'ok' || !snapshots.enabled || registry.hasDeclared(storybook, captureKey)) {
-      snapshots.enqueue(d);
-      return;
-    }
-    const key = `${storybook}|${captureKey}`;
-    const cached = loadDeclared(key);
-    if (cached) {
-      registry.setDeclared(storybook, captureKey, cached);
-      const fresh = registry.detail(id);
-      if (fresh) snapshots.enqueue(fresh);
-      return;
-    }
-    // A new build: show the Storybook's last known declarations meanwhile, so
-    // the canvas only moves if they actually changed.
-    const previous = loadDeclared(storybook);
-    if (previous) registry.setDeclared(storybook, captureKey, previous);
-    if (declaring.has(key)) return;
-    declaring.add(key);
-    const t0 = performance.now();
-    snapshots
-      .declaredDevices(storybook)
-      .then((devices) => {
-        telemetry.record({
-          level: 'info',
-          source: 'server',
-          event: 'perf.declared_devices',
-          attrs: { duration_ms: Math.round(performance.now() - t0), stories: Object.keys(devices).length },
-        });
-        return devices;
-      })
-      .catch((err) => {
-        console.error('declared devices failed', storybook, err instanceof Error ? err.message : err);
-        telemetry.record({
-          level: 'error',
-          source: 'server',
-          event: 'server.declared_devices_failed',
-          msg: err instanceof Error ? err.message.slice(0, 300) : String(err).slice(0, 300),
-          attrs: { review: id },
-        });
-        return {};
-      })
-      .then((devices) => {
-        declaring.delete(key);
-        try {
-          fs.writeFileSync(declaredFile(key), JSON.stringify(devices));
-          fs.writeFileSync(declaredFile(storybook), JSON.stringify(devices));
-        } catch (err) {
-          console.error('declared devices cache write failed', err);
-        }
-        if (registry.setDeclared(storybook, captureKey, devices)) events.emit({ type: 'review-changed', ids: [id] });
-        const fresh = registry.detail(id);
-        if (fresh) snapshots.enqueue(fresh);
-      });
-  };
-
   let filesBusy = false;
   const pollFiles = async () => {
     if (filesBusy) return;
@@ -246,19 +142,19 @@ export function serve(opts: ServeOptions): { stop(): void } {
       filesBusy = false;
     }
   };
-  let sbBusy = false;
-  const pollStorybooks = async () => {
-    if (sbBusy) return;
-    sbBusy = true;
+  let sitesBusy = false;
+  const pollSites = async () => {
+    if (sitesBusy) return;
+    sitesBusy = true;
     try {
-      await registry.pollStorybooks();
+      await registry.pollSites();
     } finally {
-      sbBusy = false;
+      sitesBusy = false;
     }
   };
   void pollFiles();
   const poll = setInterval(() => void pollFiles(), LIMITS.filePollMs);
-  const sbPoll = setInterval(() => void pollStorybooks(), LIMITS.storybookPollMs);
+  const sitePoll = setInterval(() => void pollSites(), LIMITS.sitePollMs);
 
   const csrfToken = csrfTokenFor(opts.stateDir);
   const server = Bun.serve({
@@ -274,7 +170,6 @@ export function serve(opts: ServeOptions): { stop(): void } {
       snapshots,
       hostDir: opts.hostDir,
       hostOrigin: opts.hostOrigin,
-      legacyOrigins: opts.legacyOrigins ?? [],
       telemetry,
       csrfToken,
       events,
@@ -300,9 +195,8 @@ export function serve(opts: ServeOptions): { stop(): void } {
     stop() {
       telemetry.stop();
       snapshots.close();
-      clearInterval(barPoll);
       clearInterval(poll);
-      clearInterval(sbPoll);
+      clearInterval(sitePoll);
       clearInterval(canvasPoll);
       void renders.close().finally(() => canvases.close());
       server.stop(true);

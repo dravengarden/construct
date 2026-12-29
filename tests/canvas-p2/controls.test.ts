@@ -54,9 +54,9 @@ describe('T8 current-generation control store', () => {
     );
     model.configure(bar);
     model.sync(live);
-    model.legacy('settings', 'count', 1);
-    model.legacy('settings', 'count', 2);
-    model.legacy('settings', 'count', 3);
+    model.set('settings', 'count', 1);
+    model.set('settings', 'count', 2);
+    model.set('settings', 'count', 3);
     model.action('action');
     expect(sent).toEqual([{ type: 'setSetting', key: 'count', value: 1 }]);
     live = { ...live, state: { ...live.state, runtime: { ...live.state.runtime, appliedSettings: { count: 1 } } } };
@@ -66,7 +66,7 @@ describe('T8 current-generation control store', () => {
     completions.shift()!();
     await Bun.sleep(0);
     expect(sent.at(-1)).toEqual({ type: 'setSetting', key: 'count', value: 3 });
-    model.legacy('settings', 'count', 4);
+    model.set('settings', 'count', 4);
     live = { ...live, id: 'frame2', generation: 2, state: state() };
     model.sync(live);
     completions.shift()!();
@@ -74,7 +74,7 @@ describe('T8 current-generation control store', () => {
     expect(sent).toHaveLength(2);
     expect(model.read('settings.count')).toBe(0);
     model.action('disabled');
-    model.legacy('settings', 'count', 11);
+    model.set('settings', 'count', 11);
     expect(sent).toHaveLength(2);
     model.action('action');
     model.action('action');

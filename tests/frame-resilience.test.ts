@@ -158,7 +158,7 @@ describe('FrameRecoveryController', () => {
     expect(recovered?.attrs).toMatchObject({ had_toast: true, attempts: 1 });
   });
 
-  test('retries with bounded backoff on HMR and index updates, and enforces per-minute hard cap', () => {
+  test('retries with bounded backoff on HMR errors, and enforces per-minute hard cap', () => {
     const { clock, ctrl, reloads, telemetry } = makeController({
       debounceMs: 1500,
       backoffMs: [1500, 3000, 6000, 12_000],
@@ -184,23 +184,21 @@ describe('FrameRecoveryController', () => {
     expect(reloads[1]!.reason).toBe('hmr_error');
     ctrl.reportError({ frameId, storyTitle: 'Cockpit', kind: 'render', message: err2 });
 
-    // Source index update -> backoff index 2 = 6000 ms -> reload #3
-    expect(ctrl.reportSourceUpdate(frameId, 'index')).toBe(true);
+    // Each new error of an edit waits longer, up to the last step of the schedule.
+    const next = (stamp: number) => SAMPLE_ERR.replace('1796476615464', String(stamp));
+    ctrl.reportError({ frameId, storyTitle: 'Cockpit', kind: 'render', message: next(1796476630000) });
     clock.advance(5999);
     expect(reloads).toHaveLength(2);
     clock.advance(1);
     expect(reloads).toHaveLength(3);
-    expect(reloads[2]!.reason).toBe('source_index');
-    ctrl.reportError({ frameId, storyTitle: 'Cockpit', kind: 'render', message: err2 });
-
-    // Source HMR signal -> backoff index 3 = 12000 ms -> reload #4 (hits cap of 4/min)
-    expect(ctrl.reportSourceUpdate(frameId, 'hmr')).toBe(true);
+    ctrl.reportError({ frameId, storyTitle: 'Cockpit', kind: 'render', message: next(1796476630000) });
+    ctrl.reportError({ frameId, storyTitle: 'Cockpit', kind: 'render', message: next(1796476640000) });
     clock.advance(12_000);
     expect(reloads).toHaveLength(4);
-    ctrl.reportError({ frameId, storyTitle: 'Cockpit', kind: 'render', message: err2 });
+    ctrl.reportError({ frameId, storyTitle: 'Cockpit', kind: 'render', message: next(1796476640000) });
 
     // 5th automatic reload within the 60 s window is REFUSED (hard cap, never loops).
-    expect(ctrl.reportSourceUpdate(frameId, 'hmr')).toBe(false);
+    ctrl.reportError({ frameId, storyTitle: 'Cockpit', kind: 'render', message: next(1796476650000) });
     clock.advance(20_000);
     expect(reloads).toHaveLength(4);
     expect(ctrl.getToast(frameId)?.capped).toBe(true);
@@ -208,23 +206,19 @@ describe('FrameRecoveryController', () => {
 
     // Once the 60 s sliding window advances past the first reload, automatic reload works again.
     clock.advance(45_000);
-    expect(ctrl.reportSourceUpdate(frameId, 'build')).toBe(true);
+    expect(ctrl.reportSourceUpdate(frameId)).toBe(true);
     expect(reloads).toHaveLength(5);
     expect(reloads[4]!.reason).toBe('source_build');
   });
 
-  test('static /sbr-build.json build updates reload both healthy and failed frames', () => {
+  test('a new build reloads both healthy and failed frames', () => {
     const { ctrl, reloads, telemetry } = makeController();
     const frameId = 'static-rv|story-1|desktop';
 
     // Healthy frame reloads immediately on static build change.
-    expect(ctrl.reportSourceUpdate(frameId, 'build')).toBe(true);
+    expect(ctrl.reportSourceUpdate(frameId)).toBe(true);
     expect(reloads).toEqual([{ frameId, reason: 'source_build', at: 10_000 }]);
     expect(telemetry.at(-1)?.event).toBe('host.frame_source_reload');
-
-    // Index change alone does not reload a healthy frame.
-    expect(ctrl.reportSourceUpdate(frameId, 'index')).toBe(false);
-    expect(reloads).toHaveLength(1);
   });
 
   test('non-retryable runtime errors toast immediately without reloading; leaveFrame cancels pending timers', () => {
@@ -259,7 +253,7 @@ describe('FrameRecoveryController', () => {
     expect(ctrl.getToast(frameId)).toBeNull();
     expect(ctrl.getPhase(frameId)).toBe('failed');
 
-    expect(ctrl.reportSourceUpdate(frameId, 'build')).toBe(true);
+    expect(ctrl.reportSourceUpdate(frameId)).toBe(true);
     expect(reloads).toHaveLength(2);
     ctrl.reportSuccess(frameId);
     expect(ctrl.getPhase(frameId)).toBe('healthy');

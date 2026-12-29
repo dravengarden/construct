@@ -136,16 +136,16 @@ one Frame at `m`, hand the link to the user, and after selection promote, `diff`
 
 - Verified-by: `check:verify`
 
-### MODIFIED req-5bc001 @ sha256:b04e64c84866: Product and ownership boundary
+### MODIFIED req-5bc001 @ sha256:eee0bf216900: Product and ownership boundary
 
 Construct reviews published stories and owns its typed Story format and runtime, Canvas format (supporting both TypeScript
 `*.canvas.ts` and C# Avalonia `*.canvas.cs` WebAssembly Canvases), renderer libraries, `Construct.Avalonia` SDK/analyzers,
 and indexer. Agent chat owns design decisions and feedback; Construct owns no worktrees, publication or build orchestration. It offers agents
 capture, interaction, diff and baselines over its own renders through the CLI and a two-tool MCP server (req-ag0001, req-ag0004).
 Repo owns Host, review service, CLI, desktop, format packages, `Construct.Avalonia`, and Nix packaging (including
-`packages.dotnet-wasm`); Columbus owns publisher, Apple-device addon, Hawk routing/activation; Cowboy its adoption.
+`packages.dotnet-wasm`); Columbus owns Hawk routing/activation; each adopter owns its Stories, build and publication.
 
-- Legacy Variants are stories; tweaks are args. The review file selects existing stories. New Canvases reference real
+- Variants are stories; tweaks are args. The review file selects existing stories. New Canvases reference real
   Stories/Scenes and Variant globs (`*.canvas.ts`) or single-declaration C# Avalonia Scenes (`*.canvas.cs`, req-av0001),
   not a parallel story or mockup format.
 - Host/service do not spawn builds, `dotnet`, or dev servers or relay Host-to-story interaction; the service never executes
@@ -154,7 +154,7 @@ Repo owns Host, review service, CLI, desktop, format packages, `Construct.Avalon
   verified route (req-cp2002).
 - Verified-by: `check:verify`
 
-### MODIFIED req-5bc008 @ sha256:4e72b9fda048: Separate reviewer and agent surfaces
+### MODIFIED req-5bc008 @ sha256:355fb6187add: Separate reviewer and agent surfaces
 
 The reviewer uses the same-origin HTTP API and event stream; enforce origin,
 fetch metadata and CSRF checks. Agent registration, unregistration and
@@ -165,8 +165,7 @@ URL and a `construct://` deep link and can navigate already-open Hosts.
 Keep validation failures machine-readable.
 
 The default agent socket is `/run/construct/agent.sock`.
-`CONSTRUCT_SOCKET` overrides this path, with `STORYBOOK_CANVAS_SOCKET`
-honored as a fallback.
+`CONSTRUCT_SOCKET` overrides this path.
 
 P2 adds closed dev-register/dev-renew/dev-unregister and dev-authorize-layout-commit agent-socket operations with
 peer-uid/session authorization (req-cp2002/3); commit authorization does not write files.

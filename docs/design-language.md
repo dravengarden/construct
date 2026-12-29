@@ -3,7 +3,7 @@ description: Historical Host visual design reference and brand guidelines.
 status: historical
 ---
 
-# Storybook Canvas design language
+# Construct design language
 
 > **Historical record.** The canonical UI contract is [Host experience](../specs/ui/host-experience.md).
 > This document records the original design language and detailed visual
@@ -15,7 +15,7 @@ reference for the original implementation.
 
 ## 1. Principles
 
-1. **The app is the hero.** Storybook Canvas exists to show someone else's UI.
+1. **The app is the hero.** Construct exists to show someone else's UI.
    Our chrome is quiet, floats, and can always get out of the way: it never
    reshapes the app, and the app never needs code for us (review mode is a URL
    parameter and an addon, nothing more).
@@ -39,11 +39,11 @@ From back to front:
 
 | Layer | What | Notes |
 |---|---|---|
-| Canvas | `--sbr-canvas` fill, dot grid (`--sbr-dot`), pointer spotlight (`--sbr-dot-hot`) | Dots are 24 px apart (scaled with zoom on the canvas). The spotlight is a 110 px radial mask that fades 450 ms after the pointer rests. |
-| Ambient glow | Radial light behind a staged frame | Tinted by the story's snapshot accent (saturation-weighted, lifted to a mid-tone); theme fallback `--sbr-glow`. Also a `0 0 140px 36px` halo on the frame so large frames do not hide it. |
-| Frames | The app, in the Host's appearance (emulated `prefers-color-scheme`; snapshots captured per scheme): desktop windows (radius 8) and devices (radius 18 on the canvas; real bezel and corner radius when staged) | Selected frame: 2 px `--sbr-primary` outline. Canvas frames are static snapshots, so drag and wheel pan. |
+| Canvas | `--construct-canvas` fill, dot grid (`--construct-dot`), pointer spotlight (`--construct-dot-hot`) | Dots are 24 px apart (scaled with zoom on the canvas). The spotlight is a 110 px radial mask that fades 450 ms after the pointer rests. |
+| Ambient glow | Radial light behind a staged frame | Tinted by the story's snapshot accent (saturation-weighted, lifted to a mid-tone); theme fallback `--construct-glow`. Also a `0 0 140px 36px` halo on the frame so large frames do not hide it. |
+| Frames | The app, in the Host's appearance (emulated `prefers-color-scheme`; snapshots captured per scheme): desktop windows (radius 8) and devices (radius 18 on the canvas; real bezel and corner radius when staged) | Selected frame: 2 px `--construct-primary` outline. Canvas frames are static snapshots, so drag and wheel pan. |
 | Labels and captions | Device icon + variant name above canvas frames and below staged frames | 12.5 px, secondary text. Board titles drop the `Drafts/` prefix. |
-| Glass chrome | Pills, panels, menus, the dock, the frame toolbar | `glassSx`: `--sbr-glass` fill, 22 px blur + 150 % saturation, 1 px `--sbr-glass-border`, `--sbr-shadow`. The dock instead derives fill, blur, and shadow from its opacity/shadow settings. |
+| Glass chrome | Pills, panels, menus, the dock, the frame toolbar | `glassSx`: `--construct-glass` fill, 22 px blur + 150 % saturation, 1 px `--construct-glass-border`, `--construct-shadow`. The dock instead derives fill, blur, and shadow from its opacity/shadow settings. |
 | Overlays | Menus, popovers, dialogs, toasts | Menus and popovers are glass with radius 16. |
 
 ## 3. Colour tokens
@@ -98,7 +98,7 @@ from the stories; we never rewrite them except dropping `Drafts/`.
 
 ## 6. Elevation
 
-- Glass chrome: `--sbr-shadow` (dark `0 10px 40px rgba(0,0,0,.35)`, light
+- Glass chrome: `--construct-shadow` (dark `0 10px 40px rgba(0,0,0,.35)`, light
   `0 10px 40px rgba(0,0,0,.10)`).
 - Dock: shadow strength `s ∈ [0, 1]` → `0 (2+10s)px (6+34s)px rgba(0,0,0,0.06+0.34s)`;
   `s = 0` is flat. Opacity `o ∈ [0.15, 1]` → fill `paper` at `o`, blur
@@ -138,9 +138,9 @@ mid-drag. Respect stability over flourish: if an effect flickers, remove it.
   open the raw story, copy link, appearance, and the opacity/shadow popover.
   On desktop and tablet hosts, when the story has inline Story Bar controls,
   the Story Bar attaches as Row 2 inside the same capsule (separated by a
-  hairline divider and marked with a `--sbr-primary` dot), dragging,
+  hairline divider and marked with a `--construct-primary` dot), dragging,
   collapsing, and following the dock's opacity and shadow together. When a
-  story has only overflow/legacy controls, Row 1 shows a `Story` button
+  story has only overflow controls, Row 1 shows a `Story` button
   instead of an empty second row. Position is stored as fractions of free space
   so it survives resizes.
 - **Backdrop** (`Backdrop.tsx`): canvas fill + dots + spotlight + glow; used by
@@ -184,7 +184,7 @@ mid-drag. Respect stability over flourish: if an effect flickers, remove it.
 
 ## 11. Brand
 
-- Name: **Storybook Canvas**.
+- Name: **Construct**.
 - Mark: a self-lit 16:10 screen with a faint lavender tint, standing on a dark
   satin floor, seen from slightly above; its reflection is physically correct
   (mirrored about the floor, Fresnel-dimmed downward, blurred by roughness).

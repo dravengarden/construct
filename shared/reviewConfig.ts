@@ -1,4 +1,5 @@
-import type { BarSummary } from './storyBar';
+import type { SiteStory } from '../packages/construct-core/src/site';
+
 /**
  * Review config files (JSONC). An agent writes one file per review anywhere it
  * likes and registers it by path; the file stays the single source of truth.
@@ -29,15 +30,15 @@ export interface ReviewBoardConfig {
   file?: string;
   question?: string;
   devices?: string[];
-  /** Ordered subset of the board's stories; omitted = all stories in index order. */
+  /** Ordered subset of the board's stories; omitted = all stories in file order. */
   variants?: ReviewVariantConfig[];
 }
 
 export interface ReviewConfig {
   id: string;
   title: string;
-  /** The https origin; `site` in the file. */
-  storybook: string;
+  /** The https origin that serves the output of construct-build. */
+  site: string;
   description?: string;
   /** Omitted = every board of the site, drafts first. */
   boards?: ReviewBoardConfig[];
@@ -242,8 +243,7 @@ export function parseJsonc(text: string): { value: unknown } | { error: ConfigEr
 // ---------------------------------------------------------------------------
 // Schema validation
 
-// `storybook` is the former name of `site`.
-const TOP_KEYS = ['$schema', 'id', 'title', 'site', 'storybook', 'description', 'boards'] as const;
+const TOP_KEYS = ['$schema', 'id', 'title', 'site', 'description', 'boards'] as const;
 const BOARD_KEYS = ['title', 'file', 'question', 'devices', 'variants'] as const;
 const VARIANT_KEYS = ['story', 'note', 'devices'] as const;
 
@@ -326,27 +326,24 @@ export function validateReviewConfig(value: unknown): { config: ReviewConfig } |
   });
   const title = str(value, 'title', '', errors, { required: true, max: 200 });
   const description = str(value, 'description', '', errors, { max: 4000 });
-  const key = value.site === undefined && value.storybook !== undefined ? 'storybook' : 'site';
-  if (key === 'site' && value.storybook !== undefined)
-    errors.push({ path: 'storybook', message: 'is the former name of "site"', hint: 'keep only "site"' });
-  const storybook = str(value, key, '', errors, { required: true, max: 2048 });
+  const site = str(value, 'site', '', errors, { required: true, max: 2048 });
   let origin: string | undefined;
-  if (storybook !== undefined) {
+  if (site !== undefined) {
     try {
-      const u = new URL(storybook);
+      const u = new URL(site);
       if (u.protocol !== 'https:') {
         errors.push({
-          path: key,
+          path: 'site',
           message: 'must be an https URL',
           hint: 'use the origin at which the output of construct-build is published',
         });
       } else if (u.pathname !== '/' || u.search || u.hash || u.username || u.password) {
-        errors.push({ path: key, message: 'must be the origin only', hint: `use "${u.origin}"` });
+        errors.push({ path: 'site', message: 'must be the origin only', hint: `use "${u.origin}"` });
       } else origin = u.origin;
     } catch {
       errors.push({
-        path: key,
-        message: `"${storybook}" is not a URL`,
+        path: 'site',
+        message: `"${site}" is not a URL`,
         hint: 'e.g. "https://matrix-boards.columbus.stormbird.xyz"',
       });
     }
@@ -444,7 +441,7 @@ export function validateReviewConfig(value: unknown): { config: ReviewConfig } |
     }
   }
   if (errors.length) return { errors };
-  const config: ReviewConfig = { id: id!, title: title!, storybook: origin! };
+  const config: ReviewConfig = { id: id!, title: title!, site: origin! };
   if (description !== undefined) config.description = description;
   if (boards) config.boards = boards;
   return { config };
@@ -458,29 +455,19 @@ export function readReviewConfig(text: string): { config: ReviewConfig } | { err
 }
 
 // ---------------------------------------------------------------------------
-// Resolution against the Storybook index
-
-export interface IndexEntryLite {
-  id: string;
-  title: string;
-  name: string;
-  importPath?: string;
-  type: string;
-}
+// Resolution against the stories of the site
 
 export interface ResolvedVariant {
-  bar?: BarSummary;
   id: string;
   name: string;
   note?: string;
-  /** From the review file, else the story's declared device (resolved by the service). */
+  /** From the review file, else the devices that Canvas documents declare for the story. */
   devices?: string[];
 }
 
 export interface ResolvedBoard {
-  /** Stable within the review: the normalized CSF path. */
+  /** Stable within the review: the path of the story file. */
   key: string;
-  importPath: string;
   title: string;
   draft: boolean;
   question?: string;
@@ -488,61 +475,40 @@ export interface ResolvedBoard {
   stories: ResolvedVariant[];
 }
 
-export function indexEntries(index: unknown): IndexEntryLite[] {
-  const entries = rec(index) && rec(index.entries) ? Object.values(index.entries) : [];
-  return entries.filter(
-    (e): e is IndexEntryLite =>
-      rec(e) &&
-      e.type === 'story' &&
-      typeof e.id === 'string' &&
-      typeof e.title === 'string' &&
-      typeof e.name === 'string',
-  );
-}
-
-function allBoards(entries: IndexEntryLite[]): ResolvedBoard[] {
+function allBoards(stories: readonly SiteStory[]): ResolvedBoard[] {
   const map = new Map<string, ResolvedBoard>();
-  for (const e of entries) {
-    const importPath = (e.importPath ?? e.title).replace(/^\.\//, '');
-    let b = map.get(importPath);
+  for (const { id, title, name, file, devices } of stories) {
+    let b = map.get(file);
     if (!b) {
-      b = {
-        key: importPath,
-        importPath,
-        title: e.title,
-        draft: e.title.startsWith('Drafts/') || /(^|\/)Drafts\//.test(importPath),
-        stories: [],
-      };
-      map.set(importPath, b);
+      b = { key: file, title, draft: title.startsWith('Drafts/') || /(^|\/)Drafts\//.test(file), stories: [] };
+      map.set(file, b);
     }
-    b.stories.push({ id: e.id, name: e.name });
+    b.stories.push({ id, name, ...(devices.length ? { devices: [...devices] } : {}) });
   }
   return [...map.values()].sort((a, b) => Number(b.draft) - Number(a.draft) || a.title.localeCompare(b.title));
 }
 
 /**
- * Resolve configured boards against the Storybook index. Missing titles,
+ * Resolve configured boards against the stories of the site. Missing titles,
  * files, and stories are errors with suggestions.
  */
 export function resolveBoards(
   config: ReviewConfig,
-  index: unknown,
+  stories: readonly SiteStory[],
 ): { boards: ResolvedBoard[]; errors: ConfigError[] } {
-  const entries = indexEntries(index);
-  const every = allBoards(entries);
+  const every = allBoards(stories);
   if (!config.boards) return { boards: every, errors: [] };
   const errors: ConfigError[] = [];
   const out: ResolvedBoard[] = [];
   config.boards.forEach((bc, i) => {
     const at = `boards[${i}]`;
-    const base =
-      bc.file !== undefined ? every.find((b) => b.importPath === bc.file) : every.find((b) => b.title === bc.title);
+    const base = bc.file !== undefined ? every.find((b) => b.key === bc.file) : every.find((b) => b.title === bc.title);
     if (!base) {
       const field = bc.file !== undefined ? 'file' : 'title';
       const want = (bc.file ?? bc.title)!;
       const s = suggest(
         want,
-        every.map((b) => (field === 'file' ? b.importPath : b.title)),
+        every.map((b) => (field === 'file' ? b.key : b.title)),
       );
       errors.push({
         path: `${at}.${field}`,
@@ -553,9 +519,9 @@ export function resolveBoards(
       });
       return;
     }
-    let stories = base.stories;
+    let shown = base.stories;
     if (bc.variants) {
-      stories = [];
+      shown = [];
       bc.variants.forEach((v, j) => {
         const found = base.stories.find((s) => s.id === v.story);
         if (!found) {
@@ -570,14 +536,14 @@ export function resolveBoards(
           });
           return;
         }
-        stories.push({
+        shown.push({
           ...found,
           ...(v.note !== undefined ? { note: v.note } : {}),
           ...(v.devices ? { devices: v.devices } : {}),
         });
       });
     }
-    const board: ResolvedBoard = { ...base, stories };
+    const board: ResolvedBoard = { ...base, stories: shown };
     if (bc.question !== undefined) board.question = bc.question;
     if (bc.devices) board.devices = bc.devices;
     out.push(board);

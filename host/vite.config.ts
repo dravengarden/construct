@@ -21,6 +21,6 @@ export default defineConfig({
   },
   server: {
     allowedHosts: ['.columbus.stormbird.xyz'],
-    proxy: { '/api': { target: process.env.SBR_API ?? 'http://127.0.0.1:47621', changeOrigin: false } },
+    proxy: { '/api': { target: process.env.CONSTRUCT_API ?? 'http://127.0.0.1:47621', changeOrigin: false } },
   },
 });

@@ -681,7 +681,7 @@ The mandatory Host-first preflight found a deployment prerequisite:
   `hawk route show` of the canonical host returned exit 4 with
   `effective.reason: "site_authoritative"`. It cannot be replaced by a
   fenced dev claim. No claim was attempted.
-- The existing [candidate harness](../../tools/acceptance.ts) can preserve
+- The existing candidate harness (`tools/acceptance.ts`, in the Git history) can preserve
   the browser's Host origin through CDP Fetch interception for local
   correctness checks. This does not deliver the branch Host at real
   HTTPS through the reserved route to physical iPad/iPhone/WebKit/WKWebView

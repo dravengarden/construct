@@ -11,11 +11,6 @@ let
   cfg = config.services.construct;
 in
 {
-  imports = [
-    (lib.mkRenamedOptionModule [ "services" "storybook-canvas" ] [ "services" "construct" ])
-  ];
-
-  # Keep the whole service option typed so the renamed subtree forwards all fields.
   options.services.construct = lib.mkOption {
     type = lib.types.submodule {
       options = {
@@ -46,14 +41,6 @@ in
             for summaries. Null keeps raw files and prunes them in the service.
           '';
         };
-        legacyOrigins = lib.mkOption {
-          type = lib.types.listOf (lib.types.strMatching "https:/{2}[a-z0-9.-]+(:[0-9]+)?");
-          default = [
-            ("https:" + "//storybook-canvas.columbus.stormbird.xyz")
-            ("https:" + "//storybook-review.columbus.stormbird.xyz")
-          ];
-          description = "Former Host origins (for example before a rename); their requests are redirected to hostOrigin.";
-        };
         agentUids = lib.mkOption {
           type = lib.types.listOf lib.types.ints.unsigned;
           default = [ ];
@@ -76,7 +63,7 @@ in
         routerUrl = lib.mkOption {
           type = lib.types.str;
           default = "http:" + "//127.0.0.1:8690";
-          description = "Local hawk-routes router used to fetch Storybooks under routerSuffixes (empty disables).";
+          description = "Local hawk-routes router used to fetch sites under routerSuffixes (empty disables).";
         };
         cdpUrl = lib.mkOption {
           type = lib.types.str;
@@ -86,7 +73,7 @@ in
         routerSuffixes = lib.mkOption {
           type = lib.types.listOf lib.types.str;
           default = [ ".columbus.stormbird.xyz" ];
-          description = "Storybook host suffixes fetched through routerUrl with the site Host header.";
+          description = "Host suffixes of sites fetched through routerUrl with the site Host header.";
         };
       };
     };
@@ -102,34 +89,17 @@ in
       wantedBy = [ "multi-user.target" ];
       after = [ "network.target" ];
       environment = {
-        SBR_PORT = toString cfg.port;
-        SBR_LISTEN = "127.0.0.1";
-        SBR_HOST_ORIGIN = cfg.hostOrigin;
-        SBR_ROUTER_URL = cfg.routerUrl;
-        SBR_CDP_URL = cfg.cdpUrl;
-        SBR_ROUTER_SUFFIXES = lib.concatStringsSep "," cfg.routerSuffixes;
-        SBR_HOST_DIR = "${cfg.package}/share/construct/host";
-        SBR_AGENT_UIDS = lib.concatMapStringsSep "," toString cfg.agentUids;
-        SBR_LEGACY_ORIGINS = lib.concatStringsSep "," cfg.legacyOrigins;
-        SBR_VELA_BIN = lib.optionalString (cfg.velaPackage != null) "${cfg.velaPackage}/bin/vela";
+        CONSTRUCT_PORT = toString cfg.port;
+        CONSTRUCT_LISTEN = "127.0.0.1";
+        CONSTRUCT_HOST_ORIGIN = cfg.hostOrigin;
+        CONSTRUCT_ROUTER_URL = cfg.routerUrl;
+        CONSTRUCT_CDP_URL = cfg.cdpUrl;
+        CONSTRUCT_ROUTER_SUFFIXES = lib.concatStringsSep "," cfg.routerSuffixes;
+        CONSTRUCT_HOST_DIR = "${cfg.package}/share/construct/host";
+        CONSTRUCT_AGENT_UIDS = lib.concatMapStringsSep "," toString cfg.agentUids;
+        CONSTRUCT_VELA_BIN = lib.optionalString (cfg.velaPackage != null) "${cfg.velaPackage}/bin/vela";
       };
       serviceConfig = {
-        # Copy the latest prior state into the empty StateDirectory before
-        # the service user starts. Keep both old directories for rollback.
-        ExecStartPre = "+${pkgs.writeShellScript "construct-migrate-state" ''
-          set -eu
-          root=$1
-          new="$root/construct"
-          for old in "$root/storybook-canvas" "$root/storybook-review"; do
-            # StateDirectory is created by systemd. Fail on an unreadable
-            # destination rather than treating it as empty.
-            entries=$(ls -A "$new")
-            [ -z "$entries" ] || break
-            if [ -d "$old" ]; then
-              cp -a "$old"/. "$new"/
-            fi
-          done
-        ''} /var/lib";
         ExecStart = "${lib.getExe cfg.package} serve";
         User = cfg.user;
         StateDirectory = "construct";

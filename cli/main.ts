@@ -19,8 +19,8 @@ import {
   resolveBoards,
 } from '../shared/reviewConfig';
 import { fetchSite } from '../shared/site';
-import { type BarResult, barCatalog } from '../shared/storyBar';
-import { FetchError, fetchStorybookJson } from '../shared/storybookFetch';
+import { FetchError } from '../shared/siteFetch';
+import { barCatalog } from '../shared/storyBar';
 import type { Board, ReviewDetail, ReviewSummary } from '../shared/types';
 import type { OwnerDevAdapters } from './canvas/dev';
 
@@ -28,11 +28,6 @@ type TelemetryReport = TelemetrySummary & { dir: string };
 
 export const DEFAULT_SOCKET = '/run/construct/agent.sock';
 const DEFAULT_ORIGIN = 'https://construct.columbus.stormbird.xyz';
-const DEFAULT_LEGACY_ORIGINS = [
-  'https://storybook-canvas.columbus.stormbird.xyz',
-  'https://storybook-review.columbus.stormbird.xyz',
-].join(',');
-
 const USAGE = `construct — review Stories on real device frames.
 
 Review files are JSONC; see \`construct example\`.
@@ -64,18 +59,16 @@ Usage:
                                           fixed-Host Canvas URL and deep link
   construct show <review-id>              one review: state, errors, boards, variants
   construct open <review-id> [--board TITLE|FILE] [--story ID] [--device ID]
-                        [--landscape] [--shell browser|pwa|native] [--no-navigate]
+                        [--landscape] [--no-navigate]
                                           print the Host URL and switch an open Host to it
   construct telemetry [--from 24h|7d]    errors, warnings, and performance percentiles the
                                           Host and service recorded (for AI analysis)
   construct serve [--port N] [--listen ADDR] [--host-origin URL] [--state-dir DIR]
                          [--runtime-dir DIR] [--host-dir DIR] [--agent-uids UID,...]
-                         [--legacy-origins URL,...]   (redirected to the Host)
                          [--cdp-url URL]   (canvas snapshots; empty disables)
 
 Global: --json for machine-readable output. Agent commands use the agent
-socket (${DEFAULT_SOCKET}; override with CONSTRUCT_SOCKET, or the legacy
-STORYBOOK_CANVAS_SOCKET fallback).
+socket (${DEFAULT_SOCKET}; override with CONSTRUCT_SOCKET).
 Exit codes: 0 ok, 1 error, 2 usage or invalid review file.`;
 
 export const EXAMPLE = `// construct review file (JSONC: comments and trailing commas are fine).
@@ -198,11 +191,9 @@ export interface CheckResult {
   boards: Board[];
   buildId?: string;
   warnings: string[];
-  /** The origin is a site of `construct-build`. */
-  site?: true;
 }
 
-/** Validate a review file; unless offline, resolve boards/stories against the Storybook. */
+/** Validate a review file; unless offline, resolve boards/stories against the site. */
 export async function checkFile(file: string, offline: boolean): Promise<CheckResult> {
   const abs = path.resolve(file);
   let text: string;
@@ -231,65 +222,19 @@ export async function checkFile(file: string, offline: boolean): Promise<CheckRe
       boards: [],
       warnings: ['boards and stories not checked (--offline)'],
     };
-  const warnings: string[] = [];
+  const failed = (message: string, hint: string): CheckResult => ({
+    ...{ file: abs, ok: false, config, boards: [], warnings: [] },
+    errors: [{ path: 'site', message, hint }],
+  });
   try {
-    const site = await fetchSite(config.storybook);
-    if (site) {
-      const { boards, errors } = resolveBoards(config, site.index);
-      return { file: abs, ok: errors.length === 0, config, errors, boards, warnings, site: true };
-    }
-    const [index, manifest] = await Promise.all([
-      fetchStorybookJson(config.storybook, '/index.json'),
-      fetchStorybookJson(config.storybook, '/sbr-build.json'),
-    ]);
-    if (index === null) {
-      return {
-        file: abs,
-        ok: false,
-        config,
-        errors: [
-          {
-            path: 'storybook',
-            message: `${config.storybook}/construct.json not found`,
-            hint: 'point "site" at a published output of construct-build',
-          },
-        ],
-        boards: [],
-        warnings,
-      };
-    }
-    if (manifest === null) {
-      warnings.push(
-        'this Storybook has no /sbr-build.json: it was not built with the current @columbus/storybook-addon-apple-device, so Construct runs in plain mode (no device shims, controls, or pins)',
-      );
-    }
-    const { boards, errors } = resolveBoards(config, index);
-    const buildId = (manifest as { buildId?: unknown } | null)?.buildId;
-    return {
-      file: abs,
-      ok: errors.length === 0,
-      config,
-      errors,
-      boards,
-      warnings,
-      ...(typeof buildId === 'string' ? { buildId } : {}),
-    };
+    const site = await fetchSite(config.site);
+    if (!site)
+      return failed(`${config.site}/construct.json not found`, 'point "site" at a published output of construct-build');
+    const { boards, errors } = resolveBoards(config, site.stories);
+    return { file: abs, ok: errors.length === 0, config, errors, boards, buildId: site.buildId, warnings: [] };
   } catch (e) {
     const msg = e instanceof FetchError ? e.message : String(e);
-    return {
-      file: abs,
-      ok: false,
-      config,
-      errors: [
-        {
-          path: 'storybook',
-          message: `unreachable: ${msg}`,
-          hint: 'publish the site first, or use --offline to check syntax only',
-        },
-      ],
-      boards: [],
-      warnings,
-    };
+    return failed(`unreachable: ${msg}`, 'publish the site first, or use --offline to check syntax only');
   }
 }
 
@@ -307,8 +252,8 @@ function stateLine(r: ReviewSummary): string {
 function resolveBoardArg(boards: Board[], arg: string): Board | undefined {
   const clean = arg.replace(/^\.\//, '');
   return (
-    boards.find((b) => b.key === clean || b.importPath === clean || b.title === arg) ??
-    boards.find((b) => path.resolve(arg).endsWith(`/${b.importPath}`))
+    boards.find((b) => b.key === clean || b.title === arg) ??
+    boards.find((b) => path.resolve(arg).endsWith(`/${b.key}`))
   );
 }
 
@@ -317,23 +262,19 @@ export function parseServeOptions(
   flags: Map<string, string | true>,
   env: NodeJS.ProcessEnv = process.env,
 ): ServeOptions {
-  const hostOrigin = flag(flags, 'host-origin') ?? env.SBR_HOST_ORIGIN ?? DEFAULT_ORIGIN;
+  const hostOrigin = flag(flags, 'host-origin') ?? env.CONSTRUCT_HOST_ORIGIN ?? DEFAULT_ORIGIN;
   const routeOptions = configuredHawkRouteOptions(env);
   return {
-    port: Number(flag(flags, 'port') ?? env.SBR_PORT ?? 47621),
-    listen: flag(flags, 'listen') ?? env.SBR_LISTEN ?? '127.0.0.1',
+    port: Number(flag(flags, 'port') ?? env.CONSTRUCT_PORT ?? 47621),
+    listen: flag(flags, 'listen') ?? env.CONSTRUCT_LISTEN ?? '127.0.0.1',
     hostOrigin,
     ...(routeOptions ? { canvasRoutes: new HawkRouteReader(routeOptions) } : {}),
     stateDir: flag(flags, 'state-dir') ?? env.STATE_DIRECTORY ?? '/var/lib/construct',
     runtimeDir: flag(flags, 'runtime-dir') ?? env.RUNTIME_DIRECTORY ?? '/run/construct',
-    hostDir: flag(flags, 'host-dir') ?? env.SBR_HOST_DIR ?? null,
-    cdpUrl: (flag(flags, 'cdp-url') ?? env.SBR_CDP_URL ?? 'http://127.0.0.1:9222') || null,
-    velaBin: flag(flags, 'vela-bin') ?? env.SBR_VELA_BIN ?? null,
-    legacyOrigins: (flag(flags, 'legacy-origins') ?? env.SBR_LEGACY_ORIGINS ?? DEFAULT_LEGACY_ORIGINS)
-      .split(',')
-      .map((x) => x.trim())
-      .filter((x) => x !== hostOrigin && /^https:\/\/[a-z0-9.-]+(:\d+)?$/.test(x)),
-    agentUids: (flag(flags, 'agent-uids') ?? env.SBR_AGENT_UIDS ?? '')
+    hostDir: flag(flags, 'host-dir') ?? env.CONSTRUCT_HOST_DIR ?? null,
+    cdpUrl: (flag(flags, 'cdp-url') ?? env.CONSTRUCT_CDP_URL ?? 'http://127.0.0.1:9222') || null,
+    velaBin: flag(flags, 'vela-bin') ?? env.CONSTRUCT_VELA_BIN ?? null,
+    agentUids: (flag(flags, 'agent-uids') ?? env.CONSTRUCT_AGENT_UIDS ?? '')
       .split(',')
       .map((x) => Number(x.trim()))
       .filter(isUid),
@@ -347,7 +288,7 @@ export async function runCli(
 ): Promise<number> {
   const [cmd, ...rest] = argv;
   const { positional, flags } = parseArgs(rest);
-  const sockPath = process.env.CONSTRUCT_SOCKET || process.env.STORYBOOK_CANVAS_SOCKET || DEFAULT_SOCKET;
+  const sockPath = process.env.CONSTRUCT_SOCKET || DEFAULT_SOCKET;
   const asJson = flags.has('json');
   const out = (human: string, data: unknown) => io.out(asJson ? JSON.stringify(data, null, 2) : human);
   switch (cmd) {
@@ -463,29 +404,7 @@ export async function runCli(
         return checkCanvas(file, flags.has('offline'), asJson, io, (req) => agentRequest(sockPath, req));
       }
       const r = await checkFile(path.resolve(io.cwd, file), flags.has('offline'));
-      let barsChecked = false;
-      if (r.ok && r.config && r.buildId) {
-        try {
-          const result = (await agentRequest(sockPath, { op: 'bars', storybook: r.config.storybook })) as {
-            checked: boolean;
-            buildId?: string;
-            bars?: Record<string, BarResult>;
-            truncated?: boolean;
-          };
-          barsChecked = result.checked && result.buildId === r.buildId;
-          if (barsChecked) {
-            if (result.truncated)
-              r.errors.push({ path: 'storybook', message: 'Story Bar build payload exceeds 512 KiB' });
-            for (const [story, bar] of Object.entries(result.bars ?? {}))
-              if (bar.state === 'invalid') for (const message of bar.warnings) r.errors.push({ path: story, message });
-            r.ok = r.errors.length === 0;
-          }
-        } catch {
-          // The file/index check still succeeded when extraction is unavailable.
-        }
-      }
-      if (!barsChecked && !r.site) r.warnings.push('bars not checked');
-      if (asJson) io.out(JSON.stringify({ ...r, barsChecked }, null, 2));
+      if (asJson) io.out(JSON.stringify(r, null, 2));
       else if (r.ok) {
         io.out(`ok: ${r.file} — review "${r.config?.id}"${r.boards.length ? `, ${r.boards.length} board(s)` : ''}`);
         for (const b of r.boards)
@@ -581,14 +500,11 @@ export async function runCli(
       const id = positional[0];
       if (!id) throw new CliError('usage: construct show <review-id>', 2);
       const d = (await agentRequest(sockPath, { op: 'show', id })) as ReviewDetail;
-      const lines = [
-        stateLine(d),
-        `site: ${d.storybook ?? '—'}  build: ${d.buildId?.slice(0, 12) ?? '—'}${d.site ? '' : `  Storybook, bridge: ${d.bridge ? 'yes' : 'no (plain mode)'}`}`,
-      ];
+      const lines = [stateLine(d), `site: ${d.site ?? '—'}  build: ${d.buildId?.slice(0, 12) ?? '—'}`];
       if (d.message) lines.push(d.message);
       if (d.errors.length) lines.push(formatErrors(d.errors, d.path));
       for (const b of d.boards) {
-        lines.push(`${b.draft ? '◆' : '·'} ${b.title}  [${b.importPath}]${b.question ? `\n    ? ${b.question}` : ''}`);
+        lines.push(`${b.draft ? '◆' : '·'} ${b.title}  [${b.key}]${b.question ? `\n    ? ${b.question}` : ''}`);
         for (const s of b.stories) lines.push(`    ${s.id}  ${s.name}${s.note ? ` — ${s.note}` : ''}`);
       }
       out(lines.join('\n'), d);
@@ -631,17 +547,13 @@ export async function runCli(
       if (flag(flags, 'story')) req.story = flag(flags, 'story');
       if (flag(flags, 'device')) req.device = flag(flags, 'device');
       if (flags.has('landscape')) req.orientation = 'landscape';
-      if (flag(flags, 'shell')) req.shell = flag(flags, 'shell');
       const r = (await agentRequest(sockPath, req)) as {
         url: string;
         deepLink: string;
         state: string;
-        bridge: boolean;
       };
       const human = [r.url, r.deepLink];
       if (r.state !== 'ok') human.push(`note: the review is ${r.state}; run \`construct show ${id}\``);
-      if (!r.bridge)
-        human.push('note: no review bridge in this Storybook (plain mode); rebuild it with the current addon');
       out(human.join('\n'), r);
       return 0;
     }

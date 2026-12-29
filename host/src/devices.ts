@@ -1,7 +1,4 @@
-export { FALLBACK_DEVICES, geometryFor, resolveDevice } from '../../shared/devices';
+export { geometryFor, REVIEW_DEVICES, resolveDevice } from '../../shared/devices';
 
-export const KNOWN_LIMITS = [
-  'Touch input needs a Storybook built with the current addon; older builds get mouse events.',
-  'Browser pinch-zoom of the page is not emulated (the gesture still reaches the app).',
-  'Browser chrome heights are a simplified model (status bar + toolbar).',
-];
+export const KNOWN_LIMIT =
+  'A review shows the size of a device. Safe areas, browser chrome and the keyboard are part of a Canvas document.';

@@ -2,7 +2,7 @@
 # holds only installed dependency bytes (keyed by bun.lock; refresh the
 # corresponding outputHash when a lockfile changes: set lib.fakeHash,
 # build, copy "got"). The ordinary derivation builds everything offline.
-# Keep the independent P1 workspace lock separate from legacy review deps.
+# Keep the independent P1 workspace lock separate from the dependencies of the review Host.
 {
   lib,
   stdenvNoCC,
@@ -171,7 +171,7 @@ stdenvNoCC.mkDerivation {
       cd packages
       export PATH=${nodejs_24}/bin:$PATH
       export CI=1
-      # Unlike the legacy direct Bun invocations, the workspace scripts use
+      # Unlike the direct Bun invocations, the workspace scripts use
       # npm-style CLI bins. Resolve their env shebangs inside the sandbox.
       patchShebangs --build node_modules
       # No installs or downloads in the ordinary sandboxed build.
@@ -204,9 +204,6 @@ stdenvNoCC.mkDerivation {
     # Promotion preflight has its own owner-private locked browser. It
     # never borrows the service's production CDP endpoint.
     wrapProgram "$out/bin/construct" --set-default CONSTRUCT_CHROMIUM "${chromium}/bin/chromium"
-    # P0 compatibility only; stdout and exit status still belong to Construct.
-    makeWrapper "$out/bin/construct" "$out/bin/storybook-canvas" \
-      --run 'echo "storybook-canvas is deprecated; use construct instead." >&2'
     cp -R host/dist $out/share/construct/host
     cp schema/review.schema.json $out/share/construct/review.schema.json
     cp -R skills $out/share/construct/skills

@@ -12,7 +12,6 @@ import { boundedJson } from '../packages/construct-core/src/wire';
 import { type CanvasNavigateTarget, canvasDocumentPolicy, canvasIdSchema } from '../shared/canvasNavigation';
 import { LIMITS } from '../shared/limits';
 import type { ServerEvent } from '../shared/types';
-import { storyBarResult } from './bars';
 import { type CanvasRegistry, CanvasRegistryError } from './canvas-registry';
 import type { CanvasRenders } from './canvas-renders';
 import type { InternalCanvasJobs } from './canvas-verifier';
@@ -28,8 +27,6 @@ export interface AppDeps {
   snapshots?: SnapshotService;
   hostDir: string | null;
   hostOrigin: string;
-  /** Former Host origins (e.g. before a rename); redirected to hostOrigin. */
-  legacyOrigins?: string[];
   /** Local error/perf telemetry (Vela LogFs); absent in some tests. */
   telemetry?: Telemetry;
   csrfToken: string;
@@ -134,7 +131,7 @@ export function checkApiRequest(req: Request, hostOrigin: string, csrfToken: str
   const safe = req.method === 'GET' || req.method === 'HEAD';
   if (origin !== hostOrigin && !(safe && origin === null)) return err(403, 'origin', 'cross-origin request refused');
   if (req.headers.get('sec-fetch-site') !== 'same-origin') return err(403, 'fetch_site', 'same-origin fetch required');
-  const token = Buffer.from(req.headers.get('x-sbr-csrf') ?? '');
+  const token = Buffer.from(req.headers.get('x-construct-csrf') ?? '');
   const expected = Buffer.from(csrfToken);
   if (token.length !== expected.length || !timingSafeEqual(token, expected)) {
     return err(403, 'csrf', 'missing or invalid CSRF token');
@@ -144,7 +141,6 @@ export function checkApiRequest(req: Request, hostOrigin: string, csrfToken: str
 
 export function createFetchHandler(deps: AppDeps): (req: Request) => Promise<Response> {
   const { registry, events } = deps;
-  const legacyHosts = new Set((deps.legacyOrigins ?? []).map((o) => new URL(o).host));
   let intakeWindow = 0;
   let intakeCount = 0;
   let inFlight = 0;
@@ -166,7 +162,7 @@ export function createFetchHandler(deps: AppDeps): (req: Request) => Promise<Res
     if (ext === '.html') {
       const html = fs
         .readFileSync(file, 'utf8')
-        .replace('<meta name="sbr-csrf" content="">', `<meta name="sbr-csrf" content="${deps.csrfToken}">`);
+        .replace('<meta name="construct-csrf" content="">', `<meta name="construct-csrf" content="${deps.csrfToken}">`);
       headers['Cache-Control'] = 'no-store';
       return new Response(html, { headers });
     }
@@ -192,7 +188,7 @@ export function createFetchHandler(deps: AppDeps): (req: Request) => Promise<Res
         marker,
         `<script type="application/json" id="construct-canvas-policy">${JSON.stringify(policy).replaceAll('<', '\\u003c')}</script>`,
       )
-      .replace('<meta name="sbr-csrf" content="">', `<meta name="sbr-csrf" content="${deps.csrfToken}">`);
+      .replace('<meta name="construct-csrf" content="">', `<meta name="construct-csrf" content="${deps.csrfToken}">`);
     return new Response(html, {
       headers: {
         'Content-Type': 'text/html; charset=utf-8',
@@ -301,28 +297,6 @@ export function createFetchHandler(deps: AppDeps): (req: Request) => Promise<Res
         return err(400, 'invalid', 'invalid snapshot request');
       return json(deps.snapshots.request(detail, scheme, visible));
     }
-    const barMatch = /^\/api\/bars\/([a-z0-9-]{1,63})\/([a-z0-9-]{1,64})\/([^/]+)$/.exec(p);
-    if (req.method === 'GET' && barMatch) {
-      const [, review, build, encoded] = barMatch;
-      let story: string;
-      try {
-        story = decodeURIComponent(encoded!);
-      } catch {
-        return err(400, 'invalid', 'invalid story id');
-      }
-      const detail = registry.detail(review!);
-      if (
-        detail?.buildId !== build ||
-        !detail?.storybook ||
-        !detail.boards.some((board) => board.stories.some((s) => s.id === story))
-      )
-        return err(404, 'not_found', 'story build not found');
-      const results = registry.bars?.read(detail.storybook, build!);
-      if (!results) return err(404, 'not_found', 'bars not checked');
-      return Response.json(storyBarResult(results, story), {
-        headers: { 'Cache-Control': 'private, max-age=31536000, immutable' },
-      });
-    }
     if (req.method === 'GET' && p === '/api/events') return sse();
     if (req.method === 'POST' && p === '/api/telemetry') {
       // Browser reports: same CSRF gate as every API call, size-capped, rate-limited, validated.
@@ -422,7 +396,6 @@ export function createFetchHandler(deps: AppDeps): (req: Request) => Promise<Res
     p.startsWith('/api/snapshots/')
       ? '/api/snapshots/*'
       : p
-          .replace(/^\/api\/bars\/[^/]+\/[^/]+\/[^/]+/, '/api/bars/*')
           .replace(/^\/api\/reviews\/[^/]+/, '/api/reviews/:id')
           .replace(/^\/api\/canvases\/[^/]+/, '/api/canvases/:id')
           .replace(/^\/assets\/.*/, '/assets/*');
@@ -433,13 +406,6 @@ export function createFetchHandler(deps: AppDeps): (req: Request) => Promise<Res
     try {
       const url = new URL(req.url);
       if (url.pathname === '/healthz') return new Response('ok\n');
-      if (legacyHosts.has(url.host)) {
-        // Old links keep working; API calls must use the current origin.
-        return new Response(null, {
-          status: 308,
-          headers: { Location: `${deps.hostOrigin}${url.pathname}${url.search}`, 'Cache-Control': 'no-store' },
-        });
-      }
       if (url.pathname.startsWith('/__construct/internal/')) {
         if (req.method !== 'GET' || !deps.canvasJobs) return new Response('Not found', { status: 404 });
         return deps.canvasJobs.serve(url);

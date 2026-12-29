@@ -28,10 +28,10 @@ limit the scan. The cel-v1 plans default to retained history.
 - **http** groups `perf.http` by route template (32 groups), with a latency
   histogram, maximum, 4xx and 5xx counts and their combined request share.
   This covers instrumented API calls. Snapshot downloads are excluded.
-- **performance** groups six events by structural name. Compare duration
+- **performance** groups five events by structural name. Compare duration
   maxima within each event. Navigation also reports DOM time, Host boot
   reports board count, and Canvas pan reports summed frames and peak
-  per-gesture p95 frame gap. Frame load, bridge readiness and successful
+  per-gesture p95 frame gap. Frame load and successful
   snapshot capture use elapsed time. Inapplicable measures are null.
 - **failures** measures error-level rows over all records, recoveries with
   `had_toast` over frame recoveries, and `server.snapshot_failed` over failed

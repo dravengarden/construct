@@ -27,7 +27,7 @@ export function BoardsPanel({
     <Box
       key={b.key}
       onClick={() => onPick(b)}
-      title={b.importPath}
+      title={b.key}
       sx={{
         mx: 1,
         px: 1.25,

@@ -7,8 +7,8 @@ description: Put UI design directions in front of the user on real device frames
 
 Construct shows the Stories of a site built with `construct-build` on device
 frames (desktop, iPhone, iPad, Android, custom) on a canvas, with full-screen
-and standalone-page views. No Storybook is involved; see the
-[construct-author skill](../construct-author/SKILL.md) for the format.
+and standalone-page views; the
+[construct-author skill](../construct-author/SKILL.md) has the format.
 **You drive it with
 the `construct` CLI.** It does not know about worktrees, branches, or
 publishing; that is your job.
@@ -42,7 +42,7 @@ votes. It only shows what you registered.
    Errors name the JSON path and suggest the fix (`did you mean …`). Fix and
    re-run `check` until it passes; `--json` gives structured errors.
 5. **Sweep interactions before handoff.** From the Construct checkout
-   on Hawk, run `bun tools/explore.ts --storybook <url> --title <board>` using
+   on Hawk, run `bun tools/explore.ts --site <url> --title <board>` using
    the published origin and board title prefix. Fix findings,
    republish, and rerun the sweep before sharing the review.
 6. **Hand off.** `construct open <id> [--board "Drafts/…"] [--device iphone18Pro]`
@@ -91,18 +91,17 @@ vela agg --dir /var/lib/construct/telemetry --from 7d --group-by service,code
 ```
 
 - Services: `construct` (server) and `construct-host` (browser).
-- Errors: `server.snapshot_failed`, `server.declared_devices_failed`,
+- Errors: `server.snapshot_failed`,
   `server.request_failed`, `server.http_5xx`, `server.uncaught_exception`,
   `host.window_error`, `host.unhandled_rejection`, `host.render_error`,
   `host.story_error`, `host.api_error`. Warnings: `server.review_state`,
-  `server.http_slow`, `host.bridge_missing`, `host.sse_reconnect`, `host.sse_short`,
+  `server.http_slow`, `host.sse_reconnect`, `host.sse_short`,
   `host.api_unreachable`.
 - Performance (`duration_ms`, grouped by `kind`/`op`): `perf.host_boot`,
   `perf.navigation`, `perf.lcp`, `perf.inp`, `perf.cls` (score),
-  `perf.long_task`, `perf.frame_load`, `perf.bridge_ready`, `perf.pan_frame`
-  (p95 frame time while dragging), `perf.http`, `perf.snapshot_capture`,
-  `perf.declared_devices`.
+  `perf.long_task`, `perf.frame_load`, `perf.pan_frame`
+  (p95 frame time while dragging), `perf.http`, `perf.snapshot_capture`.
 - Fix errors by count and recency; treat percentiles with fewer than ~20
-  samples as anecdotes. Verify a fix in the candidate stack (repository
-  `tools/acceptance.ts --host-loopback`) and compare the same queries after
+  samples as anecdotes. Verify a fix with `just dev-serve` in the
+  repository and compare the same queries after
   deploying.

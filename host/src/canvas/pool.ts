@@ -321,7 +321,7 @@ export class CanvasPool {
     for (const d of next.values()) {
       const prior = this.sourceKeys.get(d.member.id);
       if (prior && prior !== d.sourceKey && this.slots.some((s) => s.desired.member.id === d.member.id)) {
-        if (!this.recovery.reportSourceUpdate(d.member.id, 'build'))
+        if (!this.recovery.reportSourceUpdate(d.member.id))
           this.failures.set(d.member.id, { key: d.key, message: 'Automatic source reload limit reached' });
       }
       this.sourceKeys.set(d.member.id, d.sourceKey);

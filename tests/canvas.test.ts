@@ -5,7 +5,7 @@ import type { Board, ManifestDevice } from '../shared/types';
 const dev = (id: string, kind: ManifestDevice['kind']) => ({ id, kind, name: id }) as unknown as ManifestDevice;
 const DEVICES = [dev('desktop-1512', 'desktop'), dev('iphone18Pro', 'phone'), dev('ipadPro13', 'tablet')];
 const board = (stories: Board['stories'], devices?: string[]): Board =>
-  ({ key: 'b', importPath: 'b', title: 'B', draft: false, stories, ...(devices ? { devices } : {}) }) as Board;
+  ({ key: 'b', title: 'B', draft: false, stories, ...(devices ? { devices } : {}) }) as Board;
 
 describe('storyDevices', () => {
   test('undeclared stories use the board devices', () => {

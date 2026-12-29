@@ -20,14 +20,7 @@ import {
   useRef,
   useState,
 } from 'react';
-import {
-  canvasShell,
-  SNAPSHOT_EDGE,
-  type SnapshotTier,
-  snapshotFile,
-  snapshotName,
-  storyDevices,
-} from '../../shared/canvas';
+import { SNAPSHOT_EDGE, type SnapshotTier, snapshotFile, snapshotName, storyDevices } from '../../shared/canvas';
 import type { Board, ManifestDevice, ReviewDetail } from '../../shared/types';
 import { DotLayers, dotsSx, useDotGrid, useSpotlight } from './Backdrop';
 import { FrameToolbar } from './Chrome';
@@ -113,7 +106,7 @@ export function layoutCanvas(boards: Board[], devices: ManifestDevice[]) {
       groups.push({ storyId: s.id, name: s.name, note: s.note, boardKey: b.key, x, y: top });
       let gx = x;
       for (const d of devs) {
-        const g = geometryFor(d, 'portrait', canvasShell(d.kind));
+        const g = geometryFor(d, 'portrait');
         cells.push({
           boardKey: b.key,
           storyId: s.id,
@@ -284,7 +277,7 @@ export const Canvas = forwardRef<CanvasHandle, Props>(function Canvas(
   const [size, setSize] = useState({ w: 1200, h: 800 });
   const sizeRef = useRef(size);
   sizeRef.current = size;
-  const camKey = `sbr-camera:${review.id}`;
+  const camKey = `construct-camera:${review.id}`;
   /** The settled camera. During a gesture only `camRef` and the DOM move. */
   const [cam, setCam] = useState<Camera>(() => {
     try {
@@ -781,7 +774,7 @@ export const Canvas = forwardRef<CanvasHandle, Props>(function Canvas(
   useEffect(() => {
     if (tiers.size) setVisible(named.flatMap(({ key, name }) => (name && tiers.has(key) ? [name] : [])));
   }, [tiers, named, setVisible]);
-  const base = review.captureKey ? `/api/snapshots/${review.id}/${review.captureKey}/` : null;
+  const base = review.buildId ? `/api/snapshots/${review.id}/${review.buildId}/` : null;
   const total = useMemo(() => new Set(named.map((c) => c.name)).size, [named]);
 
   const handlers = useRef({ onSelect, onFullscreen, selKey });

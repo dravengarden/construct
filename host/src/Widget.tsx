@@ -1,5 +1,5 @@
 import { Box, Button, MenuItem, Select, Switch, TextField, Typography } from '@mui/material';
-import type { ArgTypeLite, Json, RuntimeSchema } from '../../shared/protocol';
+import type { Json } from '../../packages/construct-core/src/wire';
 import { tokens } from './tokens';
 
 type Scalar = string | number | boolean | null;
@@ -17,77 +17,6 @@ export interface WidgetItem {
   step?: number;
   value?: Json;
   disabled?: boolean;
-}
-
-export function widgetItems(
-  runtime: RuntimeSchema | null,
-  settings: Record<string, Json>,
-  argTypes: Record<string, ArgTypeLite>,
-  args: Record<string, Json>,
-): WidgetItem[] {
-  const out: WidgetItem[] = [];
-  for (const s of runtime?.settings ?? []) {
-    out.push({
-      id: `setting:${s.key}`,
-      section: 'Runtime',
-      kind: 'setting',
-      key: s.key,
-      label: s.label,
-      control: s.type,
-      options: s.options,
-      min: s.min,
-      max: s.max,
-      step: s.step,
-      value: settings[s.key],
-    });
-  }
-  for (const a of runtime?.actions ?? []) {
-    out.push({
-      id: `action:${a.key}`,
-      section: 'Actions',
-      kind: 'action',
-      key: a.key,
-      label: a.label,
-      control: 'button',
-    });
-  }
-  for (const [key, t] of Object.entries(argTypes)) {
-    if (!(key in args) && !t.options) continue;
-    let control: WidgetItem['control'];
-    switch (t.control) {
-      case 'select':
-      case 'radio':
-        control = 'select';
-        break;
-      case 'boolean':
-        control = 'boolean';
-        break;
-      case 'number':
-      case 'range':
-        control = 'number';
-        break;
-      case 'text':
-      case 'color':
-        control = t.control;
-        break;
-      default:
-        control = t.options ? 'select' : 'json';
-    }
-    out.push({
-      id: `arg:${key}`,
-      section: 'Args',
-      kind: 'arg',
-      key,
-      label: t.name || key,
-      control,
-      options: t.options,
-      min: t.min,
-      max: t.max,
-      step: t.step,
-      value: args[key],
-    });
-  }
-  return out;
 }
 
 function Control({
@@ -196,7 +125,7 @@ function Control({
   );
 }
 
-export function LegacyEditor({
+export function ControlList({
   items,
   enabled,
   actionsPending,

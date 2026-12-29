@@ -4,7 +4,7 @@ import { createContext, useContext, useEffect, useMemo, useState } from 'react';
 export type ThemeChoice = 'light' | 'dark' | 'auto';
 export type Scheme = 'light' | 'dark';
 
-const KEY = 'sbr-theme';
+const KEY = 'construct-theme';
 
 const PALETTES: Record<Scheme, Record<string, string>> = {
   dark: {
@@ -76,7 +76,7 @@ export function useThemeChoice(): {
   const scheme: Scheme = choice === 'auto' ? system : choice;
   useEffect(() => {
     const root = document.documentElement;
-    for (const [k, v] of Object.entries(PALETTES[scheme])) root.style.setProperty(`--sbr-${k}`, v);
+    for (const [k, v] of Object.entries(PALETTES[scheme])) root.style.setProperty(`--construct-${k}`, v);
     root.style.colorScheme = scheme;
     document.querySelector('meta[name="color-scheme"]')?.setAttribute('content', scheme);
   }, [scheme]);

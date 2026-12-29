@@ -1,6 +1,4 @@
-// Geometry data ported from the read-only Apple-device addon's review table
-// (48d1887d). The P1 source receipt covers all 14 devices x 6 geometries;
-// legacy publication manifests remain authoritative for v1.
+// Geometry of all 14 devices x 6 orientations and shells.
 export type Orientation = 'portrait' | 'landscape';
 export type Shell = 'browser' | 'pwa' | 'native';
 export type DeviceKind = 'phone' | 'tablet' | 'desktop';
@@ -342,8 +340,7 @@ export function keyboardOverlap(requested: number, shell: Shell, layoutHeight: n
   return Math.max(0, Math.min(Math.round(requested), cap));
 }
 
-// Legacy review's default detection cap (the P2 contract has no adopter
-// threshold override). Both endpoints use this one catalogue rule.
+// The default detection cap (no adopter threshold override). Both endpoints use this one catalogue rule.
 export const KEYBOARD_DETECTION_RATIO = 0.55;
 export function keyboardPlan(
   id: DeviceId,

@@ -1,16 +1,14 @@
 #!/usr/bin/env bun
 import { parseArgs } from 'node:util';
-import { readUnmockedApiCalls } from './compat';
-
-export { readUnmockedApiCalls };
+import { fetchSite, sitePage } from '../shared/site';
 
 const cdpUrl = 'http://127.0.0.1:9222';
 const idleMs = 400;
 const reloadInterval = 24;
 const devices = {
-  iphone17: { width: 402, height: 874, deviceScaleFactor: 3, mobile: true, spec: '1~iphone17~p~browser~d' },
-  desktop: { width: 1440, height: 900, deviceScaleFactor: 1, mobile: false, spec: '1~desktop-1512~p~browser~d' },
-};
+  iphone17: { width: 402, height: 874, deviceScaleFactor: 3, mobile: true, kind: 'phone' },
+  desktop: { width: 1440, height: 900, deviceScaleFactor: 1, mobile: false, kind: 'desktop' },
+} as const;
 type Device = keyof typeof devices;
 
 export function signature(role: string, name: string, path: string): string {
@@ -117,15 +115,14 @@ async function connect() {
   };
 }
 
+type Snapshot = { controls: string[]; overlay: boolean; error?: string };
 type Point = { x: number; y: number };
-type Snapshot = { controls: string[]; overlay: boolean; error?: string; unmocked: unknown[] };
 
 // This function runs in the story document. Pass its pure helpers explicitly
 // because Runtime.evaluate has no access to module scope.
 function inspect(
   makeSignature: typeof signature,
   destructive: typeof isDestructive,
-  readUnmocked: typeof readUnmockedApiCalls,
   includeDestructive: boolean,
   target?: string,
 ): Point | Snapshot | null {
@@ -195,7 +192,7 @@ function inspect(
         el.localName);
     const path = [];
     for (let node: HTMLElement | null = el; node && node !== document.body; node = node.parentElement) {
-      if (node.id === 'storybook-root') break;
+      if (node.id === 'root') break;
       let index = 1;
       for (let sibling = node.previousElementSibling; sibling; sibling = sibling.previousElementSibling) {
         if (sibling.localName === node.localName) index++;
@@ -224,13 +221,11 @@ function inspect(
     element.scrollIntoView({ block: 'nearest', inline: 'nearest', behavior: 'instant' });
     return hit(element);
   }
-  const error = document.body?.classList.contains('sb-show-errordisplay')
-    ? document.querySelector('#error-message, .sb-errordisplay')?.textContent?.trim() || 'Storybook error display'
-    : undefined;
-  const unmocked = readUnmocked(
-    window as Window & { __MATRIX_STORYBOOK_UNMOCKED__?: unknown; __COWBOY_STORYBOOK_UNMOCKED__?: unknown },
-  );
-  return { controls: keys, overlay, error, unmocked };
+  const { __constructStoryStatus: status } = globalThis as {
+    __constructStoryStatus?: { problems: { kind: string; message: string }[] };
+  };
+  const error = status?.problems.map((problem) => `${problem.kind}: ${problem.message}`)[0];
+  return { controls: keys, overlay, error };
 }
 
 type Cdp = Awaited<ReturnType<typeof connect>>;
@@ -278,7 +273,7 @@ function installGuards() {
   // Network WebSocket handshakes do not go through Fetch interception.
   window.WebSocket = new Proxy(WebSocket, {
     construct(_socket, [url]) {
-      throw new Error(`Blocked Storybook WebSocket: ${url}`);
+      throw new Error(`Blocked WebSocket: ${url}`);
     },
   });
   window.addEventListener('unhandledrejection', ({ reason }) => {
@@ -294,9 +289,8 @@ async function explore(
   maxActions: number,
   destructive: boolean,
 ): Promise<Result> {
-  const { spec, ...metrics } = devices[device];
-  const url = new URL('/iframe.html', origin);
-  url.search = new URLSearchParams({ id: story, viewMode: 'story', sbr: spec }).toString();
+  const { kind, ...metrics } = devices[device];
+  const url = sitePage(origin, story, { theme: 'dark', kind });
   const { browserContextId } = await cdp.send<{ browserContextId: string }>('Target.createBrowserContext', {
     disposeOnDetach: true,
   });
@@ -414,21 +408,13 @@ async function explore(
       return response.result.value as T;
     }
     function inspectPage<T>(key?: string) {
-      return evaluate<T>(
-        `(${inspect})(${signature}, ${isDestructive}, ${readUnmockedApiCalls}, ${destructive}, ${JSON.stringify(key)})`,
-      );
+      return evaluate<T>(`(${inspect})(${signature}, ${isDestructive}, ${destructive}, ${JSON.stringify(key)})`);
     }
 
-    let seenUnmocked = new Set<string>();
     const reported = new Set<string>();
     function collect(snapshot: Snapshot, path: string[]) {
       if (interceptionError) throw interceptionError;
-      if (snapshot.error) signals.push({ kind: 'Storybook error display', message: snapshot.error });
-      for (const entry of snapshot.unmocked) {
-        const message = `Unmocked API: ${show(entry)}`;
-        if (!seenUnmocked.has(message)) signals.push({ kind: 'unmocked API', message });
-        seenUnmocked.add(message);
-      }
+      if (snapshot.error) signals.push({ kind: 'story problem', message: snapshot.error });
       const found = signals.length > 0;
       for (const signal of signals.splice(0)) {
         const key = JSON.stringify([signal, path]);
@@ -456,17 +442,17 @@ async function explore(
         await send('Storage.clearDataForOrigin', { origin, storageTypes: 'all' });
       }
       signals.length = 0;
-      seenUnmocked = new Set();
       const { errorText } = await send<{ errorText?: string }>('Page.navigate', { url: url.href }).catch((error) => {
         throw interceptionError ?? error;
       });
       if (errorText) throw new Error(`Could not open story: ${errorText}`);
       const deadline = Date.now() + 15000;
       while (
-        !(await evaluate<boolean>(`document.body?.classList.contains('sb-show-errordisplay') ||
-        !!document.querySelector('#storybook-root')?.childNodes.length`))
+        !(await evaluate<boolean>(
+          '!!globalThis.__constructStoryStatus && (__constructStoryStatus.finished || __constructStoryStatus.problems.length > 0)',
+        ))
       ) {
-        if (Date.now() >= deadline) throw new Error('Timed out waiting for Storybook to render');
+        if (Date.now() >= deadline) throw new Error('Timed out waiting for the story');
         await Bun.sleep(100);
       }
       await Bun.sleep(idleMs);
@@ -553,7 +539,7 @@ async function explore(
 async function main() {
   const { values } = parseArgs({
     options: {
-      storybook: { type: 'string' },
+      site: { type: 'string' },
       story: { type: 'string' },
       title: { type: 'string' },
       devices: { type: 'string', default: 'iphone17,desktop' },
@@ -562,22 +548,19 @@ async function main() {
       json: { type: 'string' },
     },
   });
-  if (!values.storybook || !!values.story === !!values.title) {
-    throw new Error('Usage: bun tools/explore.ts --storybook <https origin> (--story <id,...> | --title <prefix>)');
+  if (!values.site || !!values.story === !!values.title) {
+    throw new Error('Usage: bun tools/explore.ts --site <https origin> (--story <id,...> | --title <prefix>)');
   }
-  const url = new URL(values.storybook);
-  if (url.protocol !== 'https:' || url.href !== `${url.origin}/`)
-    throw new Error('--storybook must be an HTTPS origin');
+  const url = new URL(values.site);
+  if (url.protocol !== 'https:' || url.href !== `${url.origin}/`) throw new Error('--site must be an HTTPS origin');
   const selected = [...new Set(values.devices.split(','))];
   if (selected.some((key) => !Object.hasOwn(devices, key))) throw new Error('--devices accepts iphone17,desktop');
   const maxActions = Number(values['max-actions']);
   if (!Number.isSafeInteger(maxActions) || maxActions < 1) throw new Error('--max-actions must be a positive integer');
 
-  const { entries } = await fetchJson<{ entries: Record<string, { type: string; id: string; title: string }> }>(
-    `${url.origin}/index.json`,
-    { redirect: 'error' },
-  );
-  const index = Object.values(entries).filter((entry) => entry.type === 'story');
+  const site = await fetchSite(url.origin);
+  if (!site) throw new Error(`${url.origin} is not a site of construct-build`);
+  const index = site.stories;
   const stories = values.story
     ? [...new Set(values.story.split(',').map((id) => id.trim()))]
     : index.filter((entry) => entry.title.startsWith(values.title!)).map((entry) => entry.id);
@@ -607,8 +590,7 @@ async function main() {
       `\n${shortest.message} (${count})\n  ${shortest.story} [${shortest.device}] ${shortest.path.join(' → ') || '(initial render)'}`,
     );
   }
-  if (values.json)
-    await Bun.write(values.json, `${JSON.stringify({ storybook: url.origin, results, groups }, null, 2)}\n`);
+  if (values.json) await Bun.write(values.json, `${JSON.stringify({ site: url.origin, results, groups }, null, 2)}\n`);
   return groups.length ? 1 : 0;
 }
 

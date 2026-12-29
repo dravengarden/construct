@@ -27,7 +27,7 @@ let nextTry = 0;
 let installed = false;
 
 function csrf(): string {
-  return document.querySelector<HTMLMetaElement>('meta[name="sbr-csrf"]')?.content ?? '';
+  return document.querySelector<HTMLMetaElement>('meta[name="construct-csrf"]')?.content ?? '';
 }
 
 /** Path without query or fragment, so ids in URLs never leave as free text. */
@@ -73,7 +73,7 @@ async function send(batch: Pending[], keepalive: boolean): Promise<boolean> {
     const res = await fetch('/api/telemetry', {
       method: 'POST',
       keepalive,
-      headers: { 'Content-Type': 'application/json', 'X-SBR-CSRF': csrf() },
+      headers: { 'Content-Type': 'application/json', 'X-Construct-CSRF': csrf() },
       body: JSON.stringify({ events: batch }),
     });
     if (res.status === 403) disabled = true; // the service refuses; stop collecting

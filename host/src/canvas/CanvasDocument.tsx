@@ -1,5 +1,5 @@
-// Dedicated, response-CSP-scoped new-format Canvas document. The legacy
-// review document never admits a v2 renderer. T7 adds live slots to the
+// Dedicated, response-CSP-scoped Canvas document. The review document never
+// admits a Canvas renderer. T7 adds live slots to the
 // thumbnail surface and the same guarded document-leave path.
 import ArrowBackIcon from '@mui/icons-material/ArrowBack';
 import GridViewIcon from '@mui/icons-material/GridViewOutlined';
@@ -105,8 +105,7 @@ export function CanvasDocument({ policy }: { policy: CanvasDocumentPolicy }) {
     >
   >({});
   const layoutReceipt = useRef<LayoutReceipt | null>(null);
-  const surface = useRef<SurfaceHandle>(null),
-    unusedIframe = useRef<HTMLIFrameElement>(null);
+  const surface = useRef<SurfaceHandle>(null);
   const beforeLeave = useRef<() => Promise<void>>(async () => undefined);
   const pickerOpen = useRef(false);
   const cancelPlayback = useRef<() => void>(() => {});
@@ -287,8 +286,8 @@ export function CanvasDocument({ policy }: { policy: CanvasDocumentPolicy }) {
         } else if (event.type === 'canvas-navigate') {
           const target = canvasNavigateSchema.safeParse(event.target),
             seen = `${event.seq}@${event.at}`;
-          if (!target.success || sessionStorage.getItem('sbr-nav-seen') === seen) return;
-          sessionStorage.setItem('sbr-nav-seen', seen);
+          if (!target.success || sessionStorage.getItem('construct-nav-seen') === seen) return;
+          sessionStorage.setItem('construct-nav-seen', seen);
           if (target.data.canvas === policy.canvasId) {
             const url = canvasUrl(location.origin, target.data);
             cancelPlayback.current();
@@ -296,8 +295,8 @@ export function CanvasDocument({ policy }: { policy: CanvasDocumentPolicy }) {
           } else void leave(canvasUrl(location.origin, target.data));
         } else if (event.type === 'navigate') {
           const seen = `${event.seq}@${event.at}`;
-          if (sessionStorage.getItem('sbr-nav-seen') === seen) return;
-          sessionStorage.setItem('sbr-nav-seen', seen);
+          if (sessionStorage.getItem('construct-nav-seen') === seen) return;
+          sessionStorage.setItem('construct-nav-seen', seen);
           void leave(hostUrl(location.origin, event.target));
         } else if (event.type === 'review-changed' || event.type === 'review_updated') refreshSources();
       },
@@ -904,14 +903,11 @@ export function CanvasDocument({ policy }: { policy: CanvasDocumentPolicy }) {
               geometry={frameGeometry(stageBoot.device, stageBoot.orientation, stageBoot.shell).geometry}
               landscape={stageBoot.orientation === 'landscape'}
               shell={stageBoot.shell}
-              scale="fit"
               keyboard={device.keyboard}
               keyboardViewport={device.viewport}
               overlayRoot={poolRoot.current}
               onGeometry={reposition}
               dark={stageBoot.theme === 'dark'}
-              iframeRef={unusedIframe}
-              onFrameLoad={() => undefined}
               placeholder={placeholder(selected)}
               frameContent={(scale) => render(selected, scale)}
               inert={Boolean(picker) || controls.inert || device.inert || comparison.inert || playback.inert}

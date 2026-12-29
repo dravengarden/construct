@@ -1,10 +1,13 @@
 import { Box, Typography } from '@mui/material';
 import { type Ref, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import type { DeviceGeometry, KeyboardLayout, ManifestDevice, Shell } from '../../shared/types';
+import type { DeviceGeometry, ManifestDevice, Shell } from '../../shared/types';
 import { FrameSkeleton } from './FrameSkeleton';
-import { ACCESSORY_HEIGHT } from './keyboard';
 import { tokens } from './tokens';
+
+const ACCESSORY_HEIGHT = 44;
+
+export type KeyboardLayout = 'ios-en' | 'ios-zh' | 'ipad-docked' | 'ipad-floating' | 'hardware' | 'none';
 
 export interface StageKeyboard {
   visible: boolean;
@@ -13,11 +16,11 @@ export interface StageKeyboard {
   height: number;
   accessory: boolean;
   accessoryHeight?: number;
-  /** Overlap the bridge reported as applied (browser / standalone shells). */
+  /** Overlap the page reported as applied (browser / standalone shells). */
   applied: number;
 }
 
-export type ScaleMode = 'fit' | 'actual';
+const NO_KEYBOARD: StageKeyboard = { visible: false, layout: 'none', height: 0, accessory: false, applied: 0 };
 
 const BEZEL = 14;
 export const SANDBOX = 'allow-scripts allow-same-origin allow-forms allow-modals allow-pointer-lock';
@@ -176,12 +179,10 @@ export function DeviceStage({
   device,
   geometry,
   landscape,
-  shell,
-  scale,
-  keyboard,
+  shell = 'browser',
+  keyboard = NO_KEYBOARD,
   dark,
   iframeRef,
-  onFrameLoad,
   banner,
   inert,
   caption,
@@ -197,12 +198,10 @@ export function DeviceStage({
   device: ManifestDevice;
   geometry: DeviceGeometry;
   landscape: boolean;
-  shell: Shell;
-  scale: ScaleMode;
-  keyboard: StageKeyboard;
+  shell?: Shell;
+  keyboard?: StageKeyboard;
   dark: boolean;
-  iframeRef: Ref<HTMLIFrameElement>;
-  onFrameLoad: () => void;
+  iframeRef?: Ref<HTMLIFrameElement>;
   banner?: React.ReactNode;
   /** While Host UI owns the keyboard, the app cannot pull focus back into the frame. */
   inert?: boolean;
@@ -244,7 +243,7 @@ export function DeviceStage({
   const pad = 24;
   const padY = caption ? 44 : pad;
   const fit = Math.min(1, (avail.w - pad * 2) / outerW, (avail.h - padY * 2) / outerH);
-  const factor = scale === 'fit' ? Math.max(0.1, fit) : 1;
+  const factor = Math.max(0.1, fit);
 
   const kbBase = keyboard.visible ? keyboard.height : 0;
   const kbTotal = kbBase > 0 ? kbBase + (keyboard.accessory ? (keyboard.accessoryHeight ?? ACCESSORY_HEIGHT) : 0) : 0;
@@ -266,7 +265,7 @@ export function DeviceStage({
   const floating = keyboard.visible && keyboard.layout === 'ipad-floating';
   const statusHeight = mobile ? (shell === 'browser' ? geometry.chrome.top : geometry.safe.top) : 0;
 
-  // Keep the drawn keyboard animated even when the bridge answers late.
+  // Keep the drawn keyboard animated even when the page answers late.
   const [anim, setAnim] = useState(false);
   // biome-ignore lint/correctness/useExhaustiveDependencies: re-run the slide animation whenever visibility flips.
   useEffect(() => {
@@ -308,7 +307,7 @@ export function DeviceStage({
     };
   }, [overlayRoot, factor, screen.width, screen.height]);
   // Reposition the stable v2 browsing context after the actual stage DOM
-  // (including a native keyboard resize) commits. Legacy has no callback.
+  // (including a native keyboard resize) commits.
   useLayoutEffect(() => {
     onGeometry?.();
   });
@@ -361,11 +360,11 @@ export function DeviceStage({
         minHeight: 0,
         position: 'relative',
         // On the backdrop the frame's glow must spill past the stage (it is fitted, so nothing scrolls).
-        overflow: caption ? 'visible' : scale === 'fit' ? 'hidden' : 'auto',
+        overflow: caption ? 'visible' : 'hidden',
         bgcolor: caption ? 'transparent' : tokens.stage,
         display: 'flex',
-        alignItems: scale === 'fit' ? 'center' : 'flex-start',
-        justifyContent: scale === 'fit' ? 'center' : 'flex-start',
+        alignItems: 'center',
+        justifyContent: 'center',
       }}
     >
       {banner}
@@ -375,7 +374,6 @@ export function DeviceStage({
           width: outerW * factor,
           height: outerH * factor,
           flex: 'none',
-          m: scale === 'fit' ? 0 : `${pad}px`,
         }}
       >
         {caption && (
@@ -472,10 +470,7 @@ export function DeviceStage({
                 sandbox={SANDBOX}
                 inert={inert}
                 allow="clipboard-read; clipboard-write"
-                onLoad={() => {
-                  setLoadedKey(frameKey);
-                  onFrameLoad();
-                }}
+                onLoad={() => setLoadedKey(frameKey)}
                 style={{
                   position: 'absolute',
                   top: geometry.offset.top,
