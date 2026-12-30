@@ -1,0 +1,22 @@
+name: Gate
+options: { deploymentTarget: { iOS: "18.0" } }
+settings:
+  CODE_SIGNING_ALLOWED: "NO"
+  GENERATE_INFOPLIST_FILE: "YES"
+  SWIFT_VERSION: "5.0"
+targets:
+  Gate:
+    type: application
+    platform: iOS
+    sources: [App]
+    settings: { PRODUCT_BUNDLE_IDENTIFIER: xyz.stormbird.construct.gate }
+  GateTests:
+    type: bundle.ui-testing
+    platform: iOS
+    sources: [Tests]
+    dependencies: [{ target: Gate }]
+    settings: { PRODUCT_BUNDLE_IDENTIFIER: xyz.stormbird.construct.gate.tests }
+schemes:
+  Gate:
+    build: { targets: { Gate: all, GateTests: [test] } }
+    test: { targets: [GateTests] }

@@ -430,7 +430,6 @@ export function App() {
       sx={{
         position: 'fixed',
         inset: 0,
-        bottom: 'calc(-1 * var(--screen-gap, 0px))',
         outline: 'none',
         bgcolor: tokens.canvas,
         color: tokens.text,

@@ -129,30 +129,6 @@ try {
     .dblclick({ position: { x: 20, y: 20 } });
   await page.locator('iframe').waitFor({ state: 'attached' });
   assert.equal(await page.locator('iframe').count(), 1);
-
-  // An installed iOS Host: the layout viewport misses the height of the status bar, the screen does not.
-  const phone = await browser.newPage({
-    viewport: { width: 402, height: 812 },
-    screen: { width: 402, height: 874 },
-    hasTouch: true,
-    isMobile: true,
-  });
-  await phone.addInitScript(() => Object.defineProperty(navigator, 'standalone', { value: true }));
-  const cdp = await phone.context().newCDPSession(phone);
-  await phone.goto(`${origin}/?review=${REVIEW}`);
-  const canvas = phone.locator('[data-review-canvas]');
-  await canvas.waitFor();
-  const bottom = () => canvas.evaluate((el) => el.getBoundingClientRect().bottom);
-  assert.equal(await bottom(), 812);
-  // The insets settle after load, without a resize of the window.
-  await cdp.send('Emulation.setSafeAreaInsetsOverride', { insets: { top: 62, bottom: 34 } });
-  await phone.waitForFunction(
-    () => document.querySelector('[data-review-canvas]')?.getBoundingClientRect().bottom === 874,
-  );
-  await phone.setViewportSize({ width: 402, height: 874 });
-  await phone.waitForFunction(() => document.documentElement.style.getPropertyValue('--screen-gap') === '0px');
-  assert.equal(await bottom(), 874);
-
   console.log(JSON.stringify({ reviewOverview: 'pass', ...first }));
 } finally {
   await browser.close();
