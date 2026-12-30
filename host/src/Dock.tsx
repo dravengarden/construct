@@ -10,7 +10,7 @@ import MoreHorizIcon from '@mui/icons-material/MoreHoriz';
 import OpacityIcon from '@mui/icons-material/Opacity';
 import { Box, ButtonBase, Popover, Slider, Tooltip, Typography } from '@mui/material';
 import { type ReactNode, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { profile, safeArea } from './capability';
+import { hostHeight, profile, safeArea } from './capability';
 import { glassSx, tokens } from './tokens';
 
 const DEFAULT_OPACITY = 0.7;
@@ -104,7 +104,7 @@ export function Dock({
 }) {
   const [state, setState] = useState<DockState>(load);
   const [contentW, setContentW] = useState(0);
-  const [win, setWin] = useState({ w: window.innerWidth, h: window.innerHeight });
+  const [win, setWin] = useState({ w: window.innerWidth, h: hostHeight() });
   const [dragging, setDragging] = useState(false);
   const [styleAnchor, setStyleAnchor] = useState<HTMLElement | null>(null);
   const contentRef = useRef<HTMLDivElement>(null);
@@ -125,7 +125,7 @@ export function Dock({
     return () => clearTimeout(t);
   }, [autoOn, autoCollapse, state.collapsed, touched]);
   useEffect(() => {
-    const on = () => setWin({ w: window.innerWidth, h: window.innerHeight });
+    const on = () => setWin({ w: window.innerWidth, h: hostHeight() });
     window.addEventListener('resize', on);
     return () => window.removeEventListener('resize', on);
   }, []);

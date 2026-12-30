@@ -887,6 +887,7 @@ export function CanvasDocument({ policy }: { policy: CanvasDocumentPolicy }) {
       sx={{
         position: 'fixed',
         inset: 0,
+        bottom: 'calc(-1 * var(--screen-gap, 0px))',
         overflow: 'hidden',
         bgcolor: tokens.canvas,
         color: tokens.text,

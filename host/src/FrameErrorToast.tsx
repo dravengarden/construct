@@ -41,7 +41,7 @@ export function FrameErrorToast({
         ...glassSx,
         position: 'fixed',
         right: 'calc(16px + var(--sar))',
-        bottom: 'calc(16px + var(--sab))',
+        bottom: 'calc(16px + var(--sab) - var(--screen-gap, 0px))',
         zIndex: 25,
         width: 'min(380px, calc(100vw - 32px - var(--sal) - var(--sar)))',
         maxHeight: 'min(45vh, 340px)',

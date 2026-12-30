@@ -15,6 +15,7 @@
  * the tab, typically for memory). Penalties persist for a week.
  */
 import { useSyncExternalStore } from 'react';
+import { screenGap } from './screenGap';
 import * as telemetry from './telemetry';
 
 export type Tier = 'full' | 'balanced' | 'lite';
@@ -178,12 +179,14 @@ export function installProfile(): void {
   } catch {
     /* storage unavailable */
   }
+  trackScreenGap();
   const p = profile();
   telemetry.record('info', 'host.profile', {
     tier: p.tier,
     touch: p.touch,
     compact: p.compact,
     reasons: p.reasons.join(','),
+    screen_gap: currentGap(),
   });
   let t = 0;
   addEventListener('resize', () => {
@@ -200,12 +203,7 @@ export interface Insets {
 }
 
 let probe: HTMLDivElement | null = null;
-/**
- * The Host's own safe-area insets (notch, Dynamic Island, home indicator) in
- * CSS px; non-zero only with `viewport-fit=cover` (installed PWA).
- */
-export function safeArea(): Insets {
-  if (typeof document === 'undefined' || !document.body) return { top: 0, right: 0, bottom: 0, left: 0 };
+function insetProbe(): HTMLDivElement {
   if (!probe) {
     probe = document.createElement('div');
     probe.setAttribute('aria-hidden', 'true');
@@ -214,7 +212,16 @@ export function safeArea(): Insets {
       'padding:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left)';
     document.body.appendChild(probe);
   }
-  const cs = getComputedStyle(probe);
+  return probe;
+}
+
+/**
+ * The Host's own safe-area insets (notch, Dynamic Island, home indicator) in
+ * CSS px; non-zero only with `viewport-fit=cover` (installed PWA).
+ */
+export function safeArea(): Insets {
+  if (typeof document === 'undefined' || !document.body) return { top: 0, right: 0, bottom: 0, left: 0 };
+  const cs = getComputedStyle(insetProbe());
   return {
     top: parseFloat(cs.paddingTop) || 0,
     right: parseFloat(cs.paddingRight) || 0,
@@ -230,4 +237,36 @@ export function standalone(): boolean {
     mq('(display-mode: fullscreen)') ||
     (navigator as Navigator & { standalone?: boolean }).standalone === true
   );
+}
+
+/** Height the Host covers: the window, plus what iOS left out of it (screenGap.ts). */
+export function hostHeight(): number {
+  return window.innerHeight + currentGap();
+}
+
+function currentGap(): number {
+  return screenGap({
+    standalone: standalone(),
+    screenHeight: window.screen.height,
+    innerHeight: window.innerHeight,
+    safeTop: safeArea().top,
+  });
+}
+
+/** Publish the gap as `--screen-gap`; full-screen surfaces extend their bottom edge by it. */
+function trackScreenGap(): void {
+  let last = 0;
+  const update = () => {
+    const gap = currentGap();
+    if (gap === last) return;
+    last = gap;
+    document.documentElement.style.setProperty('--screen-gap', `${gap}px`);
+    // Layout that measures the window (dock, popovers) follows.
+    dispatchEvent(new Event('resize'));
+  };
+  update();
+  addEventListener('resize', update);
+  addEventListener('pageshow', update);
+  // iOS can settle the insets after load without a resize event.
+  new ResizeObserver(update).observe(insetProbe(), { box: 'border-box' });
 }
