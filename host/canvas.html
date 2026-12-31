@@ -5,7 +5,6 @@
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
     <meta name="apple-mobile-web-app-capable" content="yes" />
     <meta name="mobile-web-app-capable" content="yes" />
-    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
     <meta name="apple-mobile-web-app-title" content="Construct" />
     <meta name="construct-csrf" content="">
     <meta name="color-scheme" content="dark light" />
@@ -17,14 +16,26 @@
     <style>
       /* The Host is an app surface: no page rubber-band, no double-tap zoom. */
       html, body { overscroll-behavior: none; touch-action: manipulation; -webkit-text-size-adjust: 100%; }
+      /* iOS zooms the page into a focused field with smaller text, and leaves it zoomed. */
+      @media (pointer: coarse) { input, textarea, select { font-size: 16px !important; } }
       /* Floating chrome keeps clear of the notch / Dynamic Island / home indicator (PWA, landscape). */
       :root { --sat: env(safe-area-inset-top, 0px); --sar: env(safe-area-inset-right, 0px); --sab: env(safe-area-inset-bottom, 0px); --sal: env(safe-area-inset-left, 0px); }
-      /* An installed iOS app draws under the status bar, but a short page leaves a strip of that height blank
-         at the bottom and clips fixed elements there. A page as tall as the screen gets all of it. */
-      @media (display-mode: standalone) { html { min-height: 100lvh; } }
+      /* iOS 27 blurs the top of an installed app, unless a fixed, opaque, full-width element more than 10px
+         high is at its top edge: the status bar then takes that colour. This one has the colour but paints nothing. */
+      #status-bar-color { display: none; }
+      @media (display-mode: standalone) {
+        #status-bar-color {
+          display: block; position: fixed; inset: 0 0 auto; height: 12px; z-index: 2147483647; pointer-events: none;
+          background-color: var(--construct-canvas, light-dark(#eceef1, #1e1f22)); -webkit-background-clip: text; background-clip: text;
+        }
+        /* An app that was installed with the old translucent status bar keeps it, and has a top inset. A short page
+           then leaves a strip of that height blank at the bottom; a page as tall as the screen gets all of it. */
+        html { min-height: min(100lvh, calc(100dvh + 1000 * var(--sat))); }
+      }
     </style>
   </head>
   <body>
+    <div id="status-bar-color" aria-hidden="true"></div>
     <div id="root"></div>
     <script type="application/json" id="construct-canvas-policy"></script>
     <script type="module" src="/src/canvas/entry.tsx"></script>

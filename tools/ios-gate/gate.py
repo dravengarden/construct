@@ -4,7 +4,7 @@
     gate.py --suite probe|pwa --out DIR --cache DIR [--budget-s N]
 
 `pwa` builds the Host with a pinned Bun, serves it with invented data on 127.0.0.1, creates a
-Simulator, adds the Host to its Home Screen with Safari, looks at the bottom of the screen, and
+Simulator, adds the Host to its Home Screen with Safari, looks at both ends of the screen, and
 reads the performance records of the installed app.
 Writes `gate.json` with exact counts and `screenshots/*.png`. Exit 0 is green, 1 is a failure,
 2 means the time ran out.
@@ -149,7 +149,7 @@ class Gate:
             report["tests_passed"] += passed
             report["tests_failed"] += failed
             report["tests_skipped"] -= passed + failed
-            self.notes += [f"iOS {version}: {line}" for line in re.findall(r"^BAND 50.*|^.*error: .*", text, re.M)[:10]]
+            self.notes += [f"iOS {version}: {line}" for line in re.findall(r"^BAND 50-.*|^STATUS .*|^.*error: .*", text, re.M)[:10]]
             if code and not failed:
                 raise RuntimeError(text[-1500:])
             if not failed:

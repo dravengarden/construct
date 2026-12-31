@@ -209,6 +209,25 @@ function asLight(r: number, g: number, b: number): [number, number, number] {
   return [Math.round((r1 + m) * 255), Math.round((g1 + m) * 255), Math.round((b1 + m) * 255)];
 }
 
+/** On an installed Host, moving content fades out below the status bar instead of meeting its text or a hard edge. */
+export function StatusBarFade({ zIndex }: { zIndex: number }) {
+  return (
+    <Box
+      aria-hidden
+      sx={{
+        display: 'none',
+        '@media (display-mode: standalone)': { display: 'block' },
+        position: 'absolute',
+        inset: '0 0 auto',
+        height: 'calc(var(--sat, 0px) + 16px)',
+        zIndex,
+        pointerEvents: 'none',
+        background: `linear-gradient(${tokens.canvas} var(--sat, 0px), transparent)`,
+      }}
+    />
+  );
+}
+
 /** CSS colour for an ambient glow (the theme's when the story has none). */
 export function glowColor(glow: [number, number, number] | null, alpha = 0.42): string {
   return glow ? `rgba(${glow[0]}, ${glow[1]}, ${glow[2]}, ${alpha})` : 'var(--construct-glow)';

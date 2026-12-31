@@ -33,7 +33,9 @@ Enter or Full screen runs the app. There is no warm slot or Compare live for the
 
 Phones and tablets support touch navigation, static overview without warming and a compact phone dock for web Frames. Use real
 input on touch hosts, rather than emulating a keyboard or finger. Keep the reviewed app responsive during pan and zoom.
-An installed Host reaches every edge of the phone screen, including when iOS leaves the status bar out of the layout viewport.
+An installed Host starts below the status bar, which has the colour of the canvas in both schemes and is never blurred by the
+system; the overview fades out under it. The Host reaches every other edge of the screen, also when it was installed with the
+earlier translucent status bar.
 Desktop browsers cannot show that case; `tools/ios-gate/gate.py` checks it on the Home Screen of iOS Simulators.
 A review stage is the plain size of a device in either orientation: a page of another origin cannot be told safe areas, a shell
 or a keyboard, so none is drawn. Canvas stages support them all with the shared catalogue: safe areas, browser/PWA/native shell

@@ -18,7 +18,7 @@ final class HomeScreenTests: XCTestCase {
             sleep(2)
             if hasPattern(shot("host"), from: 500, to: 300) { break }
             // The installed app starts with the list of reviews; this is its only row.
-            springboard.coordinate(withNormalizedOffset: CGVector(dx: 0.4, dy: 0.21)).tap()
+            springboard.coordinate(withNormalizedOffset: CGVector(dx: 0.4, dy: 0.29)).tap()
         }
         sleep(2)
         let image = shot("host")
@@ -26,9 +26,24 @@ final class HomeScreenTests: XCTestCase {
         XCTAssertTrue(hasPattern(image, from: 50, to: 22), "the bottom of the screen is blank")
         // The page must stay in place: a taller document could scroll.
         let from = springboard.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.11))
-        from.press(forDuration: 0.05, thenDragTo: springboard.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.02)))
+        // Slow, with a hold: a busy Simulator draws too few frames of a quick drag to measure it.
+        from.press(
+            forDuration: 0.05, thenDragTo: springboard.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.02)),
+            withVelocity: .slow, thenHoldForDuration: 1)
         sleep(1)
         XCTAssertTrue(hasPattern(shot("host-dragged"), from: 50, to: 22), "a drag uncovers a blank strip")
+        XCTAssertTrue(isPlainStatusBar(shot("host-dragged")), "content or a blur shows in the status bar")
+        // The status bar follows the appearance of the Host while it runs.
+        springboard.coordinate(withNormalizedOffset: CGVector(dx: 0.914, dy: 0.11)).tap()
+        var dark = false
+        for _ in 0..<6 where !dark {
+            sleep(3)
+            // "Dark" in the menu. A slow Simulator can still be opening it; then this selects a frame.
+            springboard.coordinate(withNormalizedOffset: CGVector(dx: 0.65, dy: 0.237)).tap()
+            sleep(3)
+            dark = isPlainStatusBar(shot("host-appearance"), dark: true)
+        }
+        XCTAssertTrue(dark, "the status bar did not follow the appearance")
         // Leaving the app sends what it measured; gate.py reads it.
         XCUIDevice.shared.press(.home)
         sleep(4)
@@ -131,6 +146,25 @@ final class HomeScreenTests: XCTestCase {
             context.draw(part, in: CGRect(x: 0, y: 0, width: part.width, height: height))
         }
         return (bytes, part.width, height)
+    }
+
+    /// Left of the clock, from the top of the screen into the page: one colour, of the wanted appearance,
+    /// where a frame was dragged through.
+    func isPlainStatusBar(_ image: CGImage, dark: Bool = false) -> Bool {
+        let scale = Int(UIScreen.main.scale)
+        let part = strip(image, points: image.height / scale)
+        var low = [255, 255, 255], high = [0, 0, 0]
+        for y in (4 * scale)..<(62 * scale) {
+            for x in (part.width / 50)..<(part.width / 8) {
+                for c in 0..<3 {
+                    let value = Int(part.bytes[(y * part.width + x) * 4 + c])
+                    low[c] = min(low[c], value)
+                    high[c] = max(high[c], value)
+                }
+            }
+        }
+        print("STATUS low=\(low) high=\(high)")
+        return (0..<3).allSatisfy { high[$0] - low[$0] <= 4 && (high[$0] < 128) == dark }
     }
 
     /// Whether a band, given in points above the bottom of the screen, shows more than one colour.

@@ -28,7 +28,7 @@ import {
 } from '../../../shared/canvasNavigation';
 import { hostUrl, type ReviewSummary } from '../../../shared/types';
 import { ApiError, api, subscribeEvents } from '../api';
-import { Backdrop } from '../Backdrop';
+import { Backdrop, StatusBarFade } from '../Backdrop';
 import { Glass, Pill, ThemePill, ZoomPill } from '../Chrome';
 import { useProfile } from '../capability';
 import { DeviceStage } from '../DeviceStage';
@@ -971,6 +971,7 @@ export function CanvasDocument({ policy }: { policy: CanvasDocumentPolicy }) {
         data-testid="canvas-pool"
         sx={{ position: 'absolute', inset: 0, transformOrigin: '0 0', pointerEvents: 'none', zIndex: 1 }}
       />
+      {!staged && <StatusBarFade zIndex={4} />}
       <Box
         data-chrome
         sx={{

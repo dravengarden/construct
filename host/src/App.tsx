@@ -17,7 +17,7 @@ import { canvasNavigateSchema, canvasUrl } from '../../shared/canvasNavigation';
 import { sitePage } from '../../shared/site';
 import type { Board, ReviewDetail, ReviewSummary } from '../../shared/types';
 import { api, subscribeEvents } from './api';
-import { Backdrop, glowColor, useAmbientColor } from './Backdrop';
+import { Backdrop, glowColor, StatusBarFade, useAmbientColor } from './Backdrop';
 import { Canvas, type CanvasCellRef, type CanvasHandle, DeviceIcon, navigationOrder } from './Canvas';
 import { FloatingMenu, Glass, Pill, THEMES, ThemePill, ZoomPill } from './Chrome';
 import { useCanvasSources } from './canvas/useCanvasSources';
@@ -458,6 +458,7 @@ export function App() {
             onNewTab={openNewTab}
             onZoom={setZoom}
           />
+          <StatusBarFade zIndex={7} />
           {banner && (
             <Box
               sx={{
