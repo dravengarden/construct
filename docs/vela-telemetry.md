@@ -21,6 +21,8 @@ analysis and `--dir` for another stream. Pages under automation are left out.
 WebKit reports no scripts. A timer that fires late shows a stall there, and its
 `source` is `timer`: take the cause from the same activity in Chromium. A stall
 with the source `same-origin-descendant` or `cross-origin-descendant` is the work of a story, not of the Host.
+React runs renders from its scheduler, so `scheduler.production.js` means a slow render: `during` says which
+action caused it, and a trace in Chrome says which component.
 Do not compare engines with each other, and treat fewer than 20 samples as anecdotes.
 
 Work on one row at a time: note the build, change the code, deploy, use the

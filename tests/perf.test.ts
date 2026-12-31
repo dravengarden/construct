@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'bun:test';
 import fs from 'node:fs';
 import path from 'node:path';
-import { activityAt, describeLongFrame, gestureStats, slowestEvent } from '../host/src/perf';
+import { activityAt, describeLongFrame, gestureStats, isStoryFrame, slowestEvent } from '../host/src/perf';
 import { originalPosition, StallSources } from '../service/stall-sources';
 import { tmpdir } from './fixtures';
 
@@ -42,6 +42,18 @@ describe('perf', () => {
     expect(out.invoker).toBe('DIV.onclick');
     const image = script(1, { invoker: 'IMG[src=https://host/api/x].onload' });
     expect(describeLongFrame({ ...frame, scripts: [image] } as never).invoker).toBe('IMG.onload');
+  });
+
+  test('the work of a story counts once, not again as a frame of the Host', () => {
+    const frame = { startTime: 100, duration: 200 };
+    expect(
+      isStoryFrame(frame, [
+        { startTime: 110, duration: 60 },
+        { startTime: 180, duration: 60 },
+      ]),
+    ).toBe(true);
+    expect(isStoryFrame(frame, [{ startTime: 280, duration: 300 }])).toBe(false);
+    expect(isStoryFrame(frame, [])).toBe(false);
   });
 
   test('the handler time of a tap covers the click that follows in the same frame', () => {

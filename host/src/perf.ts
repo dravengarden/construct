@@ -232,14 +232,37 @@ function observe(type: string, fn: (e: PerformanceEntry) => void, extra: Record<
   }).observe({ type, buffered: true, ...extra } as PerformanceObserverInit);
 }
 
+/** Whether story work explains at least half of a frame in which no script of the Host ran. */
+export function isStoryFrame(
+  frame: { startTime: number; duration: number },
+  tasks: ReadonlyArray<{ startTime: number; duration: number }>,
+): boolean {
+  const end = frame.startTime + frame.duration;
+  let covered = 0;
+  for (const t of tasks)
+    covered += Math.max(0, Math.min(end, t.startTime + t.duration) - Math.max(frame.startTime, t.startTime));
+  return covered * 2 >= frame.duration;
+}
+
 function observeStalls(): void {
   const frames = supports('long-animation-frame');
-  if (frames) observe('long-animation-frame', (e) => stall(e.startTime, e.duration, describeLongFrame(e as LongFrame)));
+  // A story shares the main thread with the Host, but only the task list shows its work.
+  const story: PerformanceEntry[] = [];
+  if (frames)
+    observe('long-animation-frame', (entry) => {
+      const e = entry as LongFrame;
+      const report = () => stall(e.startTime, e.duration, describeLongFrame(e));
+      if (e.scripts.length) report();
+      // The task of the story can be reported after the frame that waited for it.
+      else setTimeout(() => isStoryFrame(e, story) || report(), 500);
+    });
   if (supports('longtask')) {
-    // A story shares the main thread with the Host, but only the task list shows its work.
     observe('longtask', (e) => {
-      if (!frames || !['self', 'unknown', 'multiple-contexts'].includes(e.name))
-        stall(e.startTime, e.duration, { detector: 'task', script_type: e.name });
+      const own = ['self', 'unknown', 'multiple-contexts'].includes(e.name);
+      if (frames && own) return;
+      if (!own) story.push(e);
+      if (story.length > 50) story.shift();
+      stall(e.startTime, e.duration, { detector: 'task', script_type: e.name });
     });
     return;
   }

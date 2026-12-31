@@ -170,6 +170,7 @@ does not prove unvisited states correct.
 - Verified-by: `test:tests/perf.test.ts::a late frame counts only the time that it was late, at 60 and at 120 Hz`
 - Verified-by: `test:tests/perf.test.ts::a stall belongs to the latest activity that it overlaps`
 - Verified-by: `test:tests/perf.test.ts::a long frame names its slowest script without ids, sources or queries`
+- Verified-by: `test:tests/perf.test.ts::the work of a story counts once, not again as a frame of the Host`
 - Verified-by: `test:tests/perf.test.ts::the handler time of a tap covers the click that follows in the same frame`
 - Verified-by: `test:tests/perf.test.ts::stall positions become source lines; a caller cannot supply one`
 - Verified-by: `test:tests/explore.test.ts::findings group by message and preserve the shortest path with its context`
