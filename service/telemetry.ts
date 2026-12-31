@@ -55,10 +55,10 @@ const RESOURCES: Record<Source, { id: number; service: string }> = {
 
 export const POLICY = {
   format: 2,
-  retain_seconds: 14 * 86_400,
+  retain_seconds: 90 * 86_400,
   rotate_seconds: 3600,
   segment_bytes: 4 * 1024 * 1024,
-  max_bytes: 64 * 1024 * 1024,
+  max_bytes: 256 * 1024 * 1024,
   zstd_level: 3,
 } as const;
 
@@ -66,6 +66,8 @@ export const POLICY = {
 const ROTATE_MS = (POLICY.rotate_seconds * 1000) / 2;
 const ROTATE_BYTES = POLICY.segment_bytes / 2;
 const FLUSH_MS = 1000;
+const LOOP_TICK_MS = 100;
+const LOOP_STALL_MS = 100;
 const MAX_BUFFER = 2000;
 const QUERY_RECORD_LIMIT = 500_000;
 
@@ -99,6 +101,7 @@ export class Telemetry {
   private fileBytes = 0;
   private timer: ReturnType<typeof setInterval> | null = null;
   private maintainTimer: ReturnType<typeof setInterval> | null = null;
+  private loopTimer: ReturnType<typeof setInterval> | null = null;
   dropped = 0;
 
   constructor(
@@ -118,13 +121,32 @@ export class Telemetry {
   start(): void {
     this.timer ??= setInterval(() => this.flush(), FLUSH_MS);
     this.maintainTimer ??= setInterval(() => void this.maintain(), 10 * 60_000);
+    this.loopTimer ??= this.watchLoop();
     void this.maintain();
+  }
+
+  /** Every request waits while the event loop is blocked; a late timer shows that. */
+  private watchLoop(): ReturnType<typeof setInterval> {
+    let last = performance.now();
+    return setInterval(() => {
+      const now = performance.now();
+      const late = now - last - LOOP_TICK_MS;
+      last = now;
+      if (late >= LOOP_STALL_MS)
+        this.record({
+          level: 'info',
+          source: 'server',
+          event: 'perf.service_stall',
+          attrs: { duration_ms: Math.round(late) },
+        });
+    }, LOOP_TICK_MS);
   }
 
   stop(): void {
     if (this.timer) clearInterval(this.timer);
     if (this.maintainTimer) clearInterval(this.maintainTimer);
-    this.timer = this.maintainTimer = null;
+    if (this.loopTimer) clearInterval(this.loopTimer);
+    this.timer = this.maintainTimer = this.loopTimer = null;
     this.flush();
   }
 

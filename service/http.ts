@@ -17,6 +17,7 @@ import type { CanvasRenders } from './canvas-renders';
 import type { InternalCanvasJobs } from './canvas-verifier';
 import type { ReviewRegistry } from './reviews';
 import type { SnapshotService } from './snapshots';
+import { StallSources } from './stall-sources';
 import { acceptHostBatch, type Telemetry } from './telemetry';
 
 export interface AppDeps {
@@ -143,6 +144,7 @@ export function createFetchHandler(deps: AppDeps): (req: Request) => Promise<Res
   const { registry, events } = deps;
   let intakeWindow = 0;
   let intakeCount = 0;
+  const sources = new StallSources(deps.hostDir);
   let inFlight = 0;
 
   const serveHost = (pathname: string): Response => {
@@ -309,7 +311,7 @@ export function createFetchHandler(deps: AppDeps): (req: Request) => Promise<Res
       const body = await readJsonBody(req);
       if (body instanceof Response) return body;
       const { events: accepted, rejected } = acceptHostBatch(body, now);
-      for (const e of accepted) deps.telemetry?.record(e);
+      for (const e of accepted) deps.telemetry?.record(e.event === 'perf.stall' ? sources.name(e) : e);
       if (rejected)
         deps.telemetry?.record({
           level: 'debug',
@@ -398,6 +400,7 @@ export function createFetchHandler(deps: AppDeps): (req: Request) => Promise<Res
       : p
           .replace(/^\/api\/reviews\/[^/]+/, '/api/reviews/:id')
           .replace(/^\/api\/canvases\/[^/]+/, '/api/canvases/:id')
+          .replace(/^\/api\/canvas-renders\/.*/, '/api/canvas-renders/*')
           .replace(/^\/assets\/.*/, '/assets/*');
 
   const handle = async (req: Request): Promise<Response> => {

@@ -21,6 +21,7 @@ import {
 import { frameGeometry } from '../../../packages/device-catalogue/src';
 import type { CanvasDocumentPolicy } from '../../../shared/canvasNavigation';
 import { type FrameErrorToastState, FrameRecoveryController, type FrameTelemetryEvent } from '../frameResilience';
+import { beginLoad } from '../perf';
 
 export interface DesiredCanvasFrame {
   canvas: Pick<PublicCanvas, 'id' | 'status' | 'origin' | 'sessionId'>;
@@ -504,6 +505,7 @@ export class CanvasPool {
       }
       const deadlineMs =
         this.options.deadlineMs ?? (isAvaloniaMember(d.member) ? AVALONIA_VERIFIER_DEADLINE_MS : 15000);
+      const loaded = beginLoad(isAvaloniaMember(d.member) ? 'avalonia' : 'web', 'canvas');
       const connection = new CanvasConnection(slot.iframe, admission, deadlineMs);
       slot.connection = connection;
       slot.phase = 'mounting';
@@ -528,6 +530,7 @@ export class CanvasPool {
       }
       this.restoreSurfaceFocus(slot);
       slot.phase = 'ready';
+      loaded();
       this.recovery.reportSuccess(d.member.id);
       if (slot.notifyAssignment) {
         slot.notifyAssignment = false;
@@ -621,6 +624,7 @@ export class CanvasPool {
       slot.error = undefined;
       this.notify(slot, 'frame-reuse');
       this.publish();
+      const loaded = beginLoad(isAvaloniaMember(next.member) ? 'avalonia' : 'web', 'canvas_reuse');
       await connection.mountFrame(admission);
       if (slot.retirement) {
         await slot.retirement;
@@ -633,6 +637,7 @@ export class CanvasPool {
       }
       this.restoreSurfaceFocus(slot);
       slot.phase = 'ready';
+      loaded();
       this.recovery.reportSuccess(next.member.id);
       this.publish();
     } catch (error) {

@@ -192,6 +192,7 @@ export function DeviceStage({
   keyboardViewport,
   overlayRoot,
   onGeometry,
+  onFrameLoad,
 }: {
   frameUrl: string | null;
   frameKey: string;
@@ -217,6 +218,7 @@ export function DeviceStage({
   /** v2 pool is a stable DOM sibling; put the shared art above its iframe. */
   overlayRoot?: HTMLElement | null;
   onGeometry?: () => void;
+  onFrameLoad?: () => void;
 }) {
   const hostRef = useRef<HTMLDivElement>(null);
   const screenRef = useRef<HTMLDivElement>(null);
@@ -470,7 +472,10 @@ export function DeviceStage({
                 sandbox={SANDBOX}
                 inert={inert}
                 allow="clipboard-read; clipboard-write"
-                onLoad={() => setLoadedKey(frameKey)}
+                onLoad={() => {
+                  setLoadedKey(frameKey);
+                  onFrameLoad?.();
+                }}
                 style={{
                   position: 'absolute',
                   top: geometry.offset.top,

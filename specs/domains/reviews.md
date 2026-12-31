@@ -148,6 +148,17 @@ service definitions. Keep the structural event authoritative for queries
 and compute. Mark summaries partial when included records lack a matching
 service definition. Buffer events within the existing bound during Vela
 maintenance and resume in a newer, exclusively created generation.
+The Host measures what the reviewer feels on both of its pages, in Chromium and
+in WebKit: main-thread stalls, slow interactions, the frames of each
+gesture, and the load of each story. Every `perf.*` record of the Host names the
+form factor, engine, view and build. Discard measurements that span
+hidden or suspended time, and mark pages under automation. A stall names what the
+page was doing; where the browser reports the script, the service adds the source
+file and line of the build that it serves. Totals for each visible period give rates, so records
+may be capped. The service measures capture time, queue time and
+its own blocked event loop. `construct perf` answers from these records
+which work costs the most time and how builds compare, and says when the evidence is partial.
+Keep records for 90 days within 256 MiB.
 The interaction sweep in tools/explore.ts
 exercises visible controls within a finite action budget; a clean sweep
 does not prove unvisited states correct.
@@ -156,4 +167,9 @@ does not prove unvisited states correct.
 - Verified-by: `test:tests/telemetry.test.ts::only the structural event determines the Vela event and query code`
 - Verified-by: `test:tests/telemetry.test.ts::summaries flag orphaned records while preserving their diagnostics`
 - Verified-by: `test:tests/telemetry.test.ts::real Vela maintenance preserves every event and service across generations`
+- Verified-by: `test:tests/perf.test.ts::a late frame counts only the time that it was late, at 60 and at 120 Hz`
+- Verified-by: `test:tests/perf.test.ts::a stall belongs to the latest activity that it overlaps`
+- Verified-by: `test:tests/perf.test.ts::a long frame names its slowest script without ids, sources or queries`
+- Verified-by: `test:tests/perf.test.ts::the handler time of a tap covers the click that follows in the same frame`
+- Verified-by: `test:tests/perf.test.ts::stall positions become source lines; a caller cannot supply one`
 - Verified-by: `test:tests/explore.test.ts::findings group by message and preserve the shortest path with its context`

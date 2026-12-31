@@ -4,6 +4,7 @@ import { createRoot } from 'react-dom/client';
 import { App } from './App';
 import { installProfile } from './capability';
 import { ErrorBoundary } from './ErrorBoundary';
+import { installPerf } from './perf';
 import { installTelemetry } from './telemetry';
 import { ThemeChoiceContext, useThemeChoice } from './theme';
 
@@ -23,6 +24,7 @@ function Root() {
 
 installTelemetry();
 installProfile();
+installPerf();
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>

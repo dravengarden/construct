@@ -25,13 +25,19 @@ let disabled = false;
 let failures = 0;
 let nextTry = 0;
 let installed = false;
+let perfContext: () => Record<string, Attr> = () => ({});
+
+/** Attributes of every `perf.*` record: device class, engine, build. */
+export function setPerfContext(f: typeof perfContext): void {
+  perfContext = f;
+}
 
 function csrf(): string {
   return document.querySelector<HTMLMetaElement>('meta[name="construct-csrf"]')?.content ?? '';
 }
 
 /** Path without query or fragment, so ids in URLs never leave as free text. */
-function pathOf(url: string): string {
+export function pathOf(url: string): string {
   try {
     return new URL(url, location.origin).pathname.slice(0, 120);
   } catch {
@@ -42,7 +48,8 @@ function pathOf(url: string): string {
 export function record(level: Level, event: string, attrs?: Record<string, Attr>, msg?: string): void {
   if (disabled) return;
   if (queue.length >= MAX_QUEUE) queue.shift();
-  queue.push({ t: Date.now(), level, event, msg: msg?.slice(0, 1000), attrs });
+  const all = event.startsWith('perf.') ? { ...perfContext(), ...attrs } : attrs;
+  queue.push({ t: Date.now(), level, event, msg: msg?.slice(0, 1000), attrs: all });
 }
 
 export function error(event: string, e: unknown, attrs?: Record<string, Attr>): void {
@@ -97,16 +104,7 @@ export async function flush(keepalive = false): Promise<void> {
   queue = [...batch, ...queue].slice(-MAX_QUEUE);
 }
 
-function observe(type: string, fn: (entries: PerformanceEntry[]) => void, extra: Record<string, unknown> = {}) {
-  try {
-    const po = new PerformanceObserver((list) => fn(list.getEntries()));
-    po.observe({ type, buffered: true, ...extra } as PerformanceObserverInit);
-  } catch {
-    /* unsupported entry type */
-  }
-}
-
-/** Install global error capture, vitals, long tasks, and the flush schedule (idempotent). */
+/** Install global error capture and the flush schedule (idempotent); perf.ts measures. */
 export function installTelemetry(): void {
   if (installed || typeof window === 'undefined') return;
   installed = true;
@@ -130,59 +128,6 @@ export function installTelemetry(): void {
     );
   });
   window.addEventListener('unhandledrejection', (e) => error('host.unhandled_rejection', e.reason));
-
-  const nav = performance.getEntriesByType('navigation')[0] as PerformanceNavigationTiming | undefined;
-  if (nav) {
-    queueMicrotask(() =>
-      setTimeout(() => {
-        duration('navigation', nav.loadEventEnd > 0 ? nav.loadEventEnd : performance.now(), {
-          kind: nav.type,
-          ttfb_ms: Math.round(nav.responseStart),
-          dom_ms: Math.round(nav.domContentLoadedEventEnd),
-        });
-      }, 0),
-    );
-  }
-
-  let lcp = 0;
-  let cls = 0;
-  let inp = 0;
-  let longTasks = 0;
-  observe('largest-contentful-paint', (es) => {
-    for (const e of es) lcp = Math.max(lcp, e.startTime);
-  });
-  observe('layout-shift', (es) => {
-    for (const e of es as Array<PerformanceEntry & { value: number; hadRecentInput: boolean }>)
-      if (!e.hadRecentInput) cls += e.value;
-  });
-  observe(
-    'event',
-    (es) => {
-      for (const e of es as Array<PerformanceEntry & { interactionId?: number }>)
-        if (e.interactionId) inp = Math.max(inp, e.duration);
-    },
-    { durationThreshold: 40 },
-  );
-  observe('longtask', (es) => {
-    for (const e of es) {
-      if (longTasks++ < 60 && e.duration >= 100) duration('long_task', e.duration, { kind: 'main' });
-    }
-  });
-
-  let vitalsSent = false;
-  const onHide = () => {
-    if (!vitalsSent) {
-      vitalsSent = true;
-      if (lcp) duration('lcp', lcp);
-      if (inp) duration('inp', inp);
-      record('info', 'perf.cls', { score: Math.round(cls * 1000) / 1000, long_tasks: longTasks });
-    }
-    void flush(true);
-  };
-  document.addEventListener('visibilitychange', () => {
-    if (document.visibilityState === 'hidden') onHide();
-  });
-  window.addEventListener('pagehide', onHide);
 
   const idle = (cb: () => void) =>
     'requestIdleCallback' in window ? window.requestIdleCallback(cb, { timeout: 5000 }) : setTimeout(cb, 0);

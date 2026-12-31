@@ -23,6 +23,7 @@ import { FetchError } from '../shared/siteFetch';
 import { barCatalog } from '../shared/storyBar';
 import type { Board, ReviewDetail, ReviewSummary } from '../shared/types';
 import type { OwnerDevAdapters } from './canvas/dev';
+import { formatPerf, perfReport } from './perf';
 
 type TelemetryReport = TelemetrySummary & { dir: string };
 
@@ -63,6 +64,9 @@ Usage:
                                           print the Host URL and switch an open Host to it
   construct telemetry [--from 24h|7d]    errors, warnings, and performance percentiles the
                                           Host and service recorded (for AI analysis)
+  construct perf [--from 24h|7d] [--dir DIR]
+                                          smoothness, stalls and their source, slow interactions,
+                                          loads, and a comparison of builds
   construct serve [--port N] [--listen ADDR] [--host-origin URL] [--state-dir DIR]
                          [--runtime-dir DIR] [--host-dir DIR] [--agent-uids UID,...]
                          [--cdp-url URL]   (canvas snapshots; empty disables)
@@ -555,6 +559,13 @@ export async function runCli(
       const human = [r.url, r.deepLink];
       if (r.state !== 'ok') human.push(`note: the review is ${r.state}; run \`construct show ${id}\``);
       out(human.join('\n'), r);
+      return 0;
+    }
+    case 'perf': {
+      const from = flag(flags, 'from') ?? '7d';
+      if (!/^\d+[hd]$/.test(from)) throw new CliError('usage: construct perf [--from 24h|7d] [--dir DIR] [--json]', 2);
+      const sections = perfReport(flag(flags, 'dir') ?? '/var/lib/construct/telemetry', from);
+      io.out(asJson ? JSON.stringify(sections, null, 2) : formatPerf(sections));
       return 0;
     }
     case 'telemetry': {

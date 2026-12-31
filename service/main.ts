@@ -55,6 +55,9 @@ export function serve(opts: ServeOptions): { stop(): void } {
   const dbFile = path.join(opts.stateDir, 'registry.sqlite');
   const store = new ReviewStore(dbFile);
   const events = new EventHub();
+  // Errors and performance for later AI analysis (Vela LogFs, local only).
+  const telemetry = new Telemetry(path.join(opts.stateDir, 'telemetry'), { velaBin: opts.velaBin ?? null });
+  telemetry.start();
   let renders: CanvasRenders;
   const canvases = new CanvasRegistry(path.join(opts.stateDir, 'canvases.sqlite'), {
     routes: opts.canvasRoutes,
@@ -72,8 +75,12 @@ export function serve(opts: ServeOptions): { stop(): void } {
     opts.canvasRunner ?? null,
     opts.cdpUrl,
   );
-  renders = new CanvasRenders(path.join(opts.stateDir, 'canvas-previews.sqlite'), canvases, canvasVerifier, (e) =>
-    events.emit(e),
+  renders = new CanvasRenders(
+    path.join(opts.stateDir, 'canvas-previews.sqlite'),
+    canvases,
+    canvasVerifier,
+    (e) => events.emit(e),
+    telemetry,
   );
   let canvasBusy = false;
   const canvasPoll = setInterval(async () => {
@@ -87,9 +94,6 @@ export function serve(opts: ServeOptions): { stop(): void } {
       canvasBusy = false;
     }
   }, 2000);
-  // Errors and performance for later AI analysis (Vela LogFs, local only).
-  const telemetry = new Telemetry(path.join(opts.stateDir, 'telemetry'), { velaBin: opts.velaBin ?? null });
-  telemetry.start();
   const crash = (event: string) => (e: unknown) =>
     telemetry.record({
       level: 'error',

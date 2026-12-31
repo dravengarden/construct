@@ -37,6 +37,7 @@ export interface SnapshotJob {
   name: string;
   file: string;
   retried?: boolean;
+  queuedAt?: number;
 }
 
 /** Visible frames first, then the rest of the scheme on screen, then everything else in order. */
@@ -185,7 +186,7 @@ export class SnapshotService {
     for (const job of this.jobs(r)) {
       if (this.queued.has(job.file) || this.done(job.file) || this.hasFailed(job.file)) continue;
       this.queued.add(job.file);
-      this.queue.push(job);
+      this.queue.push({ ...job, queuedAt: performance.now() });
     }
     this.drain();
   }
@@ -251,6 +252,7 @@ export class SnapshotService {
           kind: job.kind,
           scheme: job.scheme,
           duration_ms: Math.round(performance.now() - t0),
+          wait_ms: Math.round(t0 - (job.queuedAt ?? t0)),
           queue: this.queue.length,
         },
       });

@@ -3,6 +3,7 @@ import { createRoot } from 'react-dom/client';
 import { canvasDocumentPolicySchema } from '../../../shared/canvasNavigation';
 import { installProfile } from '../capability';
 import { ErrorBoundary } from '../ErrorBoundary';
+import { installPerf } from '../perf';
 import { installTelemetry } from '../telemetry';
 import { ThemeChoiceContext, useThemeChoice } from '../theme';
 import { CanvasDocument } from './CanvasDocument';
@@ -26,4 +27,5 @@ function Root() {
 }
 installTelemetry();
 installProfile();
+installPerf();
 createRoot(document.getElementById('root')!).render(<Root />);

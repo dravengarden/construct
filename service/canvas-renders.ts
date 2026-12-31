@@ -1,13 +1,14 @@
 import { bootFor } from '../packages/construct-core/src/admission';
 import { normalizeBoot } from '../packages/construct-core/src/identity';
 import type { RenderRequest, RenderResult } from '../packages/construct-core/src/preview-contract';
-import type { PublicCanvas } from '../packages/construct-core/src/registry-contract';
+import { isAvaloniaMember, type PublicCanvas } from '../packages/construct-core/src/registry-contract';
 import { boundedJson } from '../packages/construct-core/src/wire';
 import { hashData } from '../shared/canvasPaths';
 import type { ServerEvent } from '../shared/types';
 import type { CanvasRegistry } from './canvas-registry';
 import type { CanvasVerifier } from './canvas-verifier';
 import { RenderStore } from './render-store';
+import type { Telemetry } from './telemetry';
 
 export function renderKey(canvas: PublicCanvas, r: RenderRequest, environment: string) {
   return hashData([
@@ -29,6 +30,7 @@ type Work = {
   priority: number;
   attempt: number;
   fence: number;
+  queuedAt: number;
   timer?: ReturnType<typeof setTimeout>;
 };
 export class CanvasRenders {
@@ -43,6 +45,7 @@ export class CanvasRenders {
     private registry: CanvasRegistry,
     private verifier: CanvasVerifier,
     private emit: (event: ServerEvent) => void,
+    private telemetry?: Pick<Telemetry, 'record'>,
   ) {
     this.store = new RenderStore(file, registry);
     verifier.environment = (digest) => {
@@ -180,7 +183,7 @@ export class CanvasRenders {
           pending.priority = Math.min(pending.priority, priority);
           this.verifier.queue.promote(key, priority);
         } else {
-          const task = { id, key, request: r, fence, attempt: 0, priority };
+          const task = { id, key, request: r, fence, attempt: 0, priority, queuedAt: performance.now() };
           this.work.set(key, task);
           this.enqueue(task);
         }
@@ -234,11 +237,25 @@ export class CanvasRenders {
             return;
           }
           const { canvas, m } = source;
+          const started = performance.now();
           const { check, output } = await this.verifier.execute(slot, id, m.id, r.boot, {
             ...r,
             sessionId: canvas.sessionId,
             graphId: m.graphId,
             graphRevision: m.graphRevision,
+          });
+          this.telemetry?.record({
+            level: 'info',
+            source: 'server',
+            event: 'perf.canvas_render',
+            attrs: {
+              kind: isAvaloniaMember(m) ? 'avalonia' : 'web',
+              outcome: check.runtime,
+              priority: task.priority,
+              attempt: task.attempt,
+              wait_ms: Math.round(started - task.queuedAt),
+              duration_ms: Math.round(performance.now() - started),
+            },
           });
           if (!this.current(task)) {
             if (!this.closed && this.work.get(key) === task) this.notify(id, key);

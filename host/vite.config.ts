@@ -8,7 +8,8 @@ export default defineConfig({
   build: {
     outDir: 'dist',
     emptyOutDir: true,
-    sourcemap: false,
+    // Not linked from the scripts: the service names the source behind a stall with them.
+    sourcemap: 'hidden',
     target: 'es2022',
     chunkSizeWarningLimit: 2000,
     rollupOptions: {

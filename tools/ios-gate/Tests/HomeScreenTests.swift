@@ -29,6 +29,9 @@ final class HomeScreenTests: XCTestCase {
         from.press(forDuration: 0.05, thenDragTo: springboard.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.02)))
         sleep(1)
         XCTAssertTrue(hasPattern(shot("host-dragged"), from: 50, to: 22), "a drag uncovers a blank strip")
+        // Leaving the app sends what it measured; gate.py reads it.
+        XCUIDevice.shared.press(.home)
+        sleep(4)
     }
 
     // MARK: Safari

@@ -24,10 +24,10 @@ import { SNAPSHOT_EDGE, type SnapshotTier, snapshotFile, snapshotName, storyDevi
 import type { Board, ManifestDevice, ReviewDetail } from '../../shared/types';
 import { DotLayers, dotsSx, useDotGrid, useSpotlight } from './Backdrop';
 import { FrameToolbar } from './Chrome';
-import { notePan, profile } from './capability';
+import { notePan } from './capability';
 import { geometryFor, resolveDevice } from './devices';
+import { gestureMeter } from './perf';
 import { type ShotStatus, useSnapshots } from './snapshots';
-import * as telemetry from './telemetry';
 import { useThemeControls } from './theme';
 import { tokens } from './tokens';
 
@@ -497,20 +497,14 @@ export const Canvas = forwardRef<CanvasHandle, Props>(function Canvas(
   const pinched = useRef(false);
   const wheelTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   // Smoothness: frame intervals during a gesture (p95 and long frames).
-  const meter = useRef<{ last: number; gaps: number[]; raf: number } | null>(null);
+  const meter = useRef<ReturnType<typeof gestureMeter> | null>(null);
+  const mountedCount = useRef(0);
   const beginGesture = useCallback(() => {
     if (active.current) return;
     active.current = true;
     // Frames sliding under a still pointer must not restyle on hover.
     if (worldRef.current) worldRef.current.style.pointerEvents = 'none';
-    const m = { last: performance.now(), gaps: [] as number[], raf: 0 };
-    const tick = (t: number) => {
-      if (m.gaps.length < 6000) m.gaps.push(t - m.last);
-      m.last = t;
-      m.raf = requestAnimationFrame(tick);
-    };
-    m.raf = requestAnimationFrame(tick);
-    meter.current = m;
+    meter.current = gestureMeter();
   }, []);
   const endGesture = useCallback(
     (moved: boolean) => {
@@ -519,29 +513,15 @@ export const Canvas = forwardRef<CanvasHandle, Props>(function Canvas(
       if (worldRef.current) worldRef.current.style.pointerEvents = '';
       const m = meter.current;
       meter.current = null;
-      if (m) cancelAnimationFrame(m.raf);
       if (camRaf.current) cancelAnimationFrame(camRaf.current);
       camRaf.current = 0;
       settle();
       const gesture = pinched.current ? 'pinch' : 'pan';
       pinched.current = false;
-      if (!m || !moved || m.gaps.length < 10) return;
-      const s = [...m.gaps].sort((a, b) => a - b);
-      const p95 = s[Math.floor(s.length * 0.95)]!;
-      const longFrames = s.filter((g) => g > 50).length;
-      const prof = profile();
-      telemetry.duration('pan_frame', p95, {
-        kind: 'p95',
-        frames: s.length,
-        long_frames: longFrames,
-        live: 0,
-        gesture,
-        tier: prof.tier,
-        touch: prof.touch,
-      });
-      notePan(p95, longFrames);
+      const stats = m?.stop(gesture, moved, { mounted: mountedCount.current, total: layout.cells.length });
+      if (stats && moved) notePan(stats.p95, stats.longFrames);
     },
-    [settle],
+    [settle, layout],
   );
   const stopInertia = () => {
     if (inertia.current) cancelAnimationFrame(inertia.current);
@@ -551,7 +531,7 @@ export const Canvas = forwardRef<CanvasHandle, Props>(function Canvas(
     () => () => {
       if (inertia.current) cancelAnimationFrame(inertia.current);
       if (camRaf.current) cancelAnimationFrame(camRaf.current);
-      if (meter.current) cancelAnimationFrame(meter.current.raf);
+      meter.current?.cancel();
       clearTimeout(wheelTimer.current);
     },
     [],
@@ -744,6 +724,7 @@ export const Canvas = forwardRef<CanvasHandle, Props>(function Canvas(
       return sx + p.w * z > -size.w && sy + p.h * z > -size.h && sx < 2 * size.w && sy < 2 * size.h;
     });
   }, [named, region, size]);
+  mountedCount.current = mounted.length;
   // The settled camera decides what is captured first and which images are larger.
   const tiers = useMemo(() => {
     const out = new Map<string, SnapshotTier>();

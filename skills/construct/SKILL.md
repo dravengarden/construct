@@ -80,10 +80,11 @@ shows the same with a copyable note for you.
 ## Analysing errors and performance
 
 The Host and the service continuously record errors and performance locally
-(a Vela format-2 stream at `/var/lib/construct/telemetry`, 14 days, 64 MiB;
+(a Vela format-2 stream at `/var/lib/construct/telemetry`, 90 days, 256 MiB;
 nothing leaves Hawk). When asked to analyse or improve Construct:
 
 ```bash
+construct perf --from 7d               # what is slow, its source line, and builds compared
 construct telemetry --from 7d          # error/warning groups + perf percentiles
 construct telemetry --from 7d --json   # same, structured
 vela query --dir /var/lib/construct/telemetry --from 7d --level error --json   # raw records
@@ -99,8 +100,12 @@ vela agg --dir /var/lib/construct/telemetry --from 7d --group-by service,code
   `host.api_unreachable`.
 - Performance (`duration_ms`, grouped by `kind`/`op`): `perf.host_boot`,
   `perf.navigation`, `perf.lcp`, `perf.inp`, `perf.cls` (score),
-  `perf.long_task`, `perf.frame_load`, `perf.pan_frame`
-  (p95 frame time while dragging), `perf.http`, `perf.snapshot_capture`.
+  `perf.stall` (blocked main thread, with `script_at` in Chromium),
+  `perf.interaction`, `perf.page` (totals of a visible period),
+  `perf.frame_load`, `perf.pan_frame` (p95 frame time while dragging),
+  `perf.http`, `perf.snapshot_capture`, `perf.canvas_render`, `perf.service_stall`.
+- Start with `construct perf`. For iPhone and iPad, stalls have no script
+  (`timer`): find the cause in the Chromium rows of the same activity.
 - Fix errors by count and recency; treat percentiles with fewer than ~20
   samples as anecdotes. Verify a fix with `just dev-serve` in the
   repository and compare the same queries after

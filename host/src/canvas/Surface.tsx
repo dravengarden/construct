@@ -25,6 +25,7 @@ import { DeviceIcon } from '../Canvas';
 import { FrameToolbar } from '../Chrome';
 import { notePan } from '../capability';
 import { DockButton } from '../Dock';
+import { gestureMeter } from '../perf';
 import { tokens } from '../tokens';
 import { comparisonKey } from './comparison';
 
@@ -262,38 +263,34 @@ const Surface = forwardRef<SurfaceHandle, Props>(function CanvasSurface(
   const noClickUntil = useRef(0),
     lastTap = useRef<{ id: string; at: number } | null>(null);
   const wheelTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
-  const meter = useRef<{ raf: number; last: number; gaps: number[] } | null>(null);
+  const meter = useRef<ReturnType<typeof gestureMeter> | null>(null);
+  /** Whether the current gesture changed the zoom. */
+  const zoomed = useRef(false);
+  const liveCount = useRef(0);
+  liveCount.current = liveIds.size;
   const startGesture = useCallback(() => {
     if (active.current) return;
     active.current = true;
+    zoomed.current = false;
     onGesture(true);
-    const m = { raf: 0, last: performance.now(), gaps: [] as number[] };
-    const tick = (time: number) => {
-      if (m.gaps.length < 6000) m.gaps.push(time - m.last);
-      m.last = time;
-      m.raf = requestAnimationFrame(tick);
-    };
-    m.raf = requestAnimationFrame(tick);
-    meter.current = m;
+    meter.current = gestureMeter();
   }, [onGesture]);
-  const endGesture = useCallback(() => {
-    if (!active.current) return;
-    active.current = false;
-    paint(cameraRef.current, true);
-    setCamera(cameraRef.current);
-    setRegion(cameraRef.current);
-    lastRegion.current = cameraRef.current;
-    onGesture(false);
-    const m = meter.current;
-    meter.current = null;
-    if (m) {
-      cancelAnimationFrame(m.raf);
-      if (m.gaps.length >= 10) {
-        const gaps = [...m.gaps].sort((a, b) => a - b);
-        notePan(gaps[Math.floor(gaps.length * 0.95)]!, gaps.filter((g) => g > 50).length);
-      }
-    }
-  }, [onGesture, paint]);
+  const endGesture = useCallback(
+    (kind: 'pan' | 'pinch' | 'layout', moved: boolean) => {
+      if (!active.current) return;
+      active.current = false;
+      paint(cameraRef.current, true);
+      setCamera(cameraRef.current);
+      setRegion(cameraRef.current);
+      lastRegion.current = cameraRef.current;
+      onGesture(false);
+      const m = meter.current;
+      meter.current = null;
+      const stats = m?.stop(kind, moved, { live: liveCount.current, total: canvas.members.length });
+      if (stats) notePan(stats.p95, stats.longFrames);
+    },
+    [onGesture, paint, canvas.members.length],
+  );
   useEffect(() => {
     const el = host.current;
     if (!el) return;
@@ -301,15 +298,17 @@ const Surface = forwardRef<SurfaceHandle, Props>(function CanvasSurface(
       if ((event.target as HTMLElement).closest('[data-chrome]')) return;
       event.preventDefault();
       startGesture();
-      if (event.ctrlKey || event.metaKey) zoomAt(Math.exp(-event.deltaY * 0.01), event.clientX, event.clientY);
-      else {
+      if (event.ctrlKey || event.metaKey) {
+        zoomed.current = true;
+        zoomAt(Math.exp(-event.deltaY * 0.01), event.clientX, event.clientY);
+      } else {
         const c = cameraRef.current;
         scheduleCamera({ ...c, x: c.x - event.deltaX, y: c.y - event.deltaY });
       }
       if (wheelTimer.current) clearTimeout(wheelTimer.current);
       wheelTimer.current = setTimeout(() => {
         wheelTimer.current = undefined;
-        if (!points.current.size) endGesture();
+        if (!points.current.size) endGesture(zoomed.current ? 'pinch' : 'pan', true);
       }, 160);
     };
     el.addEventListener('wheel', wheel, { passive: false });
@@ -319,7 +318,7 @@ const Surface = forwardRef<SurfaceHandle, Props>(function CanvasSurface(
     () => () => {
       if (wheelTimer.current) clearTimeout(wheelTimer.current);
       if (raf.current) cancelAnimationFrame(raf.current);
-      if (meter.current) cancelAnimationFrame(meter.current.raf);
+      meter.current?.cancel();
       if (active.current) onGesture(false);
     },
     [onGesture],
@@ -384,8 +383,10 @@ const Surface = forwardRef<SurfaceHandle, Props>(function CanvasSurface(
           ? { tap: target.closest<HTMLElement>('[data-canvas-member]')?.dataset.canvasMember }
           : {}),
       };
-    else if (points.current.size === 2)
+    else if (points.current.size === 2) {
+      zoomed.current = true;
       gesture.current = { base: cameraRef.current, start: local(e), moved: true, pinch: pinch() };
+    }
   };
   const pan = (e: React.PointerEvent) => {
     if (!points.current.has(e.pointerId) || !gesture.current) return;
@@ -419,7 +420,7 @@ const Surface = forwardRef<SurfaceHandle, Props>(function CanvasSurface(
         else select(g.tap);
         lastTap.current = { id: g.tap, at: performance.now() };
       } else if (!cancel && liveGroup) compare(null);
-      if (!wheelTimer.current) endGesture();
+      if (!wheelTimer.current) endGesture(zoomed.current ? 'pinch' : 'pan', g?.moved ?? false);
     }
   };
   const drag = useRef<{
@@ -464,7 +465,7 @@ const Surface = forwardRef<SurfaceHandle, Props>(function CanvasSurface(
     if (!d || d.id !== e.pointerId) return;
     drag.current = null;
     e.stopPropagation();
-    endGesture();
+    endGesture('layout', d.moved);
     if (cancel || !d.moved) {
       setDragPosition(null);
       return;

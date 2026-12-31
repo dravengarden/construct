@@ -28,6 +28,7 @@ import { geometryFor, KNOWN_LIMIT, REVIEW_DEVICES, resolveDevice } from './devic
 import { FrameSkeleton } from './FrameSkeleton';
 import { canvasPickerItem, ListPicker } from './ListPicker';
 import { BoardsPanel } from './Panels';
+import { neverHidden, useFrameLoad } from './perf';
 import { agentPrompt, ReviewStateBanner, ReviewStatePanel } from './ReviewState';
 import { publishSnapshot } from './snapshots';
 import * as telemetry from './telemetry';
@@ -81,7 +82,8 @@ export function App() {
   const iframeRef = useRef<HTMLIFrameElement | null>(null);
   const canvasRef = useRef<CanvasHandle>(null);
   const rootRef = useRef<HTMLDivElement>(null);
-  const bootRecorded = useRef(false);
+  // Without a review in the URL, the boot waits for the reviewer's choice.
+  const bootRecorded = useRef(!view.review);
 
   useEffect(() => {
     history.replaceState(null, '', serializeView(view));
@@ -112,6 +114,7 @@ export function App() {
       ? sitePage(rv.site, storyId, { theme: hostScheme, kind: device.kind }).toString()
       : null;
   const frameKey = `${frameUrl ?? ''}#${frameNonce}`;
+  const frameLoaded = useFrameLoad(frameUrl ? frameKey : null, device.kind, view.mode);
   const snap = rv?.buildId && storyId && view.mode !== 'canvas' ? snapshotName(storyId, device.id, hostScheme) : null;
   const ambient = useAmbientColor(
     snap && rv?.buildId ? `/api/snapshots/${rv.id}/${rv.buildId}/${encodeURIComponent(snapshotFile(snap, 's'))}` : null,
@@ -143,7 +146,8 @@ export function App() {
         if (!bootRecorded.current) {
           bootRecorded.current = true;
           // Navigation start to the first review detail in hand.
-          telemetry.duration('host_boot', performance.now(), { kind: detail.state, boards: detail.boards.length });
+          if (neverHidden())
+            telemetry.duration('host_boot', performance.now(), { kind: detail.state, boards: detail.boards.length });
         }
         // Keep the same object when nothing changed so dependents stay stable.
         setRv((prev) => (prev && JSON.stringify(prev) === JSON.stringify(detail) ? prev : detail));
@@ -487,7 +491,10 @@ export function App() {
               sandbox={SANDBOX}
               inert={frameInert}
               allow="clipboard-read; clipboard-write"
-              onLoad={() => setPageLoadedKey(frameKey)}
+              onLoad={() => {
+                setPageLoadedKey(frameKey);
+                frameLoaded();
+              }}
               style={{ position: 'absolute', inset: 0, width: '100%', height: '100%', border: 0 }}
             />
           )}
@@ -516,6 +523,7 @@ export function App() {
               iframeRef={iframeRef}
               banner={banner}
               inert={frameInert}
+              onFrameLoad={frameLoaded}
               glow={glowColor(ambient, 0.38)}
               caption={
                 <>

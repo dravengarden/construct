@@ -4,6 +4,30 @@ description: Read-only Construct Vela LogFs diagnostics, bounded compute plans a
 
 # Vela telemetry
 
+## Find what is slow
+
+`construct perf --from 7d` asks the questions in
+[observability/vela/sql](../observability/vela/sql/) with `vela sql`. Use `--json` for
+analysis and `--dir` for another stream. Pages under automation are left out.
+
+| Section | Question | Read it as |
+| --- | --- | --- |
+| smoothness | Do pan and zoom keep up? | `hitch_pct` is the share of gesture time in which a frame was late. It compares 60 and 120 Hz displays. |
+| stalls | What blocks the main thread? | Sorted by total time. `source` is a file and line in Chromium. `layout_ms` is style and layout, `forced_ms` a layout that a script forced. |
+| interactions | Where does the latency of a tap go? | `input_ms` waits for other work, `handler_ms` is our handler, `present_ms` is render and paint. |
+| loads | What does the reviewer wait for? | `p95_wait_ms` is time in the capture queue. |
+| builds | Did a release help? | `stall_ms_per_min` and `hitch_pct` for each build, newest first. |
+
+WebKit reports no scripts. A timer that fires late shows a stall there, and its
+`source` is `timer`: take the cause from the same activity in Chromium. A stall
+with the source `same-origin-descendant` or `cross-origin-descendant` is the work of a story, not of the Host.
+Do not compare engines with each other, and treat fewer than 20 samples as anecdotes.
+
+Work on one row at a time: note the build, change the code, deploy, use the
+Host as before, then compare the two rows in `builds`.
+
+## Summaries and plans
+
 Use `construct telemetry --from 24h --json` for a local summary. It reads
 unsealed `active-*.jsonl` generations directly, decodes sealed Vela `VLC1`
 segments (`seg-*.col`) via `vela query`, keeps diagnostics from orphaned

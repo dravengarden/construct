@@ -59,6 +59,44 @@ check_plan performance 'group(["perf.navigation"]).peak_dom_ms == 320 and
 check_plan failures 'group([]) | .errors == 4 and .error_rate == (4/17) and
   .story_errors == 2 and .toast_rate == 0.5 and .cdp_failure_rate == 0.5'
 
+# Every question of `construct perf` against known records.
+sql=$(mktemp -d -p "${TMPDIR:?}")
+chmod 700 "$sql"
+trap 'rm -rf "$stream" "$sql"' EXIT
+cp "$stream/policy.json" "$sql/"
+jq -nc '
+  def row($s; $res; $event; $attrs):
+    ((1797156000 + $s) * 1000000000) as $ns |
+    {time_unix_nano:$ns, received_unix_nano:$ns, res:$res, event_name:$event, attributes:$attrs,
+     body:"fixture", severity_number:9, severity_text:"INFO"};
+  def host($s; $event; $attrs): row($s; 2; $event; {form:"phone",engine:"webkit",view:"overview",build:"host-b",
+    automated:false} + $attrs);
+  {vela_def:"res", id:1, resource:{attributes:{"service.name":"construct"}}},
+  {vela_def:"res", id:2, resource:{attributes:{"service.name":"construct-host"}}},
+  host(1; "perf.pan_frame"; {gesture:"pan",duration_ms:40,p50_ms:17,max_ms:90,hitch_ms:100,total_ms:1000}),
+  host(2; "perf.pan_frame"; {gesture:"pan",duration_ms:17,p50_ms:17,max_ms:17,hitch_ms:0,total_ms:1000}),
+  host(3; "perf.stall"; {kind:"gesture",phase:"active",detector:"timer",duration_ms:300}),
+  host(4; "perf.stall"; {engine:"blink",kind:"gesture",phase:"active",detector:"frame",script_type:"user-callback",
+    script_at:"host/src/Canvas.tsx:9",script_ms:80,duration_ms:100}),
+  host(5; "perf.interaction"; {kind:"pointer",part:"frame",duration_ms:240,input_ms:10,handler_ms:200,present_ms:30}),
+  host(6; "perf.frame_load"; {kind:"phone",mode:"page",outcome:"completed",duration_ms:400}),
+  host(7; "perf.frame_load"; {kind:"phone",mode:"page",outcome:"abandoned",duration_ms:9000}),
+  host(8; "perf.page"; {duration_ms:120000,stall_ms:300,interactions:4,slow_interactions:1}),
+  host(9; "perf.page"; {build:"host-a",automated:true,duration_ms:60000,stall_ms:60000}),
+  row(10; 1; "perf.canvas_render"; {kind:"web",duration_ms:900,wait_ms:5000})
+' > "$sql/active-00000000000000000001.jsonl"
+chmod 600 "$sql/active-00000000000000000001.jsonl"
+check_sql() {
+  "$VELA" sql --dir "$sql" --objects --json "$(cat "$plans/sql/$1.sql")" |
+    jq -e ".coverage == \"complete\" and (.rows | $2)"
+}
+check_sql smoothness 'length == 1 and .[0].n == 2 and .[0].hitch_pct == 5 and .[0].worst_ms == 90'
+check_sql stalls 'map(.source) == ["timer", "host/src/Canvas.tsx:9"] and .[0].total_ms == 300'
+check_sql interactions 'length == 1 and .[0].handler_ms == 200 and .[0].part == "frame"'
+check_sql loads 'length == 2 and .[0].p95_wait_ms == 5000 and .[1].n == 1 and .[1].p50_ms == 400'
+check_sql builds 'map(.build) | unique == ["host-b"]'
+check_sql builds 'map(select(.engine == "webkit"))[0] | .stall_ms_per_min == 150 and .hitch_pct == 5 and .slow_interactions == 1'
+
 "$VELA" rule check --config "$plans/replay.toml" --json | jq -e '.ok'
 for rule in http-5xx snapshot-errors story-errors; do
   "$VELA" replay --config "$plans/replay.toml" --dir "$stream" --rule "$rule" \

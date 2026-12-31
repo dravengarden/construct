@@ -52,7 +52,8 @@ describe('telemetry', () => {
     t.flush();
     const policy = JSON.parse(fs.readFileSync(path.join(dir, 'policy.json'), 'utf8'));
     expect(policy.format).toBe(2);
-    expect(policy.max_bytes).toBe(64 * 1024 * 1024);
+    expect(policy.max_bytes).toBe(256 * 1024 * 1024);
+    expect(policy.retain_seconds).toBe(90 * 86_400);
     const definitions = fs
       .readFileSync(path.join(dir, 'active-00000000000000000001.jsonl'), 'utf8')
       .split('\n')

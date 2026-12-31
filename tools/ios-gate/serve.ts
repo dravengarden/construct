@@ -5,6 +5,7 @@ import { createFetchHandler, EventHub } from '../../service/http';
 import { ReviewRegistry } from '../../service/reviews';
 import { SnapshotService } from '../../service/snapshots';
 import { ReviewStore } from '../../service/store';
+import { Telemetry } from '../../service/telemetry';
 
 const [port, dir] = [Number(process.argv[2]), process.argv[3]!];
 const events = new EventHub();
@@ -17,7 +18,11 @@ const registry = new ReviewRegistry(
   (e) => events.emit(e),
   async () => ({ version: 1, buildId: '1'.repeat(64), stories }),
 );
+// What the Host measured, for a look with `construct perf --dir`.
+const telemetry = new Telemetry(path.join(dir, 'telemetry'));
+telemetry.start();
 const handler = createFetchHandler({
+  telemetry,
   registry,
   snapshots: new SnapshotService(path.join(dir, 'snapshots'), null, () => undefined),
   hostDir: path.resolve(import.meta.dir, '../../host/dist'),
