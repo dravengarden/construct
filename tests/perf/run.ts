@@ -97,6 +97,23 @@ try {
 
   // The same page under automation stays out of the report.
   const robot = await visit(true);
+  // A drag of which a busy page saw only the start and the end still moves the canvas.
+  const [before, after] = await robot.page.evaluate(async () => {
+    const surface = document.querySelector<HTMLElement>('[data-review-canvas]')!;
+    const top = () => document.querySelector('[data-frame]')!.getBoundingClientRect().top;
+    surface.setPointerCapture = () => {}; // refuses the id of a synthetic pointer
+    const from = top();
+    for (const [type, clientY] of [
+      ['pointerdown', 700],
+      ['pointerup', 640],
+    ] as const)
+      surface.dispatchEvent(
+        new PointerEvent(type, { bubbles: true, pointerId: 9, pointerType: 'touch', clientX: 600, clientY }),
+      );
+    await new Promise((done) => setTimeout(done, 300));
+    return [from, top()];
+  });
+  assert.equal(Math.round(after! - before!), -60);
   await robot.page.evaluate(() => dispatchEvent(new PageTransitionEvent('pagehide')));
   await robot.page.waitForTimeout(300);
   await robot.context.close();

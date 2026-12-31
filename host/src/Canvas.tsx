@@ -667,6 +667,12 @@ export const Canvas = forwardRef<CanvasHandle, Props>(function Canvas(
   };
   const onPointerUp = (e: React.PointerEvent) => {
     const d = drag.current;
+    // A busy page can lose every move (iOS sends them to the document once the finger is outside
+    // the page and capture is still pending): then only the place of release shows the drag.
+    if (d && !d.moved && e.type !== 'pointercancel') {
+      onPointerMove(e);
+      if (d.moved) samples.current = []; // its speed is unknown
+    }
     if (!pts.current.delete(e.pointerId) || !d) return;
     if (pts.current.size === 1) {
       // Pinch → pan with the remaining finger, from where things are now.

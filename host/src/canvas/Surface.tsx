@@ -403,6 +403,8 @@ const Surface = forwardRef<SurfaceHandle, Props>(function CanvasSurface(
     } else scheduleCamera({ ...g.base, x: g.base.x + p.x - g.start.x, y: g.base.y + p.y - g.start.y });
   };
   const up = (e: React.PointerEvent, cancel = false) => {
+    // A busy page can lose every move of a quick drag; the place of release still shows it.
+    if (!cancel && gesture.current && !gesture.current.moved) pan(e);
     if (!points.current.delete(e.pointerId)) return;
     if (points.current.size === 1)
       gesture.current = {
